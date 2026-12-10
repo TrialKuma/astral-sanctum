@@ -1,150 +1,119 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Astral Sanctum · 乘区叠叠乐 2.5D 原型试玩</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    width: 100vw;
-    height: 100vh;
-    height: 100dvh;
-    background: #09080d;
-    color: #f1f5f9;
-    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .topbar {
-    height: 44px;
-    background: #13111c;
-    border-bottom: 1px solid rgba(245, 184, 65, 0.25);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 14px;
-    flex-shrink: 0;
-    gap: 8px;
-  }
-  .brand {
-    font-size: 13.5px;
-    font-weight: 900;
-    color: #fde047;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    white-space: nowrap;
-  }
-  .controls-tip {
-    font-size: 11px;
-    color: #94a3b8;
-    font-weight: 600;
-  }
-  .tabs {
-    display: flex;
-    gap: 6px;
-  }
-  .tab-btn {
-    padding: 5px 11px;
-    border-radius: 7px;
-    border: 1px solid rgba(148, 163, 184, 0.3);
-    background: #1e1b29;
-    color: #cbd5e1;
-    font-size: 11.5px;
-    font-weight: 800;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: all 0.15s;
-  }
-  .tab-btn.active {
-    background: linear-gradient(180deg, #d97706, #9a3412);
-    border-color: #fbbf24;
-    color: #fff;
-  }
-  .stage-wrap {
-    flex: 1;
-    display: flex;
-    width: 100%;
-    min-height: 0;
-  }
-  .pane {
-    flex: 1;
-    height: 100%;
-    position: relative;
-    border-right: 1px solid #1e2436;
-  }
-  .pane:last-child { border-right: none; }
-  .pane-tag {
-    position: absolute;
-    top: 10px;
-    left: 14px;
-    z-index: 10;
-    padding: 3px 10px;
-    border-radius: 99px;
-    font-size: 11px;
-    font-weight: 800;
-    background: rgba(15, 23, 42, 0.85);
-    border: 1px solid rgba(251, 191, 36, 0.45);
-    color: #fef08a;
-    pointer-events: none;
-  }
-  iframe {
-    width: 100%;
-    height: 100%;
-    border: none;
-    background: #09080d;
-    display: block;
-  }
-  @media (max-width: 760px) {
-    .controls-tip, #t-split { display: none; }
-    .topbar { height: 38px; padding: 0 10px; }
-    .brand { font-size: 12px; }
-    .tab-btn { padding: 4px 8px; font-size: 11px; }
-  }
-</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>沉钟群岛 · V血狩猎与乘区叠叠乐</title>
+<link rel="stylesheet" href="./coast/coast.css">
 </head>
-<body>
-  <div class="topbar">
-    <div class="brand">
-      <span>⚔️ Astral Sanctum · 2.5D 原型</span>
-      <span class="controls-tip">拖动走位 / 快速轻扫翻滚（或 WASD+空格）｜ 按住底部技能卡拖出进慢速瞄准</span>
-    </div>
-    <div class="tabs">
-      <button class="tab-btn active" id="t-sanctum" onclick="switchView('sanctum')">星盘圣殿 (奇幻风)</button>
-      <button class="tab-btn" id="t-rift" onclick="switchView('rift')">裂隙斗技场 (科幻风)</button>
-      <button class="tab-btn" id="t-split" onclick="switchView('split')">双版同屏对比</button>
-      <button class="tab-btn" onclick="reloadFrames()">↻ 重开</button>
-    </div>
-  </div>
+<body class="playing">
+<main id="app">
+  <!-- 全景星轨折跃海图侧栏（仅按 M 或点右上角展开海图时显示，彻底告别白底景区册！） -->
+  <aside class="ledger" aria-label="星盘狩猎海图">
+    <header class="masthead">
+      <div class="brand-en">ASTRAL <span>SANCTUM</span></div>
+      <div class="brand-cn">沉钟群岛 · V血夺卡与乘区狩猎</div>
+    </header>
 
-  <div class="stage-wrap" id="stageWrap"></div>
+    <div class="tier-banner">
+      <span>当前深渊阶位 <b id="atlasTier">Tier 1</b></span>
+      <button id="btnResetSave" class="ghost-mini" type="button">重置存档</button>
+    </div>
 
-<script>
-let curMode = 'sanctum';
-function switchView(mode) {
-  curMode = mode;
-  ['sanctum', 'rift', 'split'].forEach(k => {
-    const btn = document.getElementById('t-' + k);
-    if (btn) btn.classList.toggle('active', k === mode);
-  });
-  const wrap = document.getElementById('stageWrap');
-  if (mode === 'sanctum') {
-    wrap.innerHTML = `<div class="pane"><iframe src="./demo-sanctum/index.html" id="f1"></iframe></div>`;
-    setTimeout(() => document.getElementById('f1')?.contentWindow?.focus(), 100);
-  } else if (mode === 'rift') {
-    wrap.innerHTML = `<div class="pane"><iframe src="./demo-rift/index.html" id="f2"></iframe></div>`;
-    setTimeout(() => document.getElementById('f2')?.contentWindow?.focus(), 100);
-  } else {
-    wrap.innerHTML = `
-      <div class="pane"><span class="pane-tag">星盘圣殿 · 奇幻风</span><iframe src="./demo-sanctum/index.html"></iframe></div>
-      <div class="pane"><span class="pane-tag">裂隙斗技场 · 科幻风</span><iframe src="./demo-rift/index.html"></iframe></div>
-    `;
-  }
-}
-function reloadFrames() { switchView(curMode); }
-switchView('sanctum');
-</script>
+    <div id="ledger-body" class="ledger-body"></div>
+
+    <footer class="ledger-foot">
+      <button id="depart" class="primary">⚡ 星轨折跃直达</button>
+      <button id="explore" class="secondary">返回战斗</button>
+      <a href="./arenas.html" class="arena-link">⚔️ 切换至纯 Boss 竞技场双版本对比台 ↗</a>
+    </footer>
+  </aside>
+
+  <!-- 2.5D 群岛狩猎主舞台 -->
+  <section id="sea">
+    <canvas id="terrain"></canvas>
+    <div class="bt-veil" id="btVeil"></div>
+    <div class="scale-mark" aria-hidden="true"><i style="display:inline-block;height:4px;border:1px solid #f5b841"></i></div>
+    <div id="tags"></div>
+    <div id="numbers"></div>
+
+    <div id="play-hud">
+      <!-- 顶部正中：常驻六大独立乘区实时叠乘链 + 当前锁定目标血条/韧性条 -->
+      <div class="top-center-stack">
+        <div class="mult-bar" id="multBar">
+          <div class="mb-chip" id="mb-atk"><span class="mk">盐核·攻幅</span><span class="mv" id="mv-atk">1.00×</span></div>
+          <span class="mx">×</span>
+          <div class="mb-chip" id="mb-weak"><span class="mk">弱点克制</span><span class="mv" id="mv-weak">1.55×</span></div>
+          <span class="mx">×</span>
+          <div class="mb-chip" id="mb-armor"><span class="mk">钟髓·破甲</span><span class="mv" id="mv-armor">1.00×</span></div>
+          <span class="mx">×</span>
+          <div class="mb-chip" id="mb-brk"><span class="mk">星火·击溃</span><span class="mv" id="mv-brk">2.40×</span></div>
+          <span class="mx">×</span>
+          <div class="mb-chip" id="mb-crit"><span class="mk">暴/超暴</span><span class="mv" id="mv-crit">22%</span></div>
+        </div>
+
+        <div id="prey" hidden></div>
+      </div>
+
+      <!-- 左上：角色生命护盾 + V血首领夺卡悬赏快捷折跃单 -->
+      <div class="left-hud">
+        <div class="vitals">
+          <div class="loc-row">
+            <strong id="location">长明渡</strong>
+            <span class="tier-pill" id="hudTier">Tier 1</span>
+          </div>
+          <div class="hp-line"><i id="hp-fill"></i></div>
+          <div class="vital-meta">
+            <small id="hp-text">HP 260 / 260</small>
+            <small id="best-hit-text">峰值 0</small>
+          </div>
+        </div>
+
+        <div class="vblood-tracker" id="vbloodTracker"></div>
+      </div>
+
+      <!-- 右上：瞬移星盘小地图 + 竞技场切换入口 -->
+      <div class="right-hud">
+        <button id="show-map" title="展开全景折跃海图 (M)">
+          <canvas width="156" height="122" id="mini"></canvas>
+          <span>⚡ 折跃海图 <kbd>M</kbd></span>
+        </button>
+        <a href="./arenas.html" class="quick-arena-btn">⚔️ 纯竞技场版 ↗</a>
+      </div>
+
+      <!-- V血夺卡觉醒大横幅 & 状态提示 -->
+      <div id="awakening-banner" hidden>
+        <strong id="awaken-title"></strong>
+        <span id="awaken-sub"></span>
+      </div>
+      <div id="status-msg" role="status"></div>
+
+      <!-- 底部操控台：共用12格珠槽 + MFF三色驱策 + 4张V血混珠技能卡 + 翻滚 -->
+      <div class="actions">
+        <div class="pouch">
+          <span class="pouch-label">元素珠 <b id="orb-cap-txt">6/12</b></span>
+          <span id="beads"></span>
+          <span id="drives"></span>
+        </div>
+        <div id="skillbar"></div>
+      </div>
+
+      <button id="roll" title="快速轻扫屏幕或按空格触发无敌翻滚">翻滚</button>
+      <div id="joystick"><i></i></div>
+    </div>
+
+    <div id="loading" role="status">正在载入沉钟群岛猎场…</div>
+  </section>
+</main>
+
+<script src="./vendor/three.file.min.js"></script>
+<script src="./demo-rift/data.js"></script>
+<script src="./demo-rift/art.js"></script>
+<script src="./coast/chart.js"></script>
+<script src="./coast/model.js"></script>
+<script src="./coast/actors.js"></script>
+<script src="./coast/hunt.js"></script>
+<script src="./coast/view.js"></script>
+<script src="./coast/app.js"></script>
 </body>
 </html>
