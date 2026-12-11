@@ -1,5 +1,5 @@
 "use strict";
-// Geometry is authored in metres, Y-up. The game and Blender export use these same meshes.
+// Terrain and roads use the same metre coordinates as movement and the atlas.
 const CoastArt = (() => {
   const TAU=Math.PI*2;
   const palette=new Map();
@@ -15,7 +15,7 @@ const CoastArt = (() => {
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const unit=a=>scale(a,1/(Math.hypot(...a)||1));
   const mix=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t);
-  function batch(name){return {name,vertices:[],colors:[],glow:false};}
+  function batch(name){return {name,vertices:[],colors:[]};}
   function tri(g,a,b,c,col,light=1){
     g.vertices.push(...a,...b,...c);
     const [r,v,s]=typeof col==="string"?color(col):col;
@@ -49,296 +49,372 @@ const CoastArt = (() => {
     }
     for(let i=0;i<n;i++)tri(g,rows[3][i], [x,y+h*1.04,z],rows[3][(i+1)%n],col);
   }
-  function hoop(g,center,u,v,rad,thick,col,parts=28,start=0,arc=TAU){
-    const point=i=>add(center,add(scale(u,rad*Math.cos(start+arc*i/parts)),scale(v,rad*Math.sin(start+arc*i/parts))));
-    for(let i=0;i<parts;i++)pole(g,point(i),point(i+1),thick,thick,col,5);
+  const terrainColors = {
+    port:["#83A979","#B6BC82","#648D69"], reed:["#8FA970","#BCBD7F","#67936D"],
+    wood:["#628861","#95A16D","#396F60"], salt:["#D6A98F","#E8BC9F","#AF837A"],
+    sail:["#ACB275","#D6C388","#82A27C"], tide:["#7AB1A3","#AAC1A2","#58978D"],
+    bell:["#A98B6C","#C0A483","#988069"], kiln:["#9F8867","#B8A07A","#8A7967"],
+    star:["#9392A6","#B4AABA","#7D8498"]
+  };
+  const stoneCols=["#9B9883","#B5A890","#BFB297","#A3A08A","#CDC0A1"];
+  function paintedFace(g,a,b,c,ca,cb,cc) {
+    g.vertices.push(...a,...b,...c); g.colors.push(...ca,...cb,...cc);
   }
-  const X=[1,0,0],Y=[0,1,0],Z=[0,0,1];
-  const wood="#705140",plank="#b48b59",sandstone="#d8bc91",blue="#397f81",copper="#b37b4e",gold="#edbd69",iron="#485558";
-  function landscape(){
-    const groups=[], take=name=>{const g=batch(name);groups.push(g);return g;};
-    Coast.obstacles.length=0;
-    const fixed=(x,z,r)=>Coast.obstacles.push([x,z,r]);
-    // Sea floor plus broken streaks of reflected light. The very large plane fills the whole follow camera.
-    const sea=take("Water / Open sea");
-    quad(sea,[-126,-1.9,-108],[-126,-1.9,98],[126,-1.9,98],[126,-1.9,-108],"#163844");
-    const ripples=take("Water / Tidal currents"),wr=rng(907);
-    for(let k=0;k<2350;k++){
-      const x=(wr()-.5)*246,z=(wr()-.5)*199-5,w=.4+wr()**2*3.1;
-      const cols=["#235261","#1e4957","#316875","#285c6b"];
-      quad(ripples,[x,-1.84,z],[x+w*.30,-1.84,z+.065],[x+w,-1.84,z-.11],[x+w*.62,-1.84,z-.14],cols[k%4]);
+  function distanceToSegment(x,z,a,b) {
+    const dx=b[0]-a[0],dz=b[1]-a[1];
+    const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1)));
+    return Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);
+  }
+  function landscape() {
+    Coast.clearObstacles();
+    const groups=[],props=[],guides=[];
+    function take(zone,kind,name) {
+      const g=batch(name);g.zone=zone;g.kind=kind;groups.push(g);return g;
     }
-    function needle(g,x,y,z,h,r){
-      const tint=["#2e6055","#376d58","#42795d","#357064"][Math.floor(r()*4)];
-      column(g,x,y,z,.19*h/4,.12*h/4,h*.69,wood,6);
-      for(let j=0;j<3;j++)column(g,x+.09*j,y+h*(.18+.20*j),z,h*(.32-.065*j),0,h*(.53-.07*j),j===2?"#5c8f69":tint,7+j);
+    const bounds=Coast.bounds,sea=take(null,"water","Offshore water");
+    const x0=bounds.minX-340,x1=bounds.maxX+340,z0=bounds.minZ-340,z1=bounds.maxZ+340;
+    quad(sea,[x0,-1.58,z0],[x0,-1.58,z1],[x1,-1.58,z1],[x1,-1.58,z0],"#275762");
+    // A single bathymetry mesh blends adjacent island shelves in the channels.
+    const depths=[[.99,"#CCD6B6"],[1.045,"#B9D9C0"],[1.10,"#91CABA"],[1.17,"#6EB4A9"],[1.30,"#448E93"],[1.55,"#306E79"],[1.74,"#275762"]].map(([r,c])=>[r,color(c)]);
+    const cell=3,cols=Math.ceil((bounds.maxX-bounds.minX+112)/cell)+1,rows=Math.ceil((bounds.maxZ-bounds.minZ+112)/cell)+1;
+    const shelfColors=[];
+    for(let iz=0;iz<rows;iz++)for(let ix=0;ix<cols;ix++){
+      const x=bounds.minX-56+ix*cell,z=bounds.minZ-56+iz*cell;
+      let d=1.75;
+      for(const i of Coast.islands){
+        if(Math.abs(x-i.x)<i.rx*2.2&&Math.abs(z-i.z)<i.rz*2.2)d=Math.min(d,Coast.norm(i,x,z));
+      }
+      const j=depths.findIndex(([r])=>d<=r);
+      let c=j<0?depths.at(-1)[1]:depths[0][1];
+      if(j>0){const [a,lo]=depths[j-1],[b,hi]=depths[j];c=mix(lo,hi,(d-a)/(b-a));}
+      shelfColors.push(c);
     }
-    function crown(g,x,y,z,h,r){
-      const a=r()*TAU;column(g,x,y,z,.22,.12,h*.72,"#746347",7);
-      for(let j=0;j<3;j++){
-        const ang=a+j*2.1,ex=x+Math.cos(ang)*h*.20,ez=z+Math.sin(ang)*h*.20,ey=y+h*(j===2?.8:.65);
-        pole(g,[x,y+h*.45,z],[ex,ey,ez],.13,.055,wood,6);
-        stone(g,ex,ey-.5,ez,h*.32,h*.40,h*.30,["#769959","#a7ad61","#5f8b5c"][j],Math.floor(r()*9999));
+    for(let iz=0;iz<rows-1;iz+=18)for(let ix=0;ix<cols-1;ix+=18){
+      const shelf=take(null,"water","Tidal shelf"),w=Math.min(19,cols-ix),h=Math.min(19,rows-iz);
+      shelf.indices=[];
+      for(let z=0;z<h;z++)for(let x=0;x<w;x++){
+        shelf.vertices.push(bounds.minX-56+(ix+x)*cell,-1.49,bounds.minZ-56+(iz+z)*cell);
+        shelf.colors.push(...shelfColors[(iz+z)*cols+ix+x]);
+        if(x&&z){const k=z*w+x;shelf.indices.push(k-w-1,k-1,k,k-w-1,k,k-w);}
       }
     }
-    function distanceToLine(x,z,a,b){
-      const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1)));
-      return Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz);
-    }
-    function road(g,i,points){
-      // Round the bends before laying a narrow gravel bed across the terrain.
-      let smooth=[points[0]];
-      for(let n=0;n<points.length-1;n++){
-        smooth.push(mix(points[n],points[n+1],.23),mix(points[n],points[n+1],.77));
+    function ground(i) {
+      const land=take(i.id,"ground",i.name+" / ground");
+      const foam=take(i.id,"foam",i.name+" / surf");
+      const rings=[],basins=!!Coast.pools[i.id],n=basins?224:144,steps=basins?51:32,tones=terrainColors[i.id].map(color);
+      const levels=[.001,...Array.from({length:steps},(_,k)=>(k+1)/steps),1.013,1.024,1.039,1.055];
+      for(const r of levels) {
+        const ring=[];
+        for(let k=0;k<n;k++){
+          const a=k*TAU/n,[x,z]=Coast.outline(i,a,r);
+          const h=r<=1?Coast.height(i,x,z):r===1.013?.31:r===1.024?-.15:r===1.039?-.79:-1.58;
+          const patch=.5+.24*Math.sin(x*.16+z*.075)+.21*Math.cos(z*.23-x*.08)+.10*Math.sin(x*.51+z*.34);
+          let hue=mix(tones[2],tones[1],Math.min(1,Math.max(0,patch)));
+          if(i.id==="bell"){
+            const q=Coast.quarry(x,z);
+            if(q<1.18)hue=mix(color(q<.41?"#71817E":q<.76?"#95978A":"#B39577"),hue,Math.min(1,Math.max(.10,(q-.95)*4)));
+          }
+          if(r>.84)hue=mix(hue,color("#D6BC8C"),Math.min(1,(r-.84)*5.8));
+          if(r>1)hue=color(r<1.024?"#D8C39F":r<1.039?"#A99478":i.rock);
+          ring.push({v:[x,h,z],c:hue.map(v=>v*(.98+.026*Math.sin(x*.42+z*.27)+.017*Math.cos(z*.81-x*.19)))});
+        }
+        rings.push(ring);
       }
-      smooth.push(points.at(-1));points=smooth;
+      land.indices=[];
+      for(let j=0;j<rings.length;j++)for(let k=0;k<n;k++){
+        const {v,c}=rings[j][k];land.vertices.push(...v);land.colors.push(...c);
+        if(j){const a=(j-1)*n+k,b=(j-1)*n+(k+1)%n;land.indices.push(a,b,b+n,a,b+n,a+n);}
+      }
+      const center=land.vertices.length/3;
+      land.vertices.push(i.x,Coast.height(i,i.x,i.z),i.z);land.colors.push(...tones[0]);
+      for(let k=0;k<n;k++){
+        land.indices.push(center,(k+1)%n,k);
+      }
+      function shelf(radius,k,y) {const p=Coast.outline(i,k*TAU/n,radius);return [p[0],y,p[1]];}
+      for(let k=0;k<n;k++)for(const [band,offset] of [[.0,0],[.027,9]]) {
+        if(Math.sin((k+offset)*.39+i.seed)<-.24)continue;
+        const r=1.051+band+.006*Math.sin(k*.4+i.seed);
+        quad(foam,shelf(r,k,-1.415),shelf(r,k+1,-1.415),shelf(r+.0039,k+1,-1.415),shelf(r+.006,k,-1.415),"#D9ECD5");
+      }
+    }
+    function road(g,i,points,rng,junctions,lift) {
+      const smooth=[points[0]];
+      for(let j=1;j<points.length-1;j++){
+        const a=mix(points[j],points[j-1],.20),b=mix(points[j],points[j+1],.20);
+        for(let k=0;k<=4;k++)smooth.push(mix(mix(a,points[j],k/4),mix(points[j],b,k/4),k/4));
+      }
+      smooth.push(points.at(-1));
       const line=[];
-      for(let j=0;j<points.length-1;j++){
-        const a=points[j],b=points[j+1],len=Math.hypot(a[0]-b[0],a[1]-b[1]),count=Math.max(1,Math.ceil(len/1.6));
+      for(let j=1;j<smooth.length;j++) {
+        const a=smooth[j-1],b=smooth[j],count=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1.05));
         for(let k=0;k<count;k++)line.push(mix(a,b,k/count));
       }
-      line.push(points.at(-1));
-      let old;
-      for(let k=0;k<line.length;k++){
-        const p=line[k],A=line[Math.max(0,k-1)],B=line[Math.min(line.length-1,k+1)],dx=B[0]-A[0],dz=B[1]-A[1],l=Math.hypot(dx,dz)||1;
-        const w=1.36+.16*Math.sin(k*.81+i.seed),node=t=>{let x=p[0]-dz/l*t*w,z=p[1]+dx/l*t*w;return [x,Coast.height(i,x,z)+.115,z];};
-        const now=[node(-1),node(1)];
-        if(old)quad(g,old[0],old[1],now[1],now[0],i.id==="star"?"#b2a8ae":"#c5ab84",1+.014*Math.sin(k));
-        old=now;
-      }
-    }
-    function lantern(g,x,y,z,s=1){
-      column(g,x,y,z,.32*s,.23*s,1.8*s,iron,7);
-      column(g,x,y+1.8*s,z,.44*s,.36*s,.66*s,"#ffda80",6);
-      column(g,x,y+2.43*s,z,.52*s,0,.42*s,blue,7);
-    }
-    function house(g,x,z,yaw=0,s=1){
-      const y=Coast.floor(x,z),w=3.6*s,d=2.6*s,h=2.3*s;
-      box(g,x,y-.17,z,w+.25*s,.43*s,d+.25*s,"#937e65",yaw);
-      box(g,x,y+.23*s,z,w,h,d,"#efcda0",yaw);
-      const p=(A,B,C)=>[x+A*Math.cos(yaw)-C*Math.sin(yaw),y+B,z+A*Math.sin(yaw)+C*Math.cos(yaw)];
-      const roof="#598e87",L=w*.57,D=d*.62,H=h+.25*s,top=H+1.30*s;
-      quad(g,p(-L,H,-D),p(-L,top,0),p(L,top,0),p(L,H,-D),roof);
-      quad(g,p(-L,top,0),p(-L,H,D),p(L,H,D),p(L,top,0),"#4d7876");
-      tri(g,p(-L,H,D),p(-L,top,0),p(-L,H,-D),sandstone);tri(g,p(L,H,-D),p(L,top,0),p(L,H,D),sandstone);
-      for(const off of [-.98,.98]){
-        const wpos=p(off*s,1*s,d*.506);box(g,...wpos,.56*s,.76*s,.08*s,blue,yaw);
-      }
-      const door=p(0,.24*s,d*.51);box(g,...door,.75*s,1.47*s,.1*s,"#705446",yaw);
-      fixed(x,z,Math.min(w,d)*.52);
-    }
-    function beacon(g,x,z){
-      const y=Coast.floor(x,z);
-      column(g,x,y-.3,z,2.9,2.6,1.1,sandstone,12);
-      column(g,x,y+.8,z,2.05,1.32,7,"#edcf9f",10);
-      column(g,x,y+3.0,z,1.86,1.68,1.46,"#40928e",10);
-      column(g,x,y+7.8,z,1.85,1.7,.40,iron,12);
-      column(g,x,y+8.2,z,1.14,.95,1.8,"#ffe298",10);
-      for(let j=0;j<8;j++){const a=j*TAU/8;column(g,x+Math.cos(a)*1.3,y+8.1,z+Math.sin(a)*1.3,.08,.08,1.96,iron,5);}
-      column(g,x,y+10,z,1.95,0,2.3,blue,10);fixed(x,z,2.45);
-    }
-    function boat(g,x,z,a,s){
-      const y=-1.42;
-      const p=(l,v,w)=>[x+(l*Math.cos(a)-w*Math.sin(a))*s,y+v*s,z+(l*Math.sin(a)+w*Math.cos(a))*s];
-      const rail=[p(-2.6,.6,0),p(-1.1,.4,-.78),p(1.3,.4,-.78),p(2.2,.55,0),p(1.3,.4,.78),p(-1.1,.4,.78)];
-      for(let k=0;k<6;k++){tri(g,rail[k],rail[(k+1)%6],p(0,-.2,0),wood);tri(g,rail[(k+1)%6],rail[k],p(0,.17,0),plank);}
-      pole(g,p(.1,.3,0),p(.1,4,0),.08,.045,wood,6);
-      tri(g,p(.12,3.9,0),p(-1.7,.8,.45),p(.12,.95,0),"#f7dbaa");
-      tri(g,p(.22,3.35,0),p(.22,1,0),p(1.38,.85,-.26),"#c47756");
-    }
-    function cask(g,x,z,s){
-      const y=Coast.floor(x,z);
-      column(g,x,y,z,.48*s,.58*s,.63*s,plank,10);
-      column(g,x,y+.63*s,z,.58*s,.46*s,.63*s,plank,10);
-      for(const h of [.19,.92])column(g,x,y+h*s,z,.55*s,.55*s,.10*s,iron,10);
-    }
-    function portStores(g){
-      for(const [x,z,s] of [[0,69,1.2],[1.2,69.4,.92],[-11.9,69.8,1.15],[-12.8,70.5,.83],[6.7,71.3,1.12]])cask(g,x,z,s);
-      for(const [x,z] of [[7.3,68.9],[8.45,69.2],[7.5,70.1]]){
-        const y=Coast.floor(x,z);box(g,x,y,z,1.0,.9,.93,plank,-.16);
-        for(const off of [-.36,.36])box(g,x+off,y+.88,z,.1,.08,.94,wood,-.16);
-      }
-      const root=[-13,77],y=.49;
-      for(let j=0;j<15;j++)box(g,root[0]-j*.46,y,root[1]+j*.18,.57,.20,1.85,plank,-.32);
-      for(let j=0;j<3;j++)for(const side of [-1,1])column(g,-13-j*2.7,-1.86,77+j*1.05+side*.85,.13,.13,2.85,wood,6);
-      for(let k=0;k<3;k++)hoop(g,[3.9,.67+k*.084,78.1],X,Z,.36-k*.035,.049,"#cfa56b",12);
-    }
-    function saltworks(g){
-      for(let row=0;row<2;row++)for(let col=0;col<3;col++){
-        const x=56+col*4.6,z=48+row*3.05,y=Coast.floor(x,z)+.22;
-        box(g,x,y-.32,z,4.55,.45,2.98,"#c5a185");
-        box(g,x,y+.13,z,4.02,.05,2.48,["#ce827d","#e1a599","#dba5aa","#d97b83","#dfacaa","#b57e80"][row*3+col]);
-      }
-      const x=77,z=37,y=Coast.floor(x,z);
-      for(let j=0;j<3;j++)column(g,x+j*1.4,y,z+(j%2)*1.1,1.8,0,1.65,"#f2dbc2",9);
-      house(g,49,51,-.22,.82);
-      pole(g,[75,y,33],[75,y+4.8,33],.32,.22,wood);
-      pole(g,[75,y+4.4,33],[71.9,y+5.7,33],.18,.12,wood);
-      pole(g,[71.9,y+5.7,33],[71.9,y+.8,33],.05,.05,iron,5);
-      const sluiceY=Coast.floor(61,46);
-      box(g,61,sluiceY+.10,46,13,.22,.78,"#b9a084");
-      box(g,61,sluiceY+.31,46,12.7,.04,.39,"#91bec0");
-      for(const xx of [55.4,59.4,64.2,66.5]){
-        column(g,xx,sluiceY,45.52,.11,.11,1.12,wood,6);
-        column(g,xx,sluiceY,46.47,.11,.11,1.12,wood,6);
-        box(g,xx,sluiceY+.82,46,.16,.15,1.22,plank);
-      }
-      for(let j=0;j<4;j++){
-        const xx=68+j%2*1.72,zz=50+Math.floor(j/2)*1.69;
-        column(g,xx,Coast.floor(xx,zz),zz,1.12,0,1.25+j*.12,"#f2d6c5",9);
-      }
-    }
-    function gong(g){
-      const x=-72,z=-32,y=Coast.floor(x,z),bronze="#7a9d88";
-      for(const sx of [-4.8,4.8]){
-        box(g,x+sx,y-.2,z,1.8,1.0,2.3,sandstone);
-        box(g,x+sx,y+.7,z,.75,6.7,.83,wood);
-        pole(g,[x+sx,y+4.2,z],[x+sx*.52,y+7,z],.25,.21,wood);
-        fixed(x+sx,z,1);
-      }
-      box(g,x,y+7.1,z,11,.55,1,wood);
-      const ring=[[-.15,3.0],[.1,3.1],[.42,2.65],[1,2.18],[3.2,1.65],[3.7,1.17],[3.85,.42]];
-      for(let k=0;k<ring.length-1;k++)column(g,x,y+1.2+ring[k][0],z,ring[k][1],ring[k+1][1],ring[k+1][0]-ring[k][0],k===1||k===4?gold:bronze,20);
-      hoop(g,[x,y+6.0,z],X,Y,.7,.16,copper,16);fixed(x,z,2.8);
-      for(let j=0;j<5;j++)box(g,-84+j*1.2,Coast.floor(-84+j*1.2,-18)+j*.25,-18,2.8,.65,4.2,"#a29681");
-      for(let j=0;j<10;j++){
-        const xx=-82+j,zz=-25,y=Coast.floor(xx,zz);
-        box(g,xx,y+.12,zz,.25,.14,1.72,wood);
-        for(const offset of [-.58,.58])box(g,xx,Coast.floor(xx,zz+offset)+.29,zz+offset,1.08,.10,.12,iron);
-      }
-      const cartX=-79,cartZ=-25,cartY=Coast.floor(cartX,cartZ);
-      box(g,cartX,cartY+.56,cartZ,2.65,.92,1.75,"#896b4c");
-      for(const xx of [-.85,.85])for(const zz of [-.79,.79]){
-        pole(g,[cartX+xx,cartY+.44,cartZ+zz-.10],[cartX+xx,cartY+.44,cartZ+zz+.10],.4,.4,iron,10);
-      }
-      for(let j=0;j<4;j++)stone(g,cartX+(j%2-.5)*.82,cartY+1.23,cartZ+(Math.floor(j/2)-.5)*.62,.56,.61,.47,j%2?copper:"#82a48f",68+j);
-    }
-    function mill(g,x,z,s){
-      const y=Coast.floor(x,z);
-      column(g,x,y-.15,z,2*s,1.1*s,5.1*s,"#dfc7a1",10);
-      column(g,x,y+4.9*s,z,1.6*s,.15*s,1.7*s,"#5c8881",10);
-      const center=[x,y+4.7*s,z+1.36*s];
-      for(let k=0;k<4;k++){
-        const a=.45+k*Math.PI/2,rad=[Math.cos(a),Math.sin(a),0],side=[-Math.sin(a),Math.cos(a),.02];
-        const tip=add(center,scale(rad,3.7*s));
-        pole(g,center,tip,.12*s,.07*s,wood,6);
-        quad(g,add(center,scale(rad,1.05*s)),tip,add(tip,scale(side,.96*s)),add(add(center,scale(rad,1.4*s)),scale(side,.58*s)),"#f4deaf");
-      }
-      fixed(x,z,1.8*s);
-    }
-    function orrery(g,x,z,s,ancient){
-      const y=Coast.floor(x,z),stoneCol=ancient?"#645c78":"#859b8c";
-      for(let k=0;k<3;k++)column(g,x,y-.25+k*.45*s,z,(4.0-k*.5)*s,(3.9-k*.5)*s,.5*s,stoneCol,16);
-      const center=[x,y+4.4*s,z];column(g,x,y+1.1*s,z,.95*s,.50*s,3.05*s,stoneCol);
-      hoop(g,center,X,Y,3.55*s,.18*s,gold,36);
-      hoop(g,center,[.72,0,.694],[.36,.86,-.374],2.95*s,.13*s,ancient?"#9dbbb5":copper,32);
-      hoop(g,center,X,[0,.27,.963],2.25*s,.11*s,copper,28);
-      stone(g,x,y+3.55*s,z,.72*s,1.7*s,.72*s,ancient?"#bfc7fb":"#70cfc1",45);
-      fixed(x,z,2.6*s);
-    }
-    for(const island of Coast.islands){
-      const terrain=take(island.name+" / Land"),plants=take(island.name+" / Growth"),detail=take(island.name+" / Structures"),r=rng(island.seed*3321);
-      // Tessellated ground, a pale beach lip, two rock strata, and overlapping shallow-water ledges.
-      const N=88,rows=[],landColor=color(island.color);
-      for(const k of [.001,.12,.24,.36,.48,.60,.72,.82,.91,.965,1,1.026,1.039,1.066,1.108,1.14]){
-        rows.push(Array.from({length:N},(_,j)=>{
-          const a=j*TAU/N,[x,z]=Coast.outline(island,a,k);
-          const h=k<=1?Coast.height(island,x,z):k<=1.026?.24:k<=1.039?-.63:k<=1.066?-1.45:-1.83+(k===1.108?.035:.012);
-          return [x,h,z];
-        }));
-      }
-      for(let l=0;l<rows.length-1;l++)for(let j=0;j<N;j++){
-        const t=(j+1)%N,A=rows[l][j],B=rows[l][t],C=rows[l+1][t],D=rows[l+1][j];
-        const col=l<8?landColor:l===8?"#c6ba8d":l===9?"#e1caa1":l===10?"#bb9c7d":l===11?island.rock:l===12?"#737b75":l===13?"#6ca397":"#59938c";
-        const light=l<8 ? .96+.105*Math.sin(A[0]*.12+A[2]*.09)+.025*Math.cos(A[0]*.35-A[2]*.23) : .95+.06*r();
-        tri(terrain,A,B,C,col,light);tri(terrain,A,C,D,col,light);
-        if(l===13&&j%9<6){
-          const p=mix(B,C,.38),q=mix(A,D,.4);p[1]=q[1]=-1.77;
-          const P=mix(B,C,.48),Q=mix(A,D,.5);P[1]=Q[1]=-1.77;
-          quad(terrain,q,p,P,Q,"#b2d5ba");
+      line.push(smooth.at(-1));
+      const gravel=i.id==="star"?"#B4A9AA":i.id==="tide"?"#B4B89B":"#C6AC83";
+      const bed=color(gravel),outer=mix(color(terrainColors[i.id][0]),bed,.33);
+      let old,oldColors;
+      for(let j=0;j<line.length;j++) {
+        const [x,z]=line[j],a=line[Math.max(0,j-1)],b=line[Math.min(line.length-1,j+1)],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz)||1;
+        const offsets=[-1.64,-1.28,-.64,0,.64,1.28,1.64];
+        const row=offsets.map((side,k)=>{
+          const offset=side+(k===0||k===offsets.length-1?(rng()-.5)*.28:.045*Math.sin(j*.68));
+          const vx=x-dz/l*offset,vz=z+dx/l*offset;
+          return [vx,Coast.height(i,vx,vz)+lift,vz];
+        });
+        const paint=row.map(([x,,z],k)=>{
+          if(k!==0&&k!==row.length-1)return bed;
+          const dist=junctions.reduce((d,[a,b])=>Math.min(d,distanceToSegment(x,z,a,b)),2.0);
+          return mix(bed,outer,Math.min(1,Math.max(0,(dist-1.13)/.48)));
+        });
+        if(old)for(let k=0;k<offsets.length-1;k++){
+          paintedFace(g,old[k],row[k],row[k+1],oldColors[k],paint[k],paint[k+1]);
+          paintedFace(g,old[k],row[k+1],old[k+1],oldColors[k],paint[k+1],oldColors[k+1]);
         }
-      }
-      for(let j=0;j<N;j++)tri(terrain,[island.x,Coast.height(island,island.x,island.z),island.z],rows[0][(j+1)%N],rows[0][j],landColor);
-      const paths=Coast.paths(island);
-      for(const path of paths)road(detail,island,path);
-      const hub=paths[0][0],hubY=Coast.height(island,...hub);
-      column(detail,hub[0],hubY+.075,hub[1],1.86,1.85,.075,island.id==="star"?"#b2a8ae":"#c5ab84",18);
-      if(island.id==="port"){
-        beacon(detail,-16,64);house(detail,-10,72,.12,1.05);house(detail,0,73,-.15,.85);house(detail,11,67,-.24,.93);
-        for(let j=0;j<24;j++)box(detail,5,.42,72+j*.5,2.5,.19,.43,plank);
-        for(let j=0;j<5;j++)for(const side of [-1,1])column(detail,5+side*1.3,-1.86,73+j*2.4,.13,.13,2.8,wood,6);
-        boat(detail,8,82,.28,1.18);boat(detail,-19,82,-.35,.87);
-        lantern(detail,-7,Coast.floor(-7,57),57,1);portStores(detail);
-      }else if(island.id==="salt")saltworks(detail);
-      else if(island.id==="bell")gong(detail);
-      else if(island.id==="sail"){mill(detail,69,-33,1.22);mill(detail,79,-26,.72);house(detail,53,-16,.30,.85);}
-      else if(island.id==="tide")orrery(detail,4,-2,.78,false);
-      else if(island.id==="star"){
-        orrery(detail,3,-81,1.52,true);
-        for(const s of [-1,1])for(let j=0;j<3;j++){
-          const x=3+s*(9+j*2),z=-70-j*3,y=Coast.floor(x,z);
-          column(detail,x,y,z,1.2,.68,2+j*1.4,"#7e798c",6);
-          column(detail,x,y+2+j*1.4,z,.80,0,.86,gold,6);fixed(x,z,1.1);
+        if(j%3===0) {
+          const s=(rng()-.5)*2.7,xx=x-dz/l*s,zz=z+dx/l*s,sz=.10+rng()*.15;
+          stone(g,xx,Coast.height(i,xx,zz)+lift+.008,zz,sz*.92,.042,sz*.57,j%2?"#BAAC8B":"#D2BFA1",j+1);
         }
-      }else if(island.id==="wood"){
-        const x=-72,z=49,y=Coast.floor(x,z);crown(detail,x,y,z,6.8,r);fixed(x,z,.92);
-        for(const s of [-1,1])pole(detail,[x,y+2.3,z],[x+s*2.3,y+4.8,z-.6],.36,.1,wood);
-      }
-      const sites=Coast.sites.filter(s=>s.home===island.id&&!s.once);
-      const onRoute=(x,z)=>paths.some(p=>p.some((a,k)=>k&&distanceToLine(x,z,p[k-1],a)<2.55))||
-        sites.some(s=>Math.hypot(x-s.x,z-s.z)<3.9)||Coast.obstacles.some(o=>Math.hypot(x-o[0],z-o[1])<o[2]+1.35);
-      for(let j=0;j<165;j++){
-        const ar=r()*TAU,rr=.13+.85*Math.sqrt(r()),[x,z]=Coast.outline(island,ar,rr),y=Coast.height(island,x,z);
-        if(onRoute(x,z))continue;
-        if(rr>.83&&j%4===0){const w=.5+r()*.95;stone(plants,x,y-.27,z,w,w*.82,w*.72,island.rock,j+island.seed*3);continue;}
-        const plant=island.id==="wood"?.56:island.id==="port"?.14:island.id==="sail"?.08:.025;
-        if(r()<plant&&rr<.89){
-          const h=2.6+r()*2.7;if(r()<.7)needle(plants,x,y,z,h,r);else crown(plants,x,y,z,h,r);
-          fixed(x,z,.30);continue;
-        }
-        if(island.id==="star"&&j%4===0){column(plants,x,y,z,.35+r()*.5,.06,1+r()*2.5,"#a2adc8",5);continue;}
-        for(let k=0;k<4;k++){
-          const xx=x+r()*.5,zz=z+r()*.5,h=.18+r()*.45,w=.07+r()*.13;
-          tri(plants,[xx-w,y,zz],[xx+w,y,zz+.06],[xx+.12,y+h,zz],j%7===0?"#dcc181":island.id==="salt"?"#c58779":"#7c995e");
-        }
+        old=row;oldColors=paint;
       }
     }
-    const bridgeMesh=take("Passages / Decks and causeway");
-    for(const b of Coast.bridges){
-      const [x0,z0]=b.a,[x1,z1]=b.b,dx=x1-x0,dz=z1-z0,len=Math.hypot(dx,dz),px=-dz/len,pz=dx/len,yaw=Math.atan2(-dx,dz),n=Math.ceil(len/(b.gate?1.65:.78));
-      const P=(t,side=0)=>[x0+dx*t+px*side,Coast.deckHeight(b,t),z0+dz*t+pz*side];
-      for(let j=0;j<n;j++){
-        const p=P((j+.5)/n),mat=b.gate?(j%4===0?"#b6aa91":"#c9bd9d"):(j%5===0?"#b99569":"#c8a77b");
-        box(bridgeMesh,p[0],p[1]-.28,p[2],b.width,.28,len/n+.015,mat,yaw);
+    const landmarkRadius={beacon:2.55,cottage:2.38,market:1.44,cargo:.82,crane:.92,mill:2.05,belfry:0,kiln:2.05,orrery:2.48,saltpan:2.50,nets:1.58,logpile:1.37,minecart:1.20};
+    const footings={cottage:[2.30,1.79],saltpan:[3.10,1.75],kiln:[2.02,2.02],mill:[2.27,2.27],orrery:[2.75,2.75],beacon:[2.74,2.74]};
+    // Landmarks in local metres. Secondary details use the same painted library as the hero.
+    const dressing={
+      port:[["beacon",-3,7,.15,.98],["cottage",7,-1,.1,1],["cottage",22,-9,-.47,.90],["cottage",-16,1,.55,.95],
+        ["market",17,11,-.39,1],["crane",6,18,-.8,.93],["cargo",4,16,.22,.96],["cargo",15,15,-.46,.89],["nets",13,18,.25,.85]],
+      reed:[["cottage",-9,2,-.72,.83],["market",10,2,.67,.83],["crane",19,-4,.48,.71],["cargo",-7,5,1,.77],["nets",-12,8,-.41,1.02]],
+      salt:[["saltpan",0,3,-.12,1.18],["saltpan",7,3,-.12,1.18],["saltpan",1,9,-.12,1.12],["crane",-1,-7,-.81,.95],["cottage",18,-8,.43,.93],["cargo",14,4,-.6,.89]],
+      sail:[["mill",-4,-1,-.23,1.15],["mill",16,-18,-.34,.91],["cottage",10,-2,.26,1.02],["market",14,11,.80,.78],["cargo",8,2,.9,1]],
+      tide:[["orrery",0,-5,-.25,1.02],["crane",-11,0,.7,.76]],
+      wood:[["cottage",-14,-4,.72,.83],["logpile",1,7,1.2,1.05],["logpile",-8,-5,.40,.9],["cargo",-10,-5,1,.84],["market",13,13,-.3,.72]],
+      bell:[["belfry",-8,-9,-.19,1.31],["crane",1,-1,.73,1.25],["kiln",-24,7,-.29,.8],["cargo",13,0,1,.92],["minecart",4,1,.65,1.16],["minecart",-21,-2,-1.22,1]],
+      kiln:[["kiln",-7,-5,-.24,1.3],["kiln",-16,-4,.32,.82],["crane",10,-4,-.50,1.1],["cargo",7,-1,.46,1],["minecart",9,2,.41,1]],
+      star:[["orrery",0,-5,-.30,1.69],["belfry",-19,4,.63,.7],["crystal",10,-5,.7,2.1],["crystal",-8,-9,.2,1.65]]
+    };
+    for(const i of Coast.islands) {
+      ground(i);
+      const details=take(i.id,"trail",i.name+" / paths"), roads=Coast.paths(i),rng=CoastArt.rng(i.seed*9239);
+      const foundations=take(i.id,"structure",i.name+" / foundations");
+      const segments=roads.map(p=>p.slice(1).map((v,k)=>[p[k],v])),corridors=segments.flat();
+      roads.forEach((path,j)=>road(details,i,path,rng,segments.filter((_,k)=>k!==j).flat(),.125+j*.005));
+      const approaches=[...Coast.bridges,...Coast.piers].filter(b=>b.from===i.id||b.to===i.id);
+      const nearDeck=(x,z,r)=>approaches.some(b=>x>=b.lowX-r&&x<=b.highX+r&&z>=b.lowZ-r&&z<=b.highZ+r&&
+        b.points.slice(1).some((pt,j)=>distanceToSegment(x,z,b.points[j],pt)<b.width*.5+r));
+      const hunts=Coast.sites.filter(s=>s.home===i.id), buildings=[];
+      const nearRoad=(x,z,d)=>corridors.some(([a,b])=>distanceToSegment(x,z,a,b)<d);
+      const nearSite=(x,z,d)=>hunts.some(s=>Math.hypot(x-s.x,z-s.z)<d)||Math.hypot(x-Coast.warps[i.id][0],z-Coast.warps[i.id][1])<d;
+      const occupied=(x,z,r)=>buildings.some(p=>Math.hypot(x-p.x,z-p.z)<r+p.r);
+      const inBasin=(x,z,margin=1.1)=>(Coast.pools[i.id]||[]).some(p=>Coast.basin(i,p,x,z)<margin);
+      function place(key,x,z,yaw,scale,y=Coast.floor(x,z),detail=false) {
+        props.push({key,x,z,y,yaw,scale,zone:i.id,detail});
       }
-      for(const side of [-1,1]){
-        const posts=Math.ceil(len/(b.gate?5.3:3.7));
-        for(let j=0;j<=posts;j++){
-          const p=P(j/posts,side*(b.width/2-.13)),raised=add(p,[0,.73,0]);
-          pole(bridgeMesh,[p[0],-1.86,p[2]],raised,b.gate?.45:.17,b.gate?.32:.14,b.gate?sandstone:wood,b.gate?6:7);
-          if(j<posts){
-            const q=P((j+1)/posts,side*(b.width/2-.13));
-            pole(bridgeMesh,raised,add(q,[0,.73,0]),b.gate?.15:.075,b.gate?.15:.075,b.gate?copper:wood,6);
+      for(const [key,ox,oz,yaw,scale] of dressing[i.id]) {
+        let x=i.x+ox,z=i.z+oz;
+        const r=(landmarkRadius[key]??.5)*scale;
+        let found=false;
+        for(let k=0;k<230;k++) {
+          const a=k*2.4,shift=.82*Math.sqrt(k);
+          const xx=i.x+ox+shift*Math.cos(a),zz=i.z+oz+shift*Math.sin(a);
+          if(Coast.norm(i,xx,zz)<.94&&!nearDeck(xx,zz,r+.4)&&!inBasin(xx,zz,1.82)&&!nearSite(xx,zz,r+1.5)&&!nearRoad(xx,zz,r+.7)&&!occupied(xx,zz,r+.35)){
+            x=xx;z=zz;found=true;break;
           }
         }
-        const p=P(.03,side*(b.width/2+.22));lantern(bridgeMesh,...p,.67);
+        if(!found)continue;
+        let y=Coast.height(i,x,z);
+        if(footings[key]){
+          const [w,d]=footings[key],circle=!["cottage","saltpan"].includes(key),perimeter=[];
+          const corners=circle?Array.from({length:20},(_,k)=>[Math.cos(k*TAU/20),Math.sin(k*TAU/20)]):[[-1,-1],[-1,1],[1,1],[1,-1]];
+          for(const [u,v] of corners){
+            const X=x+scale*(u*w*Math.cos(yaw)+v*d*Math.sin(yaw)),Z=z+scale*(-u*w*Math.sin(yaw)+v*d*Math.cos(yaw));
+            const h=Coast.height(i,X,Z);perimeter.push([X,h-.17,Z]);y=Math.max(y,h);
+          }
+          y+=.045;
+          for(let k=0;k<perimeter.length;k++){
+            const a=perimeter[k],b=perimeter[(k+1)%perimeter.length];
+            quad(foundations,a,b,[b[0],y,b[2]],[a[0],y,a[2]],stoneCols[k%5]);
+          }
+        }
+        place(key,x,z,yaw,scale,y);
+        if(key==="belfry"){
+          for(const s of [-1,1])Coast.addObstacle(x+s*2.5*scale*Math.cos(yaw),z-s*2.5*scale*Math.sin(yaw),.87*scale);
+        }else if(r>.6)Coast.addObstacle(x,z,r);
+        buildings.push({x,z,r:r+1.0});
       }
-      if(b.gate){
-        for(let j=0;j<2;j++){const p=P(.5,(j?1:-1)*(b.width*.56));
-          column(bridgeMesh,p[0],p[1]-.4,p[2],1.02,.74,4.25,"#576e75",6);
-          column(bridgeMesh,p[0],p[1]+3.85,p[2],.84,0,1.55,gold,6);}
+      const [campX,campZ]=Coast.warps[i.id],exits=approaches.filter(b=>b.style!=="pier");
+      for(let k=0;k<40;k++){
+        const a=-1.97+k*2.39996,d=4.2+k*.11,x=campX+d*Math.cos(a),z=campZ+d*Math.sin(a);
+        if(nearRoad(x,z,1.92)||nearDeck(x,z,1.9)||nearSite(x,z,2.0)||occupied(x,z,1.95)||inBasin(x,z,1.4))continue;
+        const y=Coast.height(i,x,z),lines=exits.map(b=>{
+          const end=i.id===b.from?b.a:b.b,angle=Math.atan2(end[1]-z,end[0]-x);
+          const arrow=["→","↘","↓","↙","←","↖","↑","↗"][(Math.round(angle/(TAU/8))+8)%8];
+          return arrow+"  "+Coast.byId.get(i.id===b.from?b.to:b.from).name;
+        });
+        guides.push({x,y,z,lines});
+        const h=lines.length*.64+.15,top=1.09+h;
+        box(foundations,x,y+top-h,z,3.4,h,.13,"#6B5843");
+        for(const side of [-1,1]){
+          box(foundations,x+1.39*side,y-.27,z,.15,top+.27,.16,"#79604C");
+          Coast.addObstacle(x+1.39*side,z,.19);
+        }
+        buildings.push({x,z,r:1.7});break;
+      }
+      for(const pier of Coast.piers.filter(b=>b.from===i.id)){
+        for(const [t,side,s] of (i.id==="port"?[[.51,-1,1],[.83,1,.79]]:[[.73,1,.85]])){
+          const p=Coast.crossing(pier,t),off=side*(pier.width*.5+1.05*s);
+          place("skiff",p.x-p.dz*off,p.z+p.dx*off,Math.atan2(p.dx,p.dz),s,-1.64);
+        }
+      }
+      for(const basin of Coast.pools[i.id]||[]){
+        const [ox,oz,rx,rz,angle]=basin,salt=i.id==="salt",patch=take(i.id,"water","Inshore pool");
+        const cx=i.x+ox,cz=i.z+oz,cs=Math.cos(angle),sn=Math.sin(angle);
+        function poolPoint(t,r,y){
+          let x=Math.cos(t),z=Math.sin(t);
+          if(salt){x=Math.sign(x)*Math.abs(x)**(1/3);z=Math.sign(z)*Math.abs(z)**(1/3);}
+          return [cx+r*(cs*x*rx-sn*z*rz),y,cz+r*(sn*x*rx+cs*z*rz)];
+        }
+        const rings=[[.0001,"#528F8A"],[.66,"#76ADA0"],[.94,"#A9CCAD"],[1.18,"#C2CAA2"]];
+        if(salt)["#B77981","#D59695","#E6B6A4","#E8D3B4"].forEach((c,j)=>rings[j][1]=c);
+        for(let k=0;k<48;k++)for(let j=1;j<rings.length;j++){
+          const [r0,c0]=rings[j-1],[r1,c1]=rings[j],a=k*TAU/48,b=(k+1)*TAU/48;
+          const A=poolPoint(a,r0,.76),B=poolPoint(b,r0,.76),C=poolPoint(b,r1,.76),D=poolPoint(a,r1,.76);
+          paintedFace(patch,A,B,C,color(c0),color(c0),color(c1));paintedFace(patch,A,C,D,color(c0),color(c1),color(c1));
+        }
+        for(let k=0;k<(salt?7:25);k++){
+          const [x,,z]=poolPoint(rng()*TAU,1.08+rng()*.14,.76);
+          place(salt?"crystal":"reeds",x,z,rng()*TAU,salt?.25+rng()*.27:.76+rng()*.42,Math.max(.66,Coast.height(i,x,z)),!salt);
+        }
+      }
+      // Lamp pairs frame real entrances. Small stones and sea thrift mark the road verge.
+      for(const b of Coast.bridges.filter(b=>b.from===i.id||b.to===i.id)){
+        const t=b.from===i.id?.035:.965,p=Coast.crossing(b,t),offset=b.width*.5+.43;
+        place("lantern",p.x-p.dz*offset,p.z+p.dx*offset,Math.atan2(p.dz,p.dx),.95,p.y-.18);
+      }
+      const count={port:46,wood:87,reed:17,salt:8,tide:18,sail:25,bell:13,kiln:14,star:8}[i.id];
+      let trees=0;
+      for(let k=0;k<550;k++){
+        const a=rng()*TAU,rr=.12+.84*Math.sqrt(rng()),[x,z]=Coast.outline(i,a,rr);
+        if(inBasin(x,z,1.42)||nearDeck(x,z,1.2)||nearRoad(x,z,2.8)||nearSite(x,z,3.35)||occupied(x,z,1.1))continue;
+        if(trees<count && rng()<.57 && rr<.90){
+          const key=i.id==="wood"||rng()<.54?"pine":"grove",s=.65+rng()*.58;
+          if(nearSite(x,z-3.5*s,3.25))continue;
+          if(i.id==="port"&&[z,z-3.5*s].some(v=>distanceToSegment(x,v,Coast.warps.port,[Coast.harborSite.x,Coast.harborSite.z])<6))continue;
+          place(key,x,z,rng()*TAU,s);Coast.addObstacle(x,z,.41*s);buildings.push({x,z,r:1.1*s});trees++;
+        }else if(k%9===0 && (rr>.74||["kiln","bell","star"].includes(i.id))){
+          const key=i.id==="salt"||i.id==="star"?"crystal":"crag",s=.65+rng()*1.13;
+          place(key,x,z,rng()*TAU,s);Coast.addObstacle(x,z,.73*s);buildings.push({x,z,r:s});
+        }else if(k%2===0){
+          const key=i.id==="reed"||i.id==="tide"&&rr>.69?"reeds":"thrift";
+          place(key,x,z,rng()*TAU,.64+rng()*.64,Coast.height(i,x,z),true);
+        }
+      }
+      // Curved stone paving gives port traffic and quarry yards a different surface from the trails.
+      if(["port","kiln","star","bell"].includes(i.id)){
+        const [cx,cz]=Coast.warps[i.id];
+        for(let ring=1;ring<=6;ring++){
+          const count=ring*6,radius=ring*.43;
+          for(let j=0;j<count;j++){
+            if(ring===6&&rng()<.22)continue;
+            const a=(j+.5*(ring%2))*TAU/count;
+            const v=(r,u)=>{const x=cx+r*Math.cos(u),z=cz+r*Math.sin(u);return [x,Coast.height(i,x,z)+.19,z];};
+            const b=a+TAU/count,inner=Math.max(.045,radius-.40);
+            quad(details,v(inner,a+.015),v(inner,b-.015),v(radius,b-.012),v(radius,a+.012),stoneCols[Math.floor(rng()*5)]);
+          }
+        }
       }
     }
-    const stacks=take("Coast / Sea stacks and outcrops");
-    for(const [x,z,s] of [[-99,16,2.3],[-34,-44,1.8],[32,-61,2.1],[93,8,1.6],[29,75,1.5],[-89,-29,3.1],[-84,-33,2.8],[85,-34,2.4],[-15,-82,1.8]]){
-      for(let j=0;j<4;j++){
-        const xx=x+Math.cos(j*2.3)*s*1.2,zz=z+Math.sin(j*2.3)*s*1.2;
-        const land=Coast.land(xx,zz),y=land?Coast.floor(xx,zz)-.3:-2.15,k=s*(1.24-j*.17);
-        stone(stacks,xx,y,zz,k,k*(1.8+j*.24),k*.77,land?land.rock:"#82918c",j+52);
-        if(land)fixed(xx,zz,k*.75);
-      }
+    for(const b of [...Coast.bridges,...Coast.piers]){
+      const zone=b.style==="pier"?b.from:null;
+      const wood=["timber","rail","rope","pier"].includes(b.style)?take(zone,"timber",b.name+" / boards"):null;
+      buildPassage(b,take(zone,"structure",b.name),props,wood);
     }
-    return groups;
+    return {groups,props,guides};
   }
-  return {TAU,batch,tri,quad,pole,column,box,stone,hoop,landscape,color,rng};
+  function buildPassage(b,g,props,wood) {
+    const r=rng(531+b.name.charCodeAt(0)),timber=!!wood;
+    const point=(t,side=0,dy=0)=>{
+      const p=Coast.crossing(b,t);return [p.x-p.dz*side,p.y+dy,p.z+p.dx*side];
+    };
+    if(b.style==="shoal"){
+      const basalt=b.from==="tide"&&b.to==="kiln";
+      const surf=basalt?["#5C7475","#778987","#8E9B8D","#9D9D8E","#86918A","#7A8985","#697F80"]:
+        b.from==="reed"?["#9A9990","#C6AF96","#C9AE8F","#D2B698","#BCAB8C","#CAB296","#939F95"]:
+        ["#7B8C81","#A6A58B","#A4A47E","#BFB194","#A1A37E","#B5A487","#809184"];
+      const n=Math.ceil(b.length/1.00);let old;
+      for(let j=0;j<=n;j++){
+        const t=j/n,w=Coast.widthAt(b,t)*.5;
+        const row=[[-w-2.2,-2.7],[-w-.48,-.41],[-w,.00],[-w*.60,.035],[w*.60,.035],[w,0],[w+.48,-.44],[w+2.2,-2.7]].map(([off,y])=>point(t,off,y));
+        if(old)for(let k=0;k<row.length-1;k++)quad(g,old[k],row[k],row[k+1],old[k+1],surf[k],.97+r()*.06);
+        old=row;
+        if(j%4===0){
+          const side=(j%8?-1:1)*(w+.43),[x,y,z]=point(t,side,-.35);
+          if(basalt){
+            for(let k=0;k<3;k++)column(g,x+r()*.78,y-.90,z+r()*.78,.41,.43,1.02+r()*.66,["#566D70","#758784","#647677"][k],6);
+          }else props.push({key:"crag",x,y,z,yaw:r()*TAU,scale:.56+r()*.48,zone:null,detail:false});
+        }
+        if(j%5===0){
+          const [x,y,z]=point(t,(j%10?1:-1)*(w-.38),.02);
+          props.push({key:"reeds",x,y,z,yaw:r()*TAU,scale:.7,zone:null,detail:true});
+        }
+      }
+      return;
+    }
+    const steps=Math.ceil(b.length/(timber?.52:1.23));
+    if(wood)wood.uvs=[];
+    for(let j=0;j<steps;j++){
+      const p=Coast.crossing(b,(j+.5)/steps),yaw=Math.atan2(-p.dx,p.dz);
+      const t0=(j+.014)/steps,t1=(j+.987)/steps,w=b.width/2+(timber?r()*.06:.09);
+      const edges=timber?[-w,w]:j%2?[-w,-w*.64,.04,w*.64,w]:[-w,-w*.34,w*.33,w];
+      for(let k=1;k<edges.length;k++){
+        const lo=edges[k-1]+.009,hi=edges[k]-.009;
+        const top=[point(t0,lo),point(t0,hi),point(t1,hi),point(t1,lo)],drop=timber?.22:.35;
+        const col=timber?["#BB9673","#CAAB84","#B39170","#C1A17D"][j%4]:stoneCols[(j+k)%5];
+        if(timber){
+          quad(wood,...top,col);
+          const v=.035+r()*.63;
+          for(const [u,z] of [[.02,v],[.98,v],[.98,v+.26],[.02,v],[.98,v+.26],[.02,v+.26]])wood.uvs.push((1+u)/3,z/2);
+        }else quad(g,...top,col);
+        for(let a=0;a<4;a++){
+          const A=top[a],B=top[(a+1)%4];quad(g,A,B,add(B,[0,-drop,0]),add(A,[0,-drop,0]),col,.83);
+        }
+      }
+      if(timber && j%2===0)for(const off of [-w+.29,w-.29]){
+        const [x,y,z]=point((j+.51)/steps,off,.013);column(g,x,y,z,.052,.047,.019,"#716B56",6);
+      }
+      if(b.style==="rail"){
+        for(const off of [-1,1]){const [x,y,z]=point((j+.5)/steps,off,.016);box(g,x,y,z,.13,.12,b.length/steps+.11,"#657273",yaw);}
+      }
+    }
+    const bays=Math.ceil(b.length/(timber?4.1:6.4));
+    for(const side of [-1,1])for(let j=0;j<=bays;j++){
+      const t=j/bays,w=side*(b.width*.5-.18),p=point(t,w),h=b.style==="rope"?1.13:.93;
+      if(timber){
+        pole(g,[p[0],-1.65,p[2]],[p[0],p[1]+h,p[2]],.15,.12,"#715742",8);
+        column(g,p[0],p[1]+h-.19,p[2],.15,.14,.11,"#C2AA7B",8);
+      }else{
+        box(g,p[0],p[1]-.31,p[2],.57,1.14,.65,"#A6997C",0);
+        box(g,p[0],p[1]+.82,p[2],.7,.17,.75,"#D6C39D",0);
+      }
+      if(j===bays || b.style==="pier")continue;
+      const e=point((j+1)/bays,w),mid=mix(p,e,.5);
+      if(timber){
+        for(const high of [.45,h-.08]){
+          const a=add(p,[0,high,0]),z=add(e,[0,high,0]),m=add(mid,[0,high-(b.style==="rope"?.31:.13),0]);
+          pole(g,a,m,.044,.042,"#CCB587",5);pole(g,m,z,.042,.044,"#CCB587",5);
+        }
+        if(b.style==="rail"){
+          pole(g,add(p,[0,-.27,0]),[e[0],-1.36,e[2]],.12,.13,"#7D624B",7);
+          pole(g,[p[0],-1.36,p[2]],add(e,[0,-.27,0]),.13,.12,"#846950",7);
+        }
+      }else{
+        pole(g,add(p,[0,.70,0]),add(e,[0,.70,0]),.14,.14,"#C3B497",6);
+        for(let k=0;k<8;k++){
+          const a=k/8,z=(k+1)/8,lo=v=>-2.97+2.26*Math.sin(Math.PI*v)**.69;
+          const A=mix(p,e,a),B=mix(p,e,z);
+          quad(g,add(A,[0,-.31,0]),add(B,[0,-.31,0]),add(B,[0,lo(z),0]),add(A,[0,lo(a),0]),stoneCols[(j+k)%5]);
+        }
+      }
+    }
+  }
+  return {landscape,rng,color};
 })();

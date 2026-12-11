@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Astral Sanctum · 乘区叠叠乐 2.5D 原型试玩</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -42,6 +42,8 @@
     color: #94a3b8;
     font-weight: 600;
   }
+  .back-link { color: #d4e6dc; text-decoration: none; padding: 5px 0; }
+  .back-link:hover { text-decoration: underline; }
   .tabs {
     display: flex;
     gap: 6px;
@@ -97,8 +99,11 @@
     background: #09080d;
     display: block;
   }
+  @media (max-width: 1100px) {
+    .controls-tip { display: none; }
+  }
   @media (max-width: 760px) {
-    .controls-tip, #t-split { display: none; }
+    .brand-name, #t-split { display: none; }
     .topbar { height: 38px; padding: 0 10px; }
     .brand { font-size: 12px; }
     .tab-btn { padding: 4px 8px; font-size: 11px; }
@@ -108,12 +113,13 @@
 <body>
   <div class="topbar">
     <div class="brand">
-      <span>⚔️ Astral Sanctum · 2.5D 原型</span>
+      <a class="back-link" href="./index.html">← 沉钟群岛</a>
+      <span class="brand-name">竞技场试验场</span>
       <span class="controls-tip">拖动走位 / 快速轻扫翻滚（或 WASD+空格）｜ 按住底部技能卡拖出进慢速瞄准</span>
     </div>
     <div class="tabs">
-      <button class="tab-btn active" id="t-sanctum" onclick="switchView('sanctum')">星盘圣殿 (奇幻风)</button>
-      <button class="tab-btn" id="t-rift" onclick="switchView('rift')">裂隙斗技场 (科幻风)</button>
+      <button class="tab-btn active" id="t-sanctum" onclick="switchView('sanctum')">星盘圣殿</button>
+      <button class="tab-btn" id="t-rift" onclick="switchView('rift')">裂隙斗技场</button>
       <button class="tab-btn" id="t-split" onclick="switchView('split')">双版同屏对比</button>
       <button class="tab-btn" onclick="reloadFrames()">↻ 重开</button>
     </div>
@@ -127,19 +133,20 @@ function switchView(mode) {
   curMode = mode;
   ['sanctum', 'rift', 'split'].forEach(k => {
     const btn = document.getElementById('t-' + k);
-    if (btn) btn.classList.toggle('active', k === mode);
+    btn.classList.toggle('active', k === mode);
+    btn.setAttribute('aria-pressed', k === mode);
   });
   const wrap = document.getElementById('stageWrap');
   if (mode === 'sanctum') {
-    wrap.innerHTML = `<div class="pane"><iframe src="./demo-sanctum/index.html" id="f1"></iframe></div>`;
+    wrap.innerHTML = `<div class="pane"><iframe title="星盘圣殿" src="./demo-sanctum/index.html" id="f1"></iframe></div>`;
     setTimeout(() => document.getElementById('f1')?.contentWindow?.focus(), 100);
   } else if (mode === 'rift') {
-    wrap.innerHTML = `<div class="pane"><iframe src="./demo-rift/index.html" id="f2"></iframe></div>`;
+    wrap.innerHTML = `<div class="pane"><iframe title="裂隙斗技场" src="./demo-rift/index.html" id="f2"></iframe></div>`;
     setTimeout(() => document.getElementById('f2')?.contentWindow?.focus(), 100);
   } else {
     wrap.innerHTML = `
-      <div class="pane"><span class="pane-tag">星盘圣殿 · 奇幻风</span><iframe src="./demo-sanctum/index.html"></iframe></div>
-      <div class="pane"><span class="pane-tag">裂隙斗技场 · 科幻风</span><iframe src="./demo-rift/index.html"></iframe></div>
+      <div class="pane"><span class="pane-tag">星盘圣殿 · 奇幻风</span><iframe title="星盘圣殿" src="./demo-sanctum/index.html"></iframe></div>
+      <div class="pane"><span class="pane-tag">裂隙斗技场 · 科幻风</span><iframe title="裂隙斗技场" src="./demo-rift/index.html"></iframe></div>
     `;
   }
 }

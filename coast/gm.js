@@ -1,0 +1,254 @@
+"use strict";
+
+function createCoastGM({ current, resume, leave, restart, invalidate }) {
+  const by = id => document.getElementById(id);
+  const dialog = by("gm-dialog"), form = by("gm-profile"), feedback = by("gm-feedback");
+  const panes = ["profile","tools","inspect"];
+  let active = "profile", populated = false;
+
+  function announce(text, error = false) {
+    feedback.textContent = text;
+    feedback.classList.toggle("gm-error",error);
+  }
+  function fieldHTML(f) {
+    return `<label class="gm-field"><span>${f.label}</span><span class="gm-input">
+      <input type="number" name="${f.key}" required min="${f.min}" max="${f.max}" step="${f.step}"
+        title="${f.min}–${f.max} ${f.unit}" aria-label="${f.label}（${f.unit}）"><small>${f.unit}</small></span></label>`;
+  }
+  const groupHTML = CoastTuning.groups.map((g,i) => {
+    const fields = `<div class="gm-fields">${g.fields.map(fieldHTML).join("")}</div>`;
+    return i===0 ? `<fieldset><legend>${g.name}</legend>${fields}</fieldset>` :
+      `<details><summary>${g.name}</summary>${fields}</details>`;
+  }).join("");
+  const zones = Coast.islands.map(i=>`<option value="${i.id}">${i.name}</option>`).join("");
+  const skills = Rift.skills.slice(0,4).map((sk,i)=>
+    `<label class="gm-check"><input type="checkbox" name="gm-skill" value="${i}">${sk.name}</label>`).join("");
+  const bags = Object.entries(Coast.resources).map(([k,item])=>
+    fieldHTML({key:"bag-"+k,label:item.name,unit:"枚",min:0,max:CoastTuning.resourceMax,step:1})).join("");
+  form.innerHTML = groupHTML + `<details><summary>出生地与技能</summary><div class="gm-fields">
+    <label class="gm-field"><span>出生区域</span><select name="zone">${zones}</select></label>${fieldHTML(CoastTuning.tier)}</div>
+    <span class="gm-field-title">开局解锁</span><div class="gm-check-grid">${skills}</div></details>
+    <details><summary>初始精华</summary><div class="gm-fields">${bags}</div></details>`;
+
+  function writeProfile(profile, changed = false) {
+    for (const el of form.elements) {
+      if (el.name === "gm-skill") el.checked = profile.skills[Number(el.value)];
+      else if (el.name.startsWith("bag-")) el.value = profile.bag[el.name.slice(4)];
+      else if (el.name) el.value = profile[el.name];
+    }
+    form.querySelectorAll('[aria-invalid]').forEach(el=>el.removeAttribute("aria-invalid"));
+    by("gm-draft").textContent = changed ? "修改待应用" : "";
+    populated = true;
+  }
+  function readProfile() {
+    const p = CoastTuning.defaults();
+    for (const el of form.elements) {
+      if (el.name === "gm-skill") p.skills[Number(el.value)] = el.checked;
+      else if (el.name.startsWith("bag-")) p.bag[el.name.slice(4)] = el.valueAsNumber;
+      else if (el.name === "zone") p.zone = el.value;
+      else if (el.name) p[el.name] = el.valueAsNumber;
+    }
+    return CoastTuning.validate(p);
+  }
+  function report(error, focusField) {
+    announce(error instanceof SyntaxError ? "无法读取 JSON，请检查配置文件。" : error.message, true);
+    const field = focusField && form.elements.namedItem(error.field);
+    if (field?.focus) {
+      const section = field.closest("details");
+      if (section) section.open = true;
+      field.setAttribute("aria-invalid","true");
+      field.focus();
+    }
+  }
+  form.addEventListener("input", e => {
+    e.target.removeAttribute("aria-invalid");
+    by("gm-draft").textContent = "修改待应用";
+    announce("");
+  });
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    try {
+      const profile = readProfile();
+      writeProfile(profile);
+      restart(profile);
+    } catch (error) { report(error,true); }
+  });
+  by("gm-defaults").onclick = () => {
+    writeProfile(CoastTuning.defaults(),true);
+    announce("已载入默认值，保存并重开后生效。");
+  };
+  by("gm-import").onclick = () => by("gm-file").click();
+  by("gm-file").onchange = async e => {
+    const file=e.target.files[0];
+    if (!file) return;
+    try {
+      writeProfile(CoastTuning.decode(await file.text()),true);
+      announce("配置已导入，保存并重开后生效。");
+    } catch (error) { report(error,false); }
+    e.target.value="";
+  };
+  by("gm-export").onclick = () => {
+    try {
+      const text=CoastTuning.encode(readProfile());
+      const url=URL.createObjectURL(new Blob([text],{type:"application/json"}));
+      const a=document.createElement("a");
+      a.href=url; a.download="沉钟群岛-GM开局.json"; a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      announce("已导出当前表单的开局配置。");
+    } catch (error) { report(error,true); }
+  };
+
+  function tab(name, focus = false) {
+    active=name;
+    for (const id of panes) {
+      const selected=id===name,btn=by("gm-tab-"+id);
+      btn.setAttribute("aria-selected",String(selected));
+      btn.tabIndex=selected?0:-1;
+      by("gm-"+id+"-pane").hidden=!selected;
+    }
+    by("gm-apply").hidden=name!=="profile";
+    by("gm-scroll").scrollTop=0;
+    announce("");
+    if (focus) by("gm-tab-"+name).focus();
+    refresh();
+  }
+  panes.forEach((name,i) => {
+    const btn=by("gm-tab-"+name);
+    btn.onclick=()=>tab(name);
+    btn.onkeydown=e=>{
+      if (!["ArrowRight","ArrowLeft","ArrowDown","ArrowUp","Home","End"].includes(e.key)) return;
+      e.preventDefault();
+      const next=e.key==="Home"?0:e.key==="End"?panes.length-1:
+        (i+(["ArrowLeft","ArrowUp"].includes(e.key)?-1:1)+panes.length)%panes.length;
+      tab(panes[next],true);
+    };
+  });
+
+  const tools=by("gm-tools-pane");
+  const switches={
+    invincible:"无敌", freeCast:"技能免耗珠", stopBasic:"停止自动普攻",
+    freezeFoes:"冻结敌方行动与弹幕", stopRegen:"停止自然回血"
+  };
+  by("gm-switches").innerHTML=Object.entries(switches).map(([k,label])=>
+    `<label class="gm-check"><input type="checkbox" role="switch" data-flag="${k}">${label}</label>`).join("");
+  by("gm-zone").innerHTML=zones;
+  by("gm-resource").innerHTML=Object.entries(Coast.resources).map(([k,v])=>`<option value="${k}">${v.name}</option>`).join("");
+  by("gm-enemy").innerHTML=Coast.islands.map(i=>{
+    const sites=Coast.sites.filter(s=>s.home===i.id);
+    return `<optgroup label="${i.name}">`+sites.map((s,j)=>`<option value="${s.id}">${i.name} · ${s.name} ${j+1}</option>`).join("")+"</optgroup>";
+  }).join("");
+  function selectLocalTarget(g) {
+    const zone=Coast.district(g.state.player.x,g.state.player.z).id;
+    const target=g.target(14) || g.state.mobs.find(m=>!m.dead && m.site.home===zone) || g.harbor;
+    by("gm-zone").value=zone;
+    by("gm-enemy").value=target.site.id;
+  }
+  tools.addEventListener("change",e=>{
+    const g=current();
+    if (e.target.dataset.flag) g.gm.setFlag(e.target.dataset.flag,e.target.checked);
+    if (e.target.id==="gm-speed") g.gm.setSpeed(Number(e.target.value));
+    refresh();
+  });
+  const commands={
+    recover:"已回满生命并清除冷却。",unlockCards:"四张技能卡已解锁。",openGate:"双印已发放，潮闸已开启。",
+    fillOrbs:"珠槽已补满。",emptyOrbs:"珠槽已清空。"
+  };
+  tools.addEventListener("click",e=>{
+    const btn=e.target.closest("button");
+    if (!btn) return;
+    const g=current(), gm=g.gm, {orb,enemy,step,gm:cmd}=btn.dataset;
+    let text="",ok=true;
+    if (orb) {
+      ok=gm.addOrb(orb); text=ok?Rift.elements[orb]+"珠 +1。":"珠槽已满。";
+    } else if (step) {
+      g.state.running=false;
+      gm.advance(Number(step)); text="战斗已推进 "+step+" 秒。";
+    } else if (enemy) {
+      ok=gm.encounter(by("gm-enemy").value,enemy);
+      text=ok?"已执行「"+btn.textContent+"」。":"目标已被击败，可先重置目标。";
+    } else if (cmd==="warp") {
+      gm.warp(by("gm-zone").value);
+      selectLocalTarget(g);
+      text="已传送至"+Coast.byId.get(by("gm-zone").value).name+"。";
+    } else if (cmd==="resource") {
+      const key=by("gm-resource").value,n=by("gm-quantity").valueAsNumber;
+      ok=gm.setResource(key,n);
+      text=ok?Coast.resources[key].name+"已设为 "+n+" 枚。":"数量应为 0–"+CoastTuning.resourceMax+" 的整数。";
+    } else if (Object.hasOwn(commands,cmd)) {
+      gm[cmd](); text=commands[cmd];
+    }
+    invalidate();
+    announce(text,!ok);
+    refresh();
+  });
+  by("gm-clock").onclick=()=>{
+    current().state.running=!current().state.running;
+    invalidate(); refresh();
+  };
+  by("gm-close").onclick=by("gm-resume").onclick=resume;
+  by("gm-leave").onclick=leave;
+  dialog.addEventListener("cancel",e=>{e.preventDefault(); resume();});
+
+  function metrics(container, entries) {
+    const list=by(container);
+    if (list.childElementCount!==entries.length*2) {
+      list.replaceChildren(...entries.flatMap(([label])=>{
+        const dt=document.createElement("dt"); dt.textContent=label;
+        return [dt,document.createElement("dd")];
+      }));
+    }
+    entries.forEach(([,value],i)=>{
+      const dd=list.children[i*2+1];
+      if (dd.textContent!==String(value)) dd.textContent=value;
+    });
+  }
+  const fixed = n => Number(n.toFixed(3));
+  const pct = n => fixed(n*100)+"%";
+  function refresh() {
+    if (!dialog.open) return;
+    const g=current(),s=g.state,p=s.player,gm=g.gm;
+    by("gm-session").textContent=Coast.district(p.x,p.z).name+" · "+s.time.toFixed(1)+" 秒 · "+(s.running?"计时中":"已暂停");
+    by("gm-clock").textContent=s.running?"暂停计时":"运行计时";
+    by("gm-clock").setAttribute("aria-pressed",String(s.running));
+    if (active==="tools") {
+      const m=s.mobs.find(m=>m.site.id===by("gm-enemy").value);
+      if (m) {
+        const phase=m.dead?"已击败":m.broken>0?"BREAK "+m.broken.toFixed(1)+" 秒":m.heat>0?"HEAT "+m.heat.toFixed(1)+" 秒":"常态";
+        by("gm-target-state").textContent=phase+" · 生命 "+Math.ceil(m.hp)+"/"+m.maxHp+" · 韧性 "+Math.ceil(m.st)+"/"+m.maxSt;
+      }
+    }
+    if (active!=="inspect") return;
+    const st=g.stats(),stock=g.counts(),hit=gm.lastHit;
+    metrics("gm-values",[
+      ["生命",Math.ceil(p.hp)+" / "+st.maxHp],["护盾",p.shield>0?Math.ceil(p.shield)+" · "+p.shieldTime.toFixed(1)+" 秒":0],["基础攻击",st.baseAtk],
+      ["有效普攻间隔",fixed(st.attackInterval)+" 秒"],["移动速度",fixed(st.moveSpeed)+" 米/秒"],
+      ["暴击 / 条件超暴率",pct(st.critRate)+" / "+pct(st.sCritRate)],["普攻产珠率",pct(st.orbChance)],
+      ["火 / 冰 / 风珠",stock.fire+" / "+stock.ice+" / "+stock.wind+"（"+s.orbs.length+"/"+s.orbCapacity+"）"],
+      ["攻击增幅 / 破甲",fixed(st.atkMult)+"× / "+fixed(st.armorMult)+"×"],
+      ["弱点 / BREAK 倍率",fixed(st.weakMult)+"× / "+fixed(st.breakMult)+"×"],["削韧倍率",fixed(st.poiseEff)+"×"],
+      ["暴击 / 超暴追加倍率",fixed(st.critMult)+"× / "+fixed(st.sCritMult)+"×"],["试跑单击峰值",s.bestHit.toLocaleString()]
+    ]);
+    by("gm-hit-name").textContent=hit?hit.source+" → "+hit.target+" · "+hit.damage.toLocaleString()+" 伤害"+(hit.superCrit?" · 超暴击":hit.crit?" · 暴击":""):"试跑中命中猎物后显示结算。";
+    metrics("gm-hit",hit?[
+      ["基础攻击",hit.base],["技能系数",fixed(hit.skill)+"×"],["通用增伤",fixed(hit.attack)+"×"],
+      ["破甲",fixed(hit.armor)+"×"],["元素 / 打击弱点",fixed(hit.elementFactor)+"× / "+fixed(hit.impactFactor)+"×"],
+      ["BREAK",fixed(hit.broken)+"×"],["暴击 / 超暴追加",fixed(hit.critFactor)+"× / "+fixed(hit.superFactor)+"×"],["伤害浮动",hit.spread.toFixed(4)+"×"]
+    ]:[]);
+  }
+  return {
+    get isOpen(){return dialog.open;},
+    open(profile, { startTab, resetForm=false, resetTarget=false, message="" } = {}) {
+      if (!populated || resetForm) writeProfile(profile);
+      if (startTab) active=startTab;
+      const g=current();
+      by("gm-speed").value=String(g.gm.speed);
+      tools.querySelectorAll("[data-flag]").forEach(el=>{el.checked=g.gm.flags[el.dataset.flag];});
+      by("gm-zone").value=Coast.district(g.state.player.x,g.state.player.z).id;
+      if (resetTarget) selectLocalTarget(g);
+      dialog.showModal(); tab(active,true);
+      if (message) announce(message);
+    },
+    close(){if(dialog.open)dialog.close();},
+    refresh
+  };
+}

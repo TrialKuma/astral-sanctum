@@ -1,119 +1,198 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>沉钟群岛 · V血狩猎与乘区叠叠乐</title>
-<link rel="stylesheet" href="./coast/coast.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#122c30">
+  <title>沉钟群岛 · Astral Sanctum</title>
+  <link rel="stylesheet" href="./coast/coast.css">
+  <link rel="stylesheet" href="./coast/gm.css">
 </head>
 <body class="playing">
 <main id="app">
-  <!-- 全景星轨折跃海图侧栏（仅按 M 或点右上角展开海图时显示，彻底告别白底景区册！） -->
-  <aside class="ledger" aria-label="星盘狩猎海图">
+  <aside class="ledger" aria-label="群岛海图">
     <header class="masthead">
-      <div class="brand-en">ASTRAL <span>SANCTUM</span></div>
-      <div class="brand-cn">沉钟群岛 · V血夺卡与乘区狩猎</div>
+      <span class="compass" aria-hidden="true"></span>
+      <div><small>折跃海图</small><h1>沉钟群岛</h1></div>
+      <span class="tier">阶位 <b id="atlasTier">1</b></span>
     </header>
-
-    <div class="tier-banner">
-      <span>当前深渊阶位 <b id="atlasTier">Tier 1</b></span>
-      <button id="btnResetSave" class="ghost-mini" type="button">重置存档</button>
+    <div class="atlas-tabs" role="tablist" aria-label="海图视图">
+      <button id="tab-zones" role="tab" aria-selected="true" aria-controls="zone-panel">岛屿航线</button>
+      <button id="tab-growth" role="tab" aria-selected="false" aria-controls="growth-panel" tabindex="-1">永久成长</button>
     </div>
-
-    <div id="ledger-body" class="ledger-body"></div>
-
+    <div id="ledger-body" class="ledger-body">
+      <section id="zone-panel" role="tabpanel" aria-labelledby="tab-zones">
+        <div class="section-heading"><h2>目的地</h2><span id="atlas-seals"></span></div>
+        <div id="zone-list"></div>
+      </section>
+      <section id="growth-panel" role="tabpanel" aria-labelledby="tab-growth" tabindex="0" hidden>
+        <div class="section-heading"><h2>已获精华</h2><span>当前属性</span></div>
+        <div id="growth-list"></div>
+        <button id="btnResetSave" class="text-button" type="button">重置群岛存档</button>
+      </section>
+    </div>
     <footer class="ledger-foot">
-      <button id="depart" class="primary">⚡ 星轨折跃直达</button>
-      <button id="explore" class="secondary">返回战斗</button>
-      <a href="./arenas.html" class="arena-link">⚔️ 切换至纯 Boss 竞技场双版本对比台 ↗</a>
+      <div id="destination"><strong id="dest-name"></strong><p id="dest-note"></p><div id="dest-exits" role="group" aria-label="相邻猎区的步行路线"></div></div>
+      <div class="map-actions">
+        <button id="depart" class="primary" type="button">折跃至目的地</button>
+        <button id="explore" class="secondary" type="button">返回猎场</button>
+      </div>
+      <div class="ledger-links"><button type="button" class="gm-launch" id="atlas-gm" aria-haspopup="dialog">GM 调试</button><a href="./arenas.html" class="arena-link">竞技场试验场 <span aria-hidden="true">→</span></a></div>
     </footer>
   </aside>
 
-  <!-- 2.5D 群岛狩猎主舞台 -->
-  <section id="sea">
-    <canvas id="terrain"></canvas>
-    <div class="bt-veil" id="btVeil"></div>
-    <div class="scale-mark" aria-hidden="true"><i style="display:inline-block;height:4px;border:1px solid #f5b841"></i></div>
-    <div id="tags"></div>
-    <div id="numbers"></div>
+  <section id="sea" aria-label="沉钟群岛猎场">
+    <canvas id="terrain" tabindex="-1" aria-label="群岛三维场景"></canvas>
+    <div class="bt-veil" aria-hidden="true"></div>
+    <div class="map-north" aria-hidden="true">N<i></i></div>
+    <div class="scale-mark" aria-hidden="true"><i></i>20 m</div>
+    <div id="tags" aria-label="地图上的目的地"></div>
+    <div id="numbers" aria-hidden="true"></div>
 
     <div id="play-hud">
-      <!-- 顶部正中：常驻六大独立乘区实时叠乘链 + 当前锁定目标血条/韧性条 -->
-      <div class="top-center-stack">
-        <div class="mult-bar" id="multBar">
-          <div class="mb-chip" id="mb-atk"><span class="mk">盐核·攻幅</span><span class="mv" id="mv-atk">1.00×</span></div>
-          <span class="mx">×</span>
-          <div class="mb-chip" id="mb-weak"><span class="mk">弱点克制</span><span class="mv" id="mv-weak">1.55×</span></div>
-          <span class="mx">×</span>
-          <div class="mb-chip" id="mb-armor"><span class="mk">钟髓·破甲</span><span class="mv" id="mv-armor">1.00×</span></div>
-          <span class="mx">×</span>
-          <div class="mb-chip" id="mb-brk"><span class="mk">星火·击溃</span><span class="mv" id="mv-brk">2.40×</span></div>
-          <span class="mx">×</span>
-          <div class="mb-chip" id="mb-crit"><span class="mk">暴/超暴</span><span class="mv" id="mv-crit">22%</span></div>
-        </div>
-
-        <div id="prey" hidden></div>
-      </div>
-
-      <!-- 左上：角色生命护盾 + V血首领夺卡悬赏快捷折跃单 -->
       <div class="left-hud">
-        <div class="vitals">
+        <section class="vitals panel" aria-label="角色状态">
           <div class="loc-row">
-            <strong id="location">长明渡</strong>
-            <span class="tier-pill" id="hudTier">Tier 1</span>
+            <span class="compass" aria-hidden="true"></span>
+            <div class="loc-title"><small>沉钟群岛</small><strong id="location">长明渡</strong></div>
+            <span class="tier">阶位 <b id="hudTier">1</b></span>
           </div>
+          <div class="vital-meta"><span id="hp-text">生命 260/260</span><span id="best-hit-text">峰值 0</span></div>
           <div class="hp-line"><i id="hp-fill"></i></div>
-          <div class="vital-meta">
-            <small id="hp-text">HP 260 / 260</small>
-            <small id="best-hit-text">峰值 0</small>
-          </div>
-        </div>
-
-        <div class="vblood-tracker" id="vbloodTracker"></div>
+        </section>
+        <details class="tracker panel" id="contracts">
+          <summary>狩猎悬赏 <span id="seal-count"></span></summary>
+          <div id="vbloodTracker"></div>
+        </details>
       </div>
 
-      <!-- 右上：瞬移星盘小地图 + 竞技场切换入口 -->
+      <div class="top-center-stack">
+        <section id="prey" class="panel" aria-label="锁定猎物" hidden>
+          <div class="prey-head"><strong id="prey-name"></strong><span id="prey-phase"></span></div>
+          <div class="prey-meter"><span>生命</span><div class="meter"><i id="prey-health"></i></div><b id="prey-hp"></b></div>
+          <div class="prey-meter"><span>韧性</span><div class="meter"><i id="prey-poise"></i></div><b id="prey-st"></b></div>
+        </section>
+        <div class="mult-bar panel" aria-label="乘区与暴击概率">
+          <div id="mb-atk"><span>攻击增幅</span><b id="mv-atk">1.00×</b></div>
+          <div id="mb-weak"><span>元素弱点</span><b id="mv-weak">1.55×</b></div>
+          <div id="mb-armor"><span>破甲</span><b id="mv-armor">1.00×</b></div>
+          <div id="mb-brk"><span>击溃</span><b id="mv-brk">2.40×</b></div>
+          <div id="mb-crit" title="暴击率 / 发生暴击时的超暴击率"><span>暴击 / 超暴</span><b id="mv-crit">22%/14%</b></div>
+        </div>
+      </div>
+
       <div class="right-hud">
-        <button id="show-map" title="展开全景折跃海图 (M)">
-          <canvas width="156" height="122" id="mini"></canvas>
-          <span>⚡ 折跃海图 <kbd>M</kbd></span>
+        <button id="show-map" class="panel" title="打开折跃海图 (M)">
+          <span class="mini-chart"><canvas width="192" height="128" id="mini" aria-hidden="true"></canvas></span>
+          <span class="map-caption">折跃海图 <kbd>M</kbd></span>
         </button>
-        <a href="./arenas.html" class="quick-arena-btn">⚔️ 纯竞技场版 ↗</a>
+        <button type="button" id="open-gm" class="gm-launch" aria-haspopup="dialog" title="打开 GM 调试台 (F2)">GM 调试</button>
+        <a href="./arenas.html" class="quick-arena-btn">竞技场试验场 →</a>
       </div>
 
-      <!-- V血夺卡觉醒大横幅 & 状态提示 -->
-      <div id="awakening-banner" hidden>
-        <strong id="awaken-title"></strong>
-        <span id="awaken-sub"></span>
-      </div>
-      <div id="status-msg" role="status"></div>
+      <div id="awakening-banner" role="status" hidden><strong id="awaken-title"></strong><span id="awaken-sub"></span></div>
 
-      <!-- 底部操控台：共用12格珠槽 + MFF三色驱策 + 4张V血混珠技能卡 + 翻滚 -->
-      <div class="actions">
-        <div class="pouch">
-          <span class="pouch-label">元素珠 <b id="orb-cap-txt">6/12</b></span>
-          <span id="beads"></span>
-          <span id="drives"></span>
+      <div class="action-dock">
+        <div id="status-msg" role="status"></div>
+        <div class="actions panel">
+          <div class="pouch">
+            <div class="orb-stock"><span class="pouch-label">元素珠 <b id="orb-cap-txt">6/12</b></span><span id="beads" aria-hidden="true"></span></div>
+            <div id="drives" role="group" aria-label="元素驱策"></div>
+          </div>
+          <div id="skillbar" role="group" aria-label="混珠技能卡"></div>
+          <button id="roll" title="朝移动方向翻滚 (空格)"><span aria-hidden="true">↻</span><b id="roll-label">翻滚</b><kbd>空格</kbd></button>
         </div>
-        <div id="skillbar"></div>
+        <div class="control-hint"><span class="key-hint"><kbd>WASD</kbd> 移动 <i>·</i> <kbd>1–4</kbd> 施法 <i>·</i> 拖出技能卡瞄准</span><span class="touch-hint">拖动走位 <i>·</i> 轻扫翻滚 <i>·</i> 拖出技能卡瞄准</span></div>
       </div>
-
-      <button id="roll" title="快速轻扫屏幕或按空格触发无敌翻滚">翻滚</button>
       <div id="joystick"><i></i></div>
     </div>
-
     <div id="loading" role="status">正在载入沉钟群岛猎场…</div>
   </section>
 </main>
-
+<dialog id="gm-dialog" aria-labelledby="gm-title">
+  <div class="gm-shell">
+    <header class="gm-head">
+      <div><h2 id="gm-title">GM 调试台</h2><p id="gm-session"></p></div>
+      <button type="button" id="gm-clock" class="gm-clock">运行计时</button>
+      <button type="button" id="gm-close" class="gm-close" aria-label="收起调试台并继续试跑">×</button>
+    </header>
+    <div class="gm-body">
+      <nav class="gm-nav" role="tablist" aria-label="调试工具">
+        <button type="button" id="gm-tab-profile" role="tab" aria-controls="gm-profile-pane" aria-selected="true">开局配置</button>
+        <button type="button" id="gm-tab-tools" role="tab" aria-controls="gm-tools-pane" aria-selected="false" tabindex="-1">现场指令</button>
+        <button type="button" id="gm-tab-inspect" role="tab" aria-controls="gm-inspect-pane" aria-selected="false" tabindex="-1">战斗读数</button>
+      </nav>
+      <div class="gm-scroll" id="gm-scroll">
+        <section id="gm-profile-pane" role="tabpanel" aria-labelledby="gm-tab-profile">
+          <div class="gm-section-title"><h3>开局配置</h3><span id="gm-draft"></span></div>
+          <p class="gm-help">保存后停在第 0 秒，可查看初始读数或继续试跑。试跑进度独立于普通存档。</p>
+          <form id="gm-profile" novalidate></form>
+          <div class="gm-file-tools">
+            <button type="button" id="gm-defaults">载入默认值</button>
+            <button type="button" id="gm-import">导入配置</button>
+            <button type="button" id="gm-export">导出配置</button>
+            <input type="file" id="gm-file" accept=".json,application/json" hidden>
+          </div>
+        </section>
+        <section id="gm-tools-pane" role="tabpanel" aria-labelledby="gm-tab-tools" hidden>
+          <h3>现场指令</h3>
+          <p class="gm-help">指令立即作用于本次试跑，重开可重复同一组初始条件。</p>
+          <fieldset><legend>角色与珠槽</legend>
+            <div class="gm-command-row">
+              <button type="button" data-gm="recover">回满生命并清冷却</button>
+              <button type="button" data-gm="unlockCards">解锁四张卡</button>
+              <button type="button" data-gm="openGate">发放双印</button>
+            </div>
+            <div class="gm-command-row" id="gm-orb-tools">
+              <button type="button" data-orb="fire">火珠 +1</button><button type="button" data-orb="ice">冰珠 +1</button><button type="button" data-orb="wind">风珠 +1</button>
+              <button type="button" data-gm="fillOrbs">补满珠槽</button><button type="button" data-gm="emptyOrbs">清空珠槽</button>
+            </div>
+            <div class="gm-command-row"><label>精华 <select id="gm-resource"></select></label><label>数量 <input id="gm-quantity" type="number" min="0" max="100" value="1" step="1"></label><button type="button" data-gm="resource">设定数量</button></div>
+          </fieldset>
+          <fieldset><legend>战斗开关</legend><div class="gm-switches" id="gm-switches"></div></fieldset>
+          <fieldset><legend>猎场与目标</legend>
+            <div class="gm-command-row"><label>区域 <select id="gm-zone"></select></label><button type="button" data-gm="warp">传送至营地</button></div>
+            <label class="gm-target-select">指令目标 <select id="gm-enemy"></select></label>
+            <div class="gm-command-row" id="gm-encounter">
+              <button type="button" data-enemy="locate">前往目标</button><button type="button" data-enemy="reset">重置目标</button>
+              <button type="button" data-enemy="heat">施加 HEAT</button><button type="button" data-enemy="break">触发 BREAK</button>
+              <button type="button" data-enemy="defeat">击败目标</button>
+            </div>
+            <p id="gm-target-state" class="gm-inline-readout"></p>
+          </fieldset>
+          <fieldset><legend>战斗时间</legend>
+            <div class="gm-command-row"><label>播放速度 <select id="gm-speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><button type="button" data-step=".1">推进 0.1 秒</button><button type="button" data-step="1">推进 1 秒</button></div>
+          </fieldset>
+        </section>
+        <section id="gm-inspect-pane" role="tabpanel" aria-labelledby="gm-tab-inspect" hidden>
+          <h3>战斗读数</h3><p class="gm-help">显示当前角色的有效数值与最近一击的实际结算。</p>
+          <div class="gm-readings">
+            <fieldset><legend>当前角色</legend><dl class="gm-metrics" id="gm-values"></dl></fieldset>
+            <fieldset><legend>最近一击</legend><p id="gm-hit-name" class="gm-hit-name"></p><dl class="gm-metrics" id="gm-hit"></dl></fieldset>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="gm-feedback" id="gm-feedback" role="status"></p>
+    <footer class="gm-foot">
+      <button type="button" id="gm-leave">返回普通游戏</button>
+      <button type="button" id="gm-resume">继续试跑</button>
+      <button type="submit" form="gm-profile" id="gm-apply" class="gm-primary">保存并重开试跑</button>
+    </footer>
+  </div>
+</dialog>
 <script src="./vendor/three.file.min.js"></script>
+<script src="./vendor/gltf.file.js"></script>
+<script src="./coast/assets/isles.glb.js"></script>
 <script src="./demo-rift/data.js"></script>
 <script src="./demo-rift/art.js"></script>
 <script src="./coast/chart.js"></script>
+<script src="./coast/tuning.js"></script>
 <script src="./coast/model.js"></script>
 <script src="./coast/actors.js"></script>
 <script src="./coast/hunt.js"></script>
 <script src="./coast/view.js"></script>
+<script src="./coast/gm.js"></script>
 <script src="./coast/app.js"></script>
 </body>
 </html>

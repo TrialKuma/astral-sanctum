@@ -1,18 +1,27 @@
 "use strict";
 const Expedition = (() => {
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-  const bounded = (n, min, max) => Math.max(min, Math.min(max, n));
   const storeKey = "astral-coast-vblood-v2";
   const elementNames = ["fire", "ice", "wind"];
-  const startOrbs = () => ["fire", "ice", "ice", "wind", "fire", "ice"];
+  const seals = Coast.sites.filter(site => site.seal);
+  const strikeRadius = { slam: 2.7, charge: 1.55, boss_bell: 3.1, boss_star: 3.3 };
+  const targeting = {
+    range: 13, burstRadius: 4.5,
+    fan: { near: -0.8, far: 9.2, halfWidth: 1.4, spread: 0.68 },
+    line: { near: -0.8, far: 14.2, halfWidth: 1.85, spread: 0 }
+  };
 
   function read() {
     try { return JSON.parse(localStorage.getItem(storeKey) || "{}") || {}; }
     catch { return {}; }
   }
 
-  function create() {
-    const saved = read();
+  function create({ trialProfile } = {}) {
+    const trial = trialProfile !== undefined;
+    const profile = trial ? CoastTuning.validate(trialProfile) : CoastTuning.defaults();
+    const saved = trial ? {bag:profile.bag, worldTier:profile.worldTier} : read();
+    const flags = { invincible:false, freeCast:false, freezeFoes:false, stopBasic:false, stopRegen:false };
+    let timeScale = 1, lastHit = null;
     const bag = {};
     for (const id of Object.keys(Coast.resources)) {
       bag[id] = Math.max(0, Math.floor(Number(saved.bag?.[id]) || 0));
@@ -24,9 +33,10 @@ const Expedition = (() => {
     }
 
     // V血首领夺卡解锁状态：开局解锁 0(寒霜附魔) 与 1(燎原焚风)，2与3需首杀西/东V血首领拓印！
-    const unlockedSkills = Array.isArray(saved.unlockedSkills)
-      ? saved.unlockedSkills
-      : [true, true, false, false];
+    const unlockedSkills = profile.skills.slice();
+    if (!trial) for (const site of seals) {
+      unlockedSkills[site.unlockSkill] = defeated[site.id] > 0 || saved.unlockedSkills?.[site.unlockSkill] === true;
+    }
     const worldTier = Math.max(1, Math.floor(Number(saved.worldTier) || 1));
     const bestHit = Math.max(0, Math.floor(Number(saved.bestHit) || 0));
 
@@ -38,7 +48,8 @@ const Expedition = (() => {
       worldTier,
       bestHit,
       drops: [],
-      orbs: startOrbs(),
+      orbs: CoastTuning.startingOrbs(profile),
+      orbCapacity: profile.orbCapacity,
       shots: [],
       pulses: [],
       effects: [],
@@ -59,17 +70,19 @@ const Expedition = (() => {
     function stats() {
       const atkMult   = Math.pow(1.16, bag.salt);                       // 盐核：指数攻击增幅乘区
       const armorMult = 1 + bag.bronze * 0.16;                          // 钟髓：独立破甲乘区 + 削韧效率
-      const weakMult  = 1.55 + bag.bronze * 0.08;                       // 弱点放大系数
-      const breakMult = 2.40 + bag.ember * 0.75;                        // 星火：BREAK 击溃核爆乘区
-      const critRate  = Math.min(0.95, 0.22 + bag.pearl * 0.035);       // 潮珠：暴击率
-      const critMult  = 1.85 + bag.pearl * 0.12;                        // 暴击伤害
-      const sCritRate = Math.min(0.85, 0.14 + bag.pearl * 0.028 + (worldTier - 1) * 0.06); // 超暴击率
-      const sCritMult = 2.30 + bag.ember * 0.35;                        // 超暴击叠乘倍率
+      const weakMult  = profile.weakMult + bag.bronze * 0.08;
+      const breakMult = profile.breakMult + bag.ember * 0.75;
+      const critRate  = chance(profile.critChance, bag.pearl * .035, .95);
+      const critMult  = profile.critMult + bag.pearl * 0.12;
+      const sCritRate = chance(profile.superChance, bag.pearl * .028 + (state.worldTier - 1)*.06, .85);
+      const sCritMult = profile.superMult + bag.ember * 0.35;
       const atkRate   = 1 + bag.silk * 0.13;                            // 风羽：攻速倍率
-      const orbChance = Math.min(0.96, 0.58 + bag.silk * 0.04);         // 产珠概率
-      const maxHp     = Math.round(260 * (1 + bag.bud * 0.22));         // 鹿角：生命与护盾池
+      const attackInterval = profile.attackInterval * (state.player?.enchant > 0 ? 2 / 3 : 1)
+        / (atkRate * (state.player?.haste > 0 ? 1.45 : 1));
+      const orbChance = chance(profile.orbChance, bag.silk * .04, .96);
+      const maxHp     = Math.round(profile.maxHp * (1 + bag.bud * 0.22));
       return {
-        baseAtk: 180,
+        baseAtk: profile.baseAtk,
         atkMult,
         armorMult,
         weakMult,
@@ -79,15 +92,25 @@ const Expedition = (() => {
         sCritRate,
         sCritMult,
         atkRate,
+        attackInterval,
+        moveSpeed: movementSpeed(),
         orbChance,
-        poiseEff: 1 + bag.bronze * 0.18,
+        poiseEff: profile.poiseEff + bag.bronze * 0.18,
         maxHp
       };
     }
 
+    function chance(percent, growth, cap) {
+      const base = percent / 100;
+      return Math.min(Math.max(cap, base), base + growth);
+    }
+    function movementSpeed() {
+      return profile.moveSpeed * (state.player?.speed > 0 ? 1.4 : 1);
+    }
+    const [spawnX,spawnZ] = Coast.warps[profile.zone];
     const p = state.player = {
-      ...Coast.spawn,
-      hp: stats().maxHp,
+      x:spawnX,z:spawnZ,
+      hp: Math.max(1,Math.round(stats().maxHp*profile.startHp/100)),
       dirX: 0,
       dirZ: -1,
       moving: false,
@@ -104,20 +127,19 @@ const Expedition = (() => {
       enchant: 0
     };
 
-    const opened = () => Coast.sites.filter(s => s.seal).every(s => defeated[s.id] > 0);
+    const opened = () => seals.every(site => defeated[site.id] > 0);
 
-    function tierHpScale() {
-      return Math.pow(2.4, state.worldTier - 1);
+    function scaleVitals(m, healthFraction = 1, poiseFraction = 1) {
+      m.maxHp = Math.round(m.site.hp * Math.pow(2.4, state.worldTier - 1));
+      m.hp = Math.ceil(m.maxHp * healthFraction);
+      m.maxSt = Math.round(m.site.poise * (1 + (state.worldTier - 1) * 0.35));
+      m.st = m.maxSt * poiseFraction;
     }
 
     function resetMob(m) {
-      const sc = tierHpScale();
       m.x = m.site.x;
       m.z = m.site.z;
-      m.maxHp = Math.round(m.site.hp * sc);
-      m.hp = m.maxHp;
-      m.maxSt = Math.round(m.site.poise * (1 + (state.worldTier - 1) * 0.35));
-      m.st = m.maxSt;
+      scaleVitals(m);
       m.heat = 0;
       m.broken = 0;
       m.flash = 0;
@@ -128,7 +150,6 @@ const Expedition = (() => {
       m.step = 0;
       m.spiral = 0;
       m.warn = null;
-      m.open = 0;
     }
 
     const mobs = state.mobs = Coast.sites.map((site, i) => {
@@ -139,6 +160,7 @@ const Expedition = (() => {
     const harbor = mobs[0];
 
     function save() {
+      if (trial) return;
       try {
         localStorage.setItem(storeKey, JSON.stringify({
           bag,
@@ -151,6 +173,7 @@ const Expedition = (() => {
     }
 
     function resetSave() {
+      if (trial) return;
       try { localStorage.removeItem(storeKey); } catch {}
       location.reload();
     }
@@ -176,9 +199,15 @@ const Expedition = (() => {
       return Math.hypot(body.x - x, body.z - z);
     }
 
-    // 七岛星轨瞬移折跃（彻底消灭无聊跑桥！）
-    function warpToZone(zoneId) {
-      if (zoneId === "star" && !opened()) {
+    function lunge(body, target, maxReach) {
+      const dx = target.x - body.x, dz = target.z - body.z;
+      const step = Math.min(1, maxReach / (Math.hypot(dx, dz) || 1)) / 10;
+      for (let j = 0; j < 10; j++) move(body, dx * step, dz * step);
+    }
+
+    // 折跃点与步行营地共用坐标，逆星台受双印潮闸限制。
+    function warpToZone(zoneId, gmPass = false) {
+      if (zoneId === "star" && !opened() && !(trial && gmPass)) {
         news("需先讨伐西岸【守钟巨像】与东岸【白帆领航者】夺取双V血印记方可登临逆星台！");
         return false;
       }
@@ -199,7 +228,7 @@ const Expedition = (() => {
       if (!state.running || p.rollCd > 0 || state.aim) return;
       p.roll = 0.26;
       p.inv = 0.34;
-      p.rollCd = 1.05;
+      p.rollCd = profile.rollCooldown;
       fx("ring", p.x, p.z, { color: "#7dd3fc", radius: 1.5 });
     }
 
@@ -209,10 +238,14 @@ const Expedition = (() => {
       return c;
     }
 
+    function missingOrbs(i, stock = counts()) {
+      if (trial && flags.freeCast) return [];
+      const remaining = { ...stock };
+      return Rift.skills[i].cost.filter(e => --remaining[e] < 0);
+    }
+
     function canCast(i) {
-      if (!state.unlockedSkills[i]) return false;
-      const c = counts();
-      return !!Rift.skills[i] && Rift.skills[i].cost.every(e => --c[e] >= 0);
+      return !!state.unlockedSkills[i] && !!Rift.skills[i] && !missingOrbs(i).length;
     }
 
     function target(range = 11.5) {
@@ -229,8 +262,9 @@ const Expedition = (() => {
     }
 
     function begin(i) {
-      if (!state.running || !state.unlockedSkills[i]) {
-        news(i === 2 ? "🔒 击败西岸【V血·守钟巨像】解锁此卡！" : "🔒 击败东岸【V血·白帆领航者】解锁此卡！");
+      if (!state.running || state.aim) return false;
+      if (!state.unlockedSkills[i]) {
+        news(trial ? "此卡尚未解锁，可在 GM 现场指令中解锁。" : i === 2 ? "🔒 击败西岸【V血·守钟巨像】解锁此卡！" : "🔒 击败东岸【V血·白帆领航者】解锁此卡！");
         return false;
       }
       if (!canCast(i)) return false;
@@ -254,8 +288,8 @@ const Expedition = (() => {
     }
 
     function gainOrb(ignoreCd = false) {
-      if (state.orbs.length >= 12) return;
-      if (!ignoreCd && (p.orbCd > 0 || Math.random() > stats().orbChance)) return;
+      if (state.orbs.length >= state.orbCapacity) return;
+      if (!ignoreCd && (p.orbCd > 0 || Math.random() >= stats().orbChance)) return;
       const weights = elementNames.map(e => state.suppressed[e] > 0 ? 0.12 : 1);
       let r = Math.random() * weights.reduce((s, v) => s + v, 0), id = 0;
       while (id < 2 && r >= weights[id]) r -= weights[id++];
@@ -269,7 +303,7 @@ const Expedition = (() => {
       m.dead = true;
       m.warn = null;
       defeated[s.id]++;
-      cooldowns[s.id] = Date.now() + s.respawn * 1000;
+      cooldowns[s.id] = state.time + s.respawn;
 
       // 击杀额外爆 2 颗元素珠保持爽刷连贯！
       gainOrb(true);
@@ -277,11 +311,12 @@ const Expedition = (() => {
 
       const qty = (s.amount || 1) * state.worldTier;
       state.drops.push({
+        source: s.id,
         x: m.x + (Math.random() - 0.5) * 1.2,
         z: m.z + (Math.random() - 0.5) * 1.2,
         loot: s.loot,
         qty,
-        spawnAt: Date.now()
+        spawnAt: state.time
       });
       fx("ring", m.x, m.z, { radius: 2.4 + s.size, color: Coast.resources[s.loot].color, life: 0.55 });
 
@@ -296,13 +331,15 @@ const Expedition = (() => {
 
       if (s.type === "warden") {
         state.worldTier++;
-        // 刷新在场怪物血量上限迎接新世界阶位
+        for (const mob of mobs) {
+          if (!mob.dead) scaleVitals(mob, mob.hp / mob.maxHp, mob.st / mob.maxSt);
+        }
         pushBanner(`👑 守夜灯皇陨落 · 晋升深渊阶 Tier ${state.worldTier}`, `全岛精华掉落翻至 ×${state.worldTier} 倍，乘区无限突破！`);
       }
       save();
     }
 
-    function hit(m, mult, els, type, poise, { heat = false, basic = false } = {}) {
+    function hit(m, mult, els, type, poise, { heat = false, basic = false, skillName = "" } = {}) {
       if (m.dead) return;
       const st = stats();
       const weak = els.includes(m.site.element);
@@ -311,13 +348,21 @@ const Expedition = (() => {
       const crit = Math.random() < st.critRate;
       const superCrit = crit && (Math.random() < st.sCritRate);
 
-      const mWeak = (weak ? st.weakMult : 1) * (phys ? 1.35 : 1);
-      const mBrk  = isBrk ? st.breakMult : 1;
-      const mCrit = (crit ? st.critMult : 1) * (superCrit ? st.sCritMult : 1);
+      const elementFactor = weak ? st.weakMult : 1, impactFactor = phys ? 1.35 : 1;
+      const critFactor = crit ? st.critMult : 1, superFactor = superCrit ? st.sCritMult : 1;
+      const mWeak = elementFactor * impactFactor;
+      const mBrk = isBrk ? st.breakMult : 1;
+      const mCrit = critFactor * superFactor;
 
-      const damage = Math.max(1, Math.round(
-        st.baseAtk * mult * st.atkMult * st.armorMult * mWeak * mBrk * mCrit * (0.95 + Math.random() * 0.1)
-      ));
+      const spread=0.95 + Math.random() * 0.1;
+      const damage = Math.max(1, Math.round(st.baseAtk * mult * st.atkMult * st.armorMult * mWeak * mBrk * mCrit * spread));
+      if (trial) {
+        lastHit = {
+          target: m.site.name, source: basic ? (p.enchant > 0 ? "附魔普攻" : "普攻") : skillName,
+          damage, base: st.baseAtk, skill: mult, attack: st.atkMult, armor: st.armorMult,
+          elementFactor, impactFactor, broken: mBrk, critFactor, superFactor, spread, crit, superCrit
+        };
+      }
 
       // 记录点亮哪些顶部独立乘区桶
       const nowT = state.time;
@@ -358,17 +403,17 @@ const Expedition = (() => {
         const heatBoost = m.heat > 0 ? (basic && p.enchant > 0 ? 5.5 : 2.8) : (basic ? 0.45 : 1.1);
         m.st -= poise * st.poiseEff * heatBoost;
         if (m.st <= 0) {
-          m.st = 0;
-          m.broken = 6.5;
-          m.heat = 0;
-          m.windup = 0;
-          m.warn = null;
-          state.shake = 0.85;
-          state.shots = state.shots.filter(q => q.from !== m.site.id);
+          enterBreak(m);
           fx("ring", m.x, m.z, { radius: 4.5, color: "#fde047", life: 0.6 });
           fx("number", m.x, m.z, { text: `💥 BREAK 击溃 ×${st.breakMult.toFixed(1)}!!`, color: "#fef08a", size: 21, life: 1.25 });
         }
       }
+    }
+
+    function enterBreak(m) {
+      m.st=0; m.broken=6.5; m.heat=0; m.windup=0; m.warn=null;
+      state.shake=.85;
+      state.shots=state.shots.filter(q=>q.from!==m.site.id);
     }
 
     function cast(x, z) {
@@ -377,10 +422,10 @@ const Expedition = (() => {
       if (!aim || !state.running || !canCast(aim.i)) return;
       const id = aim.i, sk = Rift.skills[id];
       const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz) || 1;
-      const ux = dx / d, uz = dz / d, r = Math.min(d, 13);
+      const ux = dx / d, uz = dz / d, r = Math.min(d, targeting.range);
       x = p.x + ux * r; z = p.z + uz * r;
 
-      sk.cost.forEach(e => state.orbs.splice(state.orbs.indexOf(e), 1));
+      if (!flags.freeCast) sk.cost.forEach(e => state.orbs.splice(state.orbs.indexOf(e), 1));
       if (id === 0) {
         p.enchant = 11.5;
         fx("ring", p.x, p.z, { color: "#38bdf8", radius: 2.2 });
@@ -389,13 +434,14 @@ const Expedition = (() => {
         state.pulses.push({ x, z, t: 0, left: 6 });
         state.shake = 0.45;
       } else {
+        const shape = id === 1 ? targeting.fan : targeting.line;
         state.shake = 0.32;
         fx(id === 1 ? "fan" : "bolt", p.x, p.z, { X: p.x + ux * (id === 1 ? 9 : 14), Z: p.z + uz * (id === 1 ? 9 : 14), color: sk.tint, life: 0.4 });
         for (const m of mobs) {
           if (m.dead) continue;
           const a = m.x - p.x, b = m.z - p.z, along = a * ux + b * uz, side = Math.abs(a * uz - b * ux);
-          if (along >= -0.8 && along < (id === 1 ? 9.2 : 14.2) && side < (id === 1 ? 1.4 + along * 0.68 : 1.85)) {
-            hit(m, id === 1 ? 3.4 : 6.2, sk.elements, sk.type, id === 1 ? 26 : (m.heat > 0 ? 62 : 34), { heat: true });
+          if (along >= shape.near && along < shape.far && side < shape.halfWidth + along * shape.spread) {
+            hit(m, id === 1 ? 3.4 : 6.2, sk.elements, sk.type, id === 1 ? 26 : (m.heat > 0 ? 62 : 34), { heat: true, skillName: sk.name });
           }
         }
       }
@@ -410,7 +456,7 @@ const Expedition = (() => {
 
     function hurt(rawPower) {
       if (p.roll > 0) { rewardDodge(); return; }
-      if (p.inv > 0) return;
+      if (p.inv > 0 || flags.invincible) return;
       const scaledPow = Math.round(rawPower * (1 + (state.worldTier - 1) * 0.35));
       const use = Math.min(p.shield, scaledPow);
       p.shield -= use;
@@ -420,10 +466,10 @@ const Expedition = (() => {
       state.shake = 0.35;
       fx("number", p.x, p.z, { text: "−" + dmg, color: "#fb7185", size: 14.5, life: 0.75 });
       if (p.hp <= 0) {
-        p.x = Coast.spawn.x; p.z = Coast.spawn.z;
+        p.x = spawnX; p.z = spawnZ;
         p.hp = stats().maxHp; p.inv = 2.0; p.roll = 0; p.shield = 0;
         state.shots = []; state.pulses = []; state.aim = null;
-        news("✨ 星火重塑返回长明渡（已获乘区精华100%保留！）");
+        news("星火重塑返回"+Coast.byId.get(profile.zone).name+"，已获精华保留。");
         save();
       }
     }
@@ -439,8 +485,8 @@ const Expedition = (() => {
           const ang = off + (j * 2 * Math.PI) / n;
           state.shots.push({ x: m.x, z: m.z, dx: Math.sin(ang) * 7.2, dz: Math.cos(ang) * 7.2, life: 2.6, from: m.site.id, power: m.site.power });
         }
-        fx("ring", m.warn.x, m.warn.z, { radius: 3.1, color: "#fb923c" });
-        if (dist(m.warn, p) < 3.1) hurt(m.site.power);
+        fx("ring", m.warn.x, m.warn.z, { radius: m.warn.radius, color: "#fb923c" });
+        if (dist(m.warn, p) < m.warn.radius) hurt(m.site.power);
         m.cd = 1.35;
       } else if (pat === "boss_sail") {
         // 白帆领航者：7向高速扇形风刃扫射 + 突进斩
@@ -448,10 +494,7 @@ const Expedition = (() => {
           const ang = a + k * 0.21;
           state.shots.push({ x: m.x, z: m.z, dx: Math.sin(ang) * 9.2, dz: Math.cos(ang) * 9.2, life: 2.2, from: m.site.id, power: m.site.power });
         }
-        if (m.step % 2 === 0) {
-          const reach = Math.min(6.2, dist(m, m.warn));
-          for (let j = 0; j < 10; j++) move(m, Math.sin(a) * reach / 10, Math.cos(a) * reach / 10);
-        }
+        if (m.step % 2 === 0) lunge(m, m.warn, 6.2);
         m.cd = 1.2;
       } else if (pat === "boss_star") {
         // 守夜灯皇：16向星火弹幕海 + 脚下星落重击
@@ -461,8 +504,8 @@ const Expedition = (() => {
           const ang = m.spiral + (j * 2 * Math.PI) / n;
           state.shots.push({ x: m.x, z: m.z, dx: Math.sin(ang) * 8.4, dz: Math.cos(ang) * 8.4, life: 2.8, from: m.site.id, power: m.site.power });
         }
-        fx("ring", m.warn.x, m.warn.z, { radius: 3.4, color: "#e879f9" });
-        if (dist(m.warn, p) < 3.3) hurt(m.site.power * 1.15);
+        fx("ring", m.warn.x, m.warn.z, { radius: m.warn.radius, color: "#e879f9" });
+        if (dist(m.warn, p) < m.warn.radius) hurt(m.site.power * 1.15);
         m.cd = 1.15;
       } else if (pat === "ring" || pat === "fan") {
         if (pat === "fan") {
@@ -478,13 +521,14 @@ const Expedition = (() => {
         }
         m.cd = 1.9;
       } else if (pat === "slam") {
-        fx("ring", m.warn.x, m.warn.z, { radius: 2.6, color: "#f97316" });
-        if (dist(m.warn, p) < 2.7) hurt(m.site.power);
+        fx("ring", m.warn.x, m.warn.z, { radius: m.warn.radius, color: "#f97316" });
+        if (dist(m.warn, p) < m.warn.radius) hurt(m.site.power);
         m.cd = 1.85;
       } else {
-        const start = { x: m.x, z: m.z }, reach = Math.min(5.2, dist(m, m.warn));
-        for (let j = 0; j < 10; j++) move(m, Math.sin(a) * reach / 10, Math.cos(a) * reach / 10);
-        if (dist(m, p) < 1.55) hurt(m.site.power);
+        const start = { x: m.x, z: m.z };
+        m.x = m.warn.x;
+        m.z = m.warn.z;
+        if (dist(m, p) < m.warn.radius) hurt(m.site.power);
         fx("bolt", start.x, start.z, { X: m.x, Z: m.z, color: "#fde047", life: 0.22 });
         m.cd = 1.95;
       }
@@ -503,6 +547,7 @@ const Expedition = (() => {
         if (!m.broken) m.st = m.maxSt;
         return;
       }
+      if (flags.freezeFoes) return;
       const d = dist(m, p);
       if (d > 38) return;
       if (m.windup > 0) {
@@ -524,7 +569,12 @@ const Expedition = (() => {
       const range = m.site.isBoss ? 11.5 : m.site.pattern === "slam" ? 5.2 : 8.2;
       if (chase && !m.cd && d < range) {
         const dur = m.site.isBoss ? 0.72 : 0.78;
-        m.warn = { x: p.x, z: p.z, radius: m.site.isBoss ? 3.2 : 2.6, duration: dur };
+        m.warn = { x: p.x, z: p.z, radius: strikeRadius[m.site.pattern], duration: dur };
+        if (m.site.pattern === "charge") {
+          m.warn.x = m.x;
+          m.warn.z = m.z;
+          lunge(m.warn, p, 5.2);
+        }
         m.windup = dur;
         m.dir = Math.atan2(dx, dz);
       } else if (dd > (chase ? range * 0.62 : 0.2)) {
@@ -536,8 +586,7 @@ const Expedition = (() => {
       }
     }
 
-    function step(real) {
-      if (!state.running) return;
+    function tick(real) {
       const dt = Math.min(real, 0.06) * (state.aim ? 0.12 : 1);
       state.time += dt;
       state.shake = Math.max(0, state.shake - real * 2.4);
@@ -548,7 +597,6 @@ const Expedition = (() => {
       if (!p.shieldTime) p.shield = 0;
       for (const e of elementNames) state.suppressed[e] = Math.max(0, state.suppressed[e] - dt);
 
-      // 爽快疾跑移速（常态 11.2 m/s，比原版快55%！）
       const dx = state.manual.x, dz = state.manual.z;
       const length = Math.hypot(dx, dz);
       p.moving = length > 0.01;
@@ -558,16 +606,16 @@ const Expedition = (() => {
       } else if (p.moving) {
         p.dirX = dx / length;
         p.dirZ = dz / length;
-        const v = dt * 11.2 * (p.speed > 0 ? 1.4 : 1);
+        const v = dt * movementSpeed();
         move(p, p.dirX * v, p.dirZ * v);
       }
 
-      const now = Date.now();
+      const now = state.time;
       for (const m of mobs) tickMob(m, dt, now);
 
       // 边移动边全自动索敌倾泻魔弹（Riftbreaker / V Rising 走A风筝爽感！）
       const t = target(10.5);
-      if (t && !p.shotCd && p.roll <= 0) {
+      if (t && !p.shotCd && p.roll <= 0 && !flags.stopBasic) {
         if (!p.moving) {
           const adx = t.x - p.x, adz = t.z - p.z, al = Math.hypot(adx, adz) || 1;
           p.dirX = adx / al; p.dirZ = adz / al;
@@ -576,7 +624,7 @@ const Expedition = (() => {
         fx("bolt", p.x, p.z, { X: t.x, Z: t.z, color: icy ? "#7dd3fc" : "#fde68a", life: 0.16 });
         hit(t, icy ? 1.45 : 1.0, icy ? ["ice"] : [], icy ? "pierce" : "none", icy ? 8.5 : 4.2, { basic: true });
         gainOrb();
-        p.shotCd = (icy ? 0.30 : 0.45) / (stats().atkRate * (p.haste > 0 ? 1.45 : 1));
+        p.shotCd = stats().attackInterval;
       }
 
       // 4珠大招【冰炎双生岚】6段连环陨爆
@@ -586,16 +634,16 @@ const Expedition = (() => {
           q.left--;
           q.t = 0.14;
           state.shake = Math.max(state.shake, 0.35);
-          fx("ring", q.x, q.z, { radius: 4.2, color: q.left % 2 ? "#38bdf8" : "#fb923c" });
+          fx("ring", q.x, q.z, { radius: targeting.burstRadius, color: q.left % 2 ? "#38bdf8" : "#fb923c" });
           for (const m of mobs) {
-            if (!m.dead && dist(m, q) < 4.5) hit(m, 4.6, Rift.skills[3].elements, "blunt", 18, { heat: true });
+            if (!m.dead && dist(m, q) < targeting.burstRadius) hit(m, 4.6, Rift.skills[3].elements, "blunt", 18, { heat: true, skillName: Rift.skills[3].name });
           }
         }
       }
       state.pulses = state.pulses.filter(q => q.left);
 
       // 敌方弹幕飞行与极限闪避判定
-      for (const q of state.shots) {
+      if (!flags.freezeFoes) for (const q of state.shots) {
         q.x += q.dx * dt;
         q.z += q.dz * dt;
         q.life -= dt;
@@ -612,10 +660,9 @@ const Expedition = (() => {
       state.shots = state.shots.filter(q => q.life > 0);
 
       // 强力磁吸自动拾取战利品（14m 内化作流光飞向角色自动入袋！）
-      const st = stats();
       for (let i = state.drops.length - 1; i >= 0; i--) {
         const drop = state.drops[i];
-        if (now - drop.spawnAt < 180) continue;
+        if (now - drop.spawnAt < 0.18) continue;
         const dd = dist(drop, p);
         if (dd < 15.0) {
           const pull = Math.min(dd, real * 24);
@@ -625,8 +672,10 @@ const Expedition = (() => {
         if (dist(drop, p) < 1.35) {
           bag[drop.loot] += drop.qty;
           state.drops.splice(i, 1);
-          const newSt = stats();
-          if (drop.loot === "bud") p.hp = Math.min(newSt.maxHp, p.hp + Math.round(newSt.maxHp * 0.2));
+          if (drop.loot === "bud") {
+            const maxHp = stats().maxHp;
+            p.hp = Math.min(maxHp, p.hp + Math.round(maxHp * 0.2));
+          }
           const item = Coast.resources[drop.loot];
           fx("number", p.x, p.z, { text: `+${drop.qty} ${item.name} (${item.stat}↑)`, color: item.color, size: 15, life: 1.1 });
           save();
@@ -635,14 +684,85 @@ const Expedition = (() => {
 
       // 港口灯塔回血与脱战缓回
       const nearPort = Math.hypot(p.x - Coast.spawn.x, p.z - Coast.spawn.z) < 14;
-      p.hp = Math.min(st.maxHp, p.hp + st.maxHp * (nearPort ? 0.18 : 0.025) * dt);
+      const maxHp = stats().maxHp;
+      if (!flags.stopRegen) p.hp = Math.min(maxHp, p.hp + maxHp * (nearPort ? 0.18 : 0.025) * dt);
 
       for (const e of state.effects) e.t += real;
       state.effects = state.effects.filter(e => e.t < e.life);
     }
 
-    return { state, harbor, stats, opened, save, resetSave, warpToZone, roll, drive, begin, cast, canCast, counts, target, step, news };
+    function advance(seconds) {
+      const steps=Math.ceil(seconds*60);
+      for (let i=0;i<steps;i++) tick(seconds/steps);
+    }
+    function step(real) {
+      if (!state.running || real<=0) return;
+      if (timeScale===1) tick(real);
+      else advance(Math.min(real,.15)*timeScale);
+    }
+
+    const gm = trial ? {
+      flags, profile,
+      get speed() { return timeScale; },
+      get lastHit() { return lastHit; },
+      setSpeed(scale) { if ([.25,.5,1,2].includes(scale)) timeScale=scale; },
+      setFlag(key,on) { if (Object.hasOwn(flags,key)) flags[key]=on===true; },
+      advance(seconds) { if (!state.running && [.1,1].includes(seconds)) advance(seconds); },
+      recover() { p.hp=stats().maxHp; p.rollCd=p.orbCd=p.shotCd=p.dodgeCd=0; },
+      addOrb(e) {
+        if (!elementNames.includes(e) || state.orbs.length>=state.orbCapacity) return false;
+        state.orbs.push(e); return true;
+      },
+      fillOrbs() {
+        const stock=counts();
+        while (state.orbs.length<state.orbCapacity) {
+          const e=elementNames.reduce((a,b)=>stock[a]<=stock[b]?a:b);
+          state.orbs.push(e); stock[e]++;
+        }
+      },
+      emptyOrbs() { state.orbs=[]; },
+      unlockCards() { state.unlockedSkills.fill(true); },
+      openGate() {
+        for (const site of seals) {
+          defeated[site.id]=Math.max(1,defeated[site.id]);
+          unlockedSkills[site.unlockSkill]=true;
+        }
+      },
+      setResource(key,amount) {
+        if (!Object.hasOwn(bag,key) || !Number.isInteger(amount) || amount<0 || amount>CoastTuning.resourceMax) return false;
+        const fraction=p.hp/stats().maxHp;
+        bag[key]=amount;
+        if (key==="bud") p.hp=Math.max(1,Math.round(fraction*stats().maxHp));
+        return true;
+      },
+      warp(zone) { return warpToZone(zone,true); },
+      encounter(id,action) {
+        const m=mobs.find(mob=>mob.site.id===id);
+        if (!m) return false;
+        if (action==="reset") {
+          state.shots=state.shots.filter(q=>q.from!==id);
+          state.drops=state.drops.filter(d=>d.source!==id);
+          state.pulses=[]; cooldowns[id]=0; m.dead=false; resetMob(m);
+        } else if (action==="locate") {
+          const spot=m.dead?m.site:m;
+          let x=spot.x,z=spot.z;
+          for (let j=0;j<12;j++) {
+            const a=j*Math.PI/6,X=spot.x+4*Math.sin(a),Z=spot.z+4*Math.cos(a);
+            if (Coast.walkable(X,Z,true)) { x=X; z=Z; break; }
+          }
+          p.x=x; p.z=z; p.inv=1; p.roll=0; state.aim=null; state.shots=[]; state.pulses=[];
+        } else if (m.dead) return false;
+        else if (action==="heat") {
+          if (m.broken>0) m.st=m.maxSt;
+          m.broken=0; m.heat=8;
+        } else if (action==="break") enterBreak(m);
+        else if (action==="defeat") { m.hp=0; kill(m); }
+        else return false;
+        return true;
+      }
+    } : null;
+    return { state, gm, harbor, stats, opened, save, resetSave, warpToZone, roll, drive, begin, cast, canCast, counts, missingOrbs, target, step, news };
   }
 
-  return { create };
+  return { create, targeting };
 })();

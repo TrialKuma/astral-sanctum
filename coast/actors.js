@@ -1,102 +1,84 @@
 "use strict";
-function expeditionFigure(kind) {
-  const { batch, box, pole, column, stone, tri, hoop } = CoastArt, g = batch(kind);
-  const cream = "#f3e5c8", dark = "#1e1b29", obsidian = "#292238", crimson = "#991b1b", gold = "#f5b841", cyan = "#4cc9ff";
-  const limb = (a, b, r, s, c) => pole(g, a, b, r, s, c, 7);
 
-  if (kind === "pilot") {
-    // 重塑主角：甩掉草帽农夫，改为黑金绯红披风【V血秘术猎魔师】！
-    for (const s of [-1, 1]) {
-      box(g, s * .22, .03, .08, .28, .28, .44, dark);
-      limb([s * .20, .25, 0], [s * .16, .78, 0], .12, .15, obsidian);
-    }
-    // 黑曜修身风衣下摆与绯红内衬
-    column(g, 0, .46, 0, .56, .30, .86, obsidian, 10);
-    box(g, 0, .85, .16, .28, .76, .24, crimson);
-    column(g, 0, 1.12, 0, .44, .36, .38, "#312847", 10);
-    // 黄金魔导双肩甲
-    for (const s of [-1, 1]) {
-      stone(g, s * .42, 1.28, 0, .22, .18, .24, gold, 12 + s);
-      limb([s * .36, 1.28, 0], [s * .52, .92, .26], .13, .10, obsidian);
-    }
-    // 绯红飘带披风
-    tri(g, [-.38, 1.36, -.14], [.38, 1.36, -.14], [-.28, .45, -.58], crimson);
-    tri(g, [.38, 1.36, -.14], [.28, .45, -.58], [-.28, .45, -.58], "#7f1d1d");
-    // 面庞与暗夜宽檐猎魔尖帽（镶金环）
-    stone(g, 0, 1.40, .06, .28, .48, .27, cream, 8);
-    column(g, 0, 1.68, 0, .68, .66, .06, dark, 14);
-    hoop(g, [0, 1.72, 0], [1, 0, 0], [0, 0, 1], .66, .035, gold, 18);
-    column(g, -.03, 1.73, -.04, .38, .04, .68, obsidian, 10);
-    // 右手星盘长镰魔杖
-    limb([.54, .12, .30], [.54, 2.08, .28], .055, .05, gold);
-    hoop(g, [.54, 2.12, .28], [1, 0, 0], [0, 1, 0], .24, .045, gold, 16);
-    stone(g, .54, 2.12, .28, .16, .26, .16, cyan, 29);
-  } else if (kind === "stag") {
-    stone(g, 0, .70, 0, .56, .73, .95, "#a1754c", 32);
-    for (const s of [-1, 1]) for (const z of [-.55, .55])
-      limb([s * .30, .08, z + .1], [s * .35, .93, z], .08, .13, "#6b4f3a");
-    limb([0, .97, .54], [0, 1.72, .85], .31, .20, "#aa8457");
-    stone(g, 0, 1.5, .99, .29, .42, .4, "#b48e61", 81);
-    for (const s of [-1, 1]) {
-      limb([s * .14, 1.89, .85], [s * .37, 2.40, .72], .084, .055, "#bef264");
-      limb([s * .37, 2.40, .72], [s * .51, 2.60, .45], .056, .02, "#bef264");
-      limb([s * .34, 2.35, .74], [s * .54, 2.53, 1.03], .052, .02, "#bef264");
-    }
-  } else if (kind === "crab" || kind === "bellcrab") {
-    stone(g, 0, .34, 0, .96, .63, .69, "#dc563e", 62);
-    stone(g, 0, .77, .04, .60, .20, .44, "#fb923c", 71);
-    for (const s of [-1, 1]) {
-      for (let j = 0; j < 3; j++) {
-        const z = -.43 + j * .29;
-        limb([s * .66, .57, z], [s * 1.08, .48, z - .15], .10, .08, "#b75842");
-        limb([s * 1.08, .48, z - .15], [s * 1.28, .07, z - .12], .085, .055, "#8c4232");
-      }
-      limb([s * .58, .58, .43], [s * 1.02, .78, .84], .14, .15, "#c2410c");
-      stone(g, s * 1.02, .66, .92, .32, .38, .36, "#f97316", 11);
-    }
-    if (kind === "bellcrab") {
-      column(g, 0, .70, -.12, .92, .77, .35, "#78350f", 10);
-      column(g, 0, 1.02, -.12, .78, .42, .56, gold, 10);
-      hoop(g, [0, 1.62, -.12], [1, 0, 0], [0, 1, 0], .26, .07, gold, 14);
-    }
-  } else if (kind === "snail") {
-    stone(g, 0, .1, .22, .62, .48, 1.0, "#0e7490", 14);
-    stone(g, 0, .42, -.12, .66, 1.18, .72, "#38bdf8", 75);
-    for (const s of [-1, 1]) {
-      hoop(g, [s * .55, .95, -.10], [0, 0, 1], [0, 1, 0], .40, .08, "#bae6fd", 18);
-    }
-  } else if (kind === "ray") {
-    stone(g, 0, 1.18, 0, .36, .48, .92, "#10b981", 7);
-    for (const s of [-1, 1]) {
-      const root = [s * .10, 1.53, .61], tip = [s * 1.85, 1.92, .03], back = [s * .62, 1.18, -.8];
-      tri(g, root, tip, back, "#fef3c7");
-      tri(g, root, back, [0, 1.35, -.55], "#34d399");
-      limb(root, tip, .08, .03, gold);
-    }
-    limb([0, 1.32, -.66], [0, 1.14, -1.7], .11, .05, gold);
-  } else if (kind === "brute") {
-    for (const s of [-1, 1]) {
-      box(g, s * .46, .02, .15, .54, .58, .68, dark);
-      stone(g, s * .78, .78, .16, .44, .92, .48, "#78350f", 25);
-      box(g, s * .78, .44, .26, .56, .48, .66, gold);
-    }
-    column(g, 0, .50, 0, .78, .52, 1.18, "#3f3f46", 8);
-    column(g, 0, 1.30, 0, .78, .64, .32, gold, 8);
-    stone(g, 0, 1.62, 0, .44, .56, .42, "#27272a", 30);
-    box(g, 0, 1.78, .34, .42, .14, .14, "#fb923c");
-    hoop(g, [0, 1.16, .54], [1, 0, 0], [0, 1, 0], .34, .09, "#ff7a3d", 16);
-  } else {
-    // 终极守夜灯皇：紫金星冕大魔神
-    column(g, 0, .09, 0, .95, .42, 1.65, "#312e81", 10);
-    column(g, 0, 1.26, 0, .66, .52, .88, "#4c1d95", 10);
-    stone(g, 0, 2.08, .03, .36, .52, .34, cream, 42);
-    hoop(g, [0, 2.22, -.24], [1, 0, 0], [0, 1, 0], .98, .10, gold, 24);
-    for (const s of [-1, 1]) {
-      limb([s * .38, 1.92, 0], [s * .98, 1.52, .18], .22, .11, gold);
-      tri(g, [s * .42, 1.88, -.12], [s * 1.35, 1.05, -.52], [s * .55, .28, -.38], "#a855f7");
-    }
-    limb([1.02, .1, .22], [1.02, 2.98, .22], .085, .07, gold);
-    stone(g, 1.02, 2.95, .22, .24, .62, .24, "#f0abfc", 28);
+// GLB is embedded in a classic script so a double-clicked copy can use the
+// same meshes and animation clips as an HTTP deployment.
+async function loadCoastLibrary() {
+  const T = window.RiftFileThree;
+  function decode(base64){
+    if(Uint8Array.fromBase64)return Uint8Array.fromBase64(base64);
+    const bin=atob(base64),out=new Uint8Array(bin.length);
+    for(let j=0;j<bin.length;j++)out[j]=bin.charCodeAt(j);
+    return out;
   }
-  return g;
+  const bytes = decode(CoastGLB);
+  const {scene, animations} = await new CoastGLTFLoader().parseAsync(bytes.buffer, "");
+  const templates = new Map(), poses = new WeakMap();
+  let brushwork;
+  for (const root of [...scene.children]) {
+    if (!root.name.startsWith("lib_")) continue;
+    root.removeFromParent();
+    root.position.set(0, 0, 0);
+    root.updateMatrixWorld(true);
+    const meshes = [], names = new Set();
+    root.traverse(node => {
+      names.add(node.name);
+      if (node.isMesh) {
+        node.castShadow = node.receiveShadow = true;
+        if(!brushwork && node.material.map)brushwork=node.material.map;
+        if(node.material.name === "Isles | Light"){
+          node.material.onBeforeCompile=shader=>{
+            shader.fragmentShader=shader.fragmentShader.replace("#include <emissivemap_fragment>",
+              "#include <emissivemap_fragment>\n totalEmissiveRadiance *= vColor.rgb;");
+          };
+        }
+        meshes.push(node);
+      }
+    });
+    const clips = animations.flatMap(clip => {
+      const tracks = clip.tracks.filter(track => names.has(T.PropertyBinding.parseTrackName(track.name).nodeName));
+      return tracks.length ? [new T.AnimationClip(clip.name, -1, tracks)] : [];
+    });
+    templates.set(root.name.slice(4), {root, meshes, clips});
+  }
+  function figure(key) {
+    const {root, clips} = templates.get(key);
+    const copy = root.clone(true);
+    if (clips.length) {
+      const mixer = new T.AnimationMixer(copy);
+      const actions = clips.map(clip => {
+        const action = mixer.clipAction(clip);
+        action.play();
+        action.paused = true;
+        return {name:clip.name, duration:clip.duration, action};
+      });
+      poses.set(copy, {mixer, actions});
+    }
+    return copy;
+  }
+  function pose(copy, phases) {
+    const rig = poses.get(copy);
+    if (!rig) return;
+    for (const {name, duration, action} of rig.actions) {
+      const phase = phases[name] || 0;
+      action.time = (name === "Threat" ? Math.min(.99999, phase) : phase % 1) * duration;
+    }
+    rig.mixer.update(0);
+  }
+  function instances(key, placements) {
+    const group = new T.Group(), transform = new T.Object3D(), matrix = new T.Matrix4();
+    for (const part of templates.get(key).meshes) {
+      const batch = new T.InstancedMesh(part.geometry, part.material, placements.length);
+      placements.forEach((p, i) => {
+        transform.position.set(p.x,p.y,p.z);
+        transform.rotation.y=p.yaw;transform.scale.setScalar(p.scale);transform.updateMatrix();
+        batch.setMatrixAt(i, matrix.multiplyMatrices(transform.matrix, part.matrixWorld));
+      });
+      batch.castShadow = key !== "thrift" && key !== "reeds";
+      batch.receiveShadow = true;
+      batch.computeBoundingSphere();
+      group.add(batch);
+    }
+    return group;
+  }
+  return {figure, pose, instances, brushwork};
 }
