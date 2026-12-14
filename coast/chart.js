@@ -4,10 +4,15 @@ const Coast = (() => {
   // Shore radii run clockwise from east. Each district has its own headlands,
   // sheltered inlet, high ground and foot trail in local metre coordinates.
   const islands = [
-    { id:"port", name:"长明渡", icon:"渡", x:-55,z:114,rx:53,rz:34, color:"#799863",rock:"#8e7660",
-      shore:[1.18,1.12,.88,.65,.70,.94,1.09,1.17,1.10,.96,.8,.76,.89,1.09,1.18,1.14],
-      hill:[-23,-11,3.4,16], camp:[8,12], trails:[[[-30,-5],[-20,-2],[-11,4],"camp",[19,12],[31,5]],[[1,-18],[-5,-9],[-11,4]],[[-5,-9],[11,-13],[25,-6],[31,5]]],
-      text:"灯塔下的码头通往东岸苇舟汊。沿西北运木道进鹿角林，可从林中绕回潮滩。" },
+    { id:"port", name:"长明渡", icon:"渡", x:-106,z:161,rx:105,rz:82, color:"#799863",rock:"#8e7660",
+      shore:[1.02,1.08,.84,.98,.92,.99,.83,1.1,1.07,.92,1.08,.99,1.02,.91,.98,.93],
+      hill:[-44,-23,4.7,22], camp:[8,52], trails:[
+        [[-52,21],[-30,27],[-14,38],[-6,47],"camp",[21,47],[33,35],[47,22],[71,12]],
+        [[-30,27],[-13,15],[7,18],[25,16],[47,22]],["camp",[7,35],[7,18],[8,3],[5,-9]],
+        [[-52,21],[-62,5],[-49,-10],[-27,-4],[5,-9],[29,-6],[47,2],[71,12],[76,-14]],
+        [[-49,-10],[-62,-26],[-45,-38],[-27,-47],[2,-50],[29,-47],[46,-31],[76,-14]],
+        [[-27,-4],[-19,-23],[-27,-47]],[[5,-9],[-1,-25],[2,-50]],[[29,-6],[46,-31]]],
+      text:"南码头伐木采晶，西湾学风刃，东湾学护盾。击败北崖的鸣钟巨像，沿运木古道前往鹿角林。" },
     { id:"reed", name:"苇舟汊", icon:"苇", x:46,z:106,rx:36,rz:25,color:"#9aa75d",rock:"#a39773",
       shore:[1.19,1.16,.99,.78,.66,.75,1.01,1.18,1.20,1.0,.78,.68,.78,1.08,.86,.94],
       hill:[-10,-7,1.2,13],camp:[1,1],trails:[[[-23,5],[-15,2],[-9,5],"camp",[8,2],[15,-3],[24,-5]],[[-9,5],[-13,-6],[-5,-14]],["camp",[10,8],[18,8]]],
@@ -19,7 +24,7 @@ const Coast = (() => {
     { id:"sail",name:"白帆台地",icon:"帆",x:143,z:-35,rx:47,rz:44,color:"#adaf65",rock:"#9b8162",
       shore:[.88,1.04,1.18,1.11,.94,.81,.82,.98,1.15,1.03,1.12,1.18,1.08,.80,.66,.74],
       hill:[-9,-14,6.4,23],camp:[5,9],trails:[[[-13,24],[-7,15],"camp",[16,2],[19,-10],[9,-19],[-4,-23],[-16,-15]],["camp",[-5,3],[-17,1],[-24,4]],[[-5,3],[-9,-3],[-3,-8],[-9,-12],[-16,-15]]],
-      text:"风轮下是白帆领航者的营地。沿西崖牵索桥可回到听潮滩。首杀获得东岸印记与四珠禁咒。" },
+      text:"风轮下是白帆领航者的营地。沿西崖牵索桥可回到听潮滩。夺取东岸印记后，前往雾炉隘。" },
     { id:"tide",name:"听潮滩",icon:"潮",x:43,z:16,rx:39,rz:36,color:"#6aa092",rock:"#668780",
       shore:[1.17,1.02,.77,.64,.80,1.05,1.18,1.13,.88,.77,.89,1.13,1.18,1.02,.79,.85],
       hill:[10,-12,3.6,17],camp:[1,3],trails:[[[-21,9],[-11,6],"camp",[12,2],[21,-6]],["camp",[-5,-6],[-12,-13],[-17,-16]],["camp",[-2,12],[1,19]]],
@@ -27,11 +32,11 @@ const Coast = (() => {
     { id:"wood",name:"鹿角林",icon:"林",x:-66,z:26,rx:52,rz:37,color:"#577e5c",rock:"#716c59",
       shore:[1.18,1.05,.83,.71,.86,1.04,1.12,1.19,1.08,.94,.81,.9,1.12,1.06,.95,1.02],
       hill:[-12,-10,4.7,21],camp:[7,8],trails:[[[-11,22],[-4,13],"camp",[19,3],[30,2]],[[-4,13],[-19,13],[-28,2],[-23,-10],[-20,-15]],[[-23,-10],[-9,-15],[3,-14],[14,-6],[19,3]]],
-      text:"循林缘浅滩可往东抵达潮仪。西北的旧矿轨直通沉钟采场，驯鹿在两条路之间觅食。" },
+      text:"西林刷击溃力强化，东林刷产珠率和攻速。击败守林巨像后，沿矿脊栈轨前往沉钟采场。" },
     { id:"bell",name:"沉钟采场",icon:"钟",x:-134,z:-43,rx:46,rz:38,color:"#aa8563",rock:"#795f56",
       shore:[1.08,1.12,.99,.88,.83,.91,1.10,1.18,1.12,1.05,.94,.83,.85,1.07,1.14,1.09],
       hill:[-12,-11,6.3,18],camp:[9,6],trails:[[[23,15],"camp",[10,-4],[9,-12],[19,-15]],["camp",[-2,14],[-14,16],[-25,10],[-28,2],[-24,-8],[-14,-16],[-5,-18],[9,-12]]],
-      text:"矿架以西是守钟巨像的铸钟场。首杀获得西岸印记与三珠破甲技。东侧拱渠通往旧窑。" },
+      text:"矿架以西是守钟巨像的铸钟场。击败巨像开启第四卡槽并习得天火群星坠。东侧拱渠通往旧窑。" },
     { id:"kiln",name:"雾炉隘",icon:"炉",x:-37,z:-77,rx:43,rz:33,color:"#9a815c",rock:"#685e67",
       shore:[1.16,1.08,.89,.74,.78,.92,1.07,1.16,1.17,1.01,.76,.65,.76,1.02,1.17,1.13],
       hill:[2,-13,4.9,17],camp:[2,6],trails:[[[-27,8],[-15,7],[-6,8],"camp",[12,5],[22,7]],["camp",[4,-2],[-2,-8],[3,-14],[15,-15],[24,-11]],[[-15,7],[-20,-2],[-17,-9]]],
@@ -63,6 +68,7 @@ const Coast = (() => {
     return islands.find(i => Math.abs(i.x-x)<i.rx*1.25 && Math.abs(i.z-z)<i.rz*1.25 && norm(i,x,z)<.993);
   }
   const pools={
+    port:[[-32,10,10,4.8,-.24],[29,5,8.2,4.1,.04],[18,-26,7,9,.4],[-39,-21,8.5,4.8,-.1]],
     reed:[[-6,12.5,5.5,2.95,-.20],[10,-13,5.1,3.2,-.35]],
     tide:[[12,17,7.3,3.7,.25],[-3,-23,6.1,3.2,-.31]],
     salt:[[-17,12,4.5,2.1,-.12],[-17,18.1,4.1,2.1,-.12],[10,-3,3.8,1.9,-.12]]
@@ -98,12 +104,12 @@ const Coast = (() => {
   const world = (i,pt) => [i.x+pt[0],i.z+pt[1]];
   // Shore sockets and lateral bends define the actual walkable decks.
   const routes = [
-    ["port","reed","苇灯栈道","timber",5.6,-8,172,3],
+    ["port","reed","苇灯栈道","timber",5.6,-15,172,3],
     ["reed","salt","晒盐浅堤","shoal",7.2,-29,141,-4],
     ["salt","sail","风口石梯","stone",6.2,-73,104,5],
     ["sail","tide","牵索桥","rope",4.8,153,-23,5],
     ["reed","tide","回潮曲栈","timber",5.2,-107,87,-7],
-    ["port","wood","运木古道","shoal",6.5,-107,88,-4],
+    ["port","wood","运木古道","shoal",6.5,-68,88,-4],
     ["wood","bell","矿脊栈轨","rail",5.4,-140,39,5],
     ["wood","tide","苔石漫滩","shoal",7.0,4,163,-3],
     ["bell","kiln","旧窑拱渠","stone",6.3,-21,159,-4],
@@ -132,7 +138,7 @@ const Coast = (() => {
     }
     return makeDeck(from,to,name,style,width,points,height(src,...a),height(dest,...b));
   });
-  const piers=[["port","长明渡埠头",1.18,3.7],["reed","芦花埠",.70,3.1],["tide","潮仪下埠",.75,3.0]].map(([id,name,angle,width])=>{
+  const piers=[["port","长明渡埠头",1.46,3.7],["reed","芦花埠",.70,3.1],["tide","潮仪下埠",.75,3.0]].map(([id,name,angle,width])=>{
     const island=byId.get(id),a=outline(island,angle,.86),b=outline(island,angle,1.22);
     const tip=[b[0]+6.8,b[1]+2.3];
     return makeDeck(id,id,name,"pier",width,[a,b,tip],height(island,...a),.52);
@@ -222,50 +228,168 @@ const Coast = (() => {
     return result.reverse();
   }
   const resources = {
-    salt:   { name: "绯盐核",   stat: "攻击增幅",     color: "#ffad80" },
-    bronze: { name: "古钟髓",   stat: "破甲与削韧",   color: "#e9c37c" },
-    pearl:  { name: "潮纹珠",   stat: "暴击与超暴",   color: "#86cbdc" },
-    silk:   { name: "疾风羽",   stat: "攻速与产珠",   color: "#8ccead" },
-    ember:  { name: "逆星星火", stat: "击溃与超暴伤", color: "#c8ade7" },
-    bud:    { name: "灵鹿角",   stat: "生命与护盾",   color: "#b2ce8e" }
+    salt:   { name: "绯盐核",   stat: "攻击力",     color: "#ffad80" },
+    bronze: { name: "古钟髓",   stat: "击溃力强化",   color: "#e9c37c" },
+    pearl:  { name: "潮纹珠",   stat: "暴击率与暴击增伤",   color: "#86cbdc" },
+    silk:   { name: "疾风羽",   stat: "移速与攻速",   color: "#8ccead" },
+    ember:  { name: "逆星星火", stat: "超暴击率与超暴击增伤", color: "#c8ade7" },
+    gale:   { name: "风鸣叶", stat: "攻速与产珠", color: "#87e9ca" },
+    fault:  { name: "裂纹晶", stat: "弱点增伤", color: "#ff9db2" },
+    echo:   { name: "断钟片", stat: "击溃增伤", color: "#ffdc77" },
+    dew:    { name: "凝露晶",   stat: "生命回复",   color: "#82f1dd" },
+    bud:    { name: "灵鹿角",   stat: "最大生命",   color: "#b2ce8e" }
   };
 
   const species = {
     dockCrab:{ name: "精英·钟壳巨蟹", home: "port", kind: "bellcrab", loot: "salt",   amount: 2, hp: 2400,  poise: 80,  pattern: "slam",      element: "ice",  impact: "pierce", power: 18, size: 1.55, respawn: 6.0 },
-    deer:    { name: "苔角鹿",       home: "wood", kind: "stag",     loot: "bud",    amount: 1, hp: 580,   poise: 26,  pattern: "charge",    element: "fire", impact: "slash",  power: 12, size: 1.05, respawn: 3.5 },
-    crab:    { name: "绯盐蟹",       home: "salt", kind: "crab",     loot: "salt",   amount: 1, hp: 650,   poise: 28,  pattern: "slam",      element: "ice",  impact: "blunt",  power: 14, size: 1.05, respawn: 3.5 },
-    snail:   { name: "潮纹螺",       home: "tide", kind: "snail",    loot: "pearl",  amount: 1, hp: 820,   poise: 34,  pattern: "ring",      element: "wind", impact: "pierce", power: 15, size: 1.1,  respawn: 3.8 },
+    deer:    { name: "苔角鹿",       home: "wood", kind: "stag",     loot: "bud",    amount: 1, hp: 580,   poise: 26,  pattern: "charge",    element: "fire", impact: "slash",  power: 12, size: 1.05, respawn: 5.5 },
+    crab:    { name: "绯盐蟹",       home: "salt", kind: "crab",     loot: "salt",   amount: 1, hp: 650,   poise: 28,  pattern: "slam",      element: "ice",  impact: "blunt",  power: 14, size: 1.05, respawn: 5.5 },
+    snail:   { name: "潮纹螺",       home: "tide", kind: "snail",    loot: "pearl",  amount: 1, hp: 820,   poise: 34,  pattern: "ring",      element: "wind", impact: "pierce", power: 15, size: 1.1,  respawn: 5.8 },
     shell:   { name: "铜甲战兽",     home: "bell", kind: "brute",    loot: "bronze", amount: 1, hp: 1350,  poise: 46,  pattern: "slam",      element: "ice",  impact: "pierce", power: 18, size: 1.05, respawn: 4.2 },
     ray:     { name: "帆翼风鳐",     home: "sail", kind: "ray",      loot: "silk",   amount: 1, hp: 1280,  poise: 44,  pattern: "fan",       element: "fire", impact: "slash",  power: 17, size: 1.1,  respawn: 4.2 },
-    keeper:  { name: "V血·守钟巨像", home: "bell", kind: "brute",    loot: "bronze", amount: 4, seal: "bell", unlockSkill: 2, isBoss: true, hp: 14500, poise: 185, pattern: "boss_bell", element: "ice",  impact: "pierce", power: 28, size: 1.95, respawn: 8.5 },
-    skipper: { name: "V血·白帆领航者",home: "sail", kind: "ray",     loot: "silk",   amount: 4, seal: "sail", unlockSkill: 3, isBoss: true, hp: 16500, poise: 195, pattern: "boss_sail", element: "fire", impact: "slash",  power: 28, size: 1.95, respawn: 8.5 },
-    warden:  { name: "V血·守夜灯皇", home: "star", kind: "warden",   loot: "ember",  amount: 3, isBoss: true, hp: 46000, poise: 260, pattern: "boss_star", element: "wind", impact: "blunt",  power: 36, size: 2.25, respawn: 9.5 }
+    keeper:  { name: "V血·守钟巨像", home: "bell", kind: "brute",    loot: "bronze", amount: 4, seal: "bell", unlockSkill: 7, isBoss: true, hp: 14500, poise: 185, pattern: "boss_bell", element: "ice",  impact: "pierce", power: 28, size: 1.95, respawn: 18 },
+    skipper: { name: "V血·白帆领航者",home: "sail", kind: "ray",     loot: "silk",   amount: 4, seal: "sail", isBoss: true, hp: 16500, poise: 195, pattern: "boss_sail", element: "fire", impact: "slash",  power: 28, size: 1.95, respawn: 18 },
+    warden:  { name: "V血·守夜灯皇", home: "star", kind: "warden",   loot: "ember",  amount: 3, isBoss: true, hp: 46000, poise: 260, pattern: "boss_star", element: "wind", impact: "blunt",  power: 36, size: 2.25, respawn: 20 }
   };
 
-  // The original 33 site IDs and harbor encounter are save keys.
+  // Keep the original site IDs for the atlas, the bestiary and GM.
   const placements = [
     ["deer",-14,11],["deer",-23,2],["deer",-18,-11],["deer",2,-17],["deer",16,-4],["deer",20,7],
     ["crab",-19,4],["crab",-14,-10],["crab",1,-13],["crab",18,-4],["crab",14,13],["crab",-5,16],
-    ["snail",-14,8],["snail",16,6],["snail",-17,-6],["snail",15,-9],["snail",1,13],["snail",-4,-14],
+    ["snail",-14,8],["snail",16,6],["snail",-17,-6],["snail",15,-9],["snail",1,15],["snail",-4,-14],
     ["shell",18,4],["shell",12,-10],["shell",-20,4],["shell",-4,-14],["shell",-16,-8],["keeper",-10,-18],
     ["ray",-18,7],["ray",22,6],["ray",-11,-12],["ray",14,-10],["ray",-19,-3],["skipper",3,-22],
-    ["shell",-16,2,"star"],["ray",16,5,"star"],["warden",0,-12]
+    ["shell",-16,-4,"star"],["ray",16,5,"star"],["warden",0,-12]
   ];
   function siteAt(type,id,dx,dz,home=species[type].home){
     const island=byId.get(home);
     return {...species[type],id,type,home,x:island.x+dx,z:island.z+dz};
   }
+  const monsterDefense=.5;
+  const zones={port:1,wood:2,bell:3,reed:4,salt:4,tide:4,sail:4,kiln:5,star:5};
+  const gates=["chime","grove-gate","keeper-23","skipper-29"];
   const sites=placements.map(([type,dx,dz,home],i)=>siteAt(type,type+"-"+i,dx,dz,home));
-  const harborSite=siteAt("dockCrab","harbor-bellcrab",15,6);
+  const harborSite={...siteAt("dockCrab","harbor-bellcrab",5,-9),name:"浅滩巨蟹",role:"shoal",
+    hp:360,amount:4,power:11,size:1.68,respawn:16};
   sites.unshift(harborSite);
   for(const [home,type,offsets] of [
     ["reed","snail",[[-16,3],[-6,-7],[8,-7],[16,4]]],["reed","crab",[[5,8],[-21,7]]],
     ["kiln","shell",[[-20,3],[-12,-10],[10,7],[16,-9]]],["kiln","ray",[[-2,-15],[20,0]]],
     ["wood","deer",[[-36,-5],[29,-2]]],["salt","crab",[[26,7],[-28,-2]]],
-    ["port","crab",[[26,-9],[-19,-11]]],["star","snail",[[-24,-4],[18,-12]]]
+    ["star","snail",[[-24,-4],[18,-12]]]
   ])offsets.forEach(([dx,dz],k)=>sites.push(siteAt(type,home+"-"+type+"-camp-"+k,dx,dz,home)));
+  function place(id,type,x,z,role,overrides={},home="port"){
+    const base=siteAt(type,id,x,z,home);
+    sites.push({...base,role,respawn:role==="supply"||role==="dock"?6:16,size:base.size*1.22,...overrides});
+  }
+
+  // First landing. The fork is visible from camp. Neither the animals nor the
+  // harvesting nodes will engage an idle player at the warp.
+  place("dock-stag","deer",1.8,41.6,"dock",{name:"苔角幼鹿",hp:70,power:5,amount:2,size:1.06});
+  place("dock-salt","crab",14.2,42.5,"dock",{hp:90,power:7,amount:2,size:1.16});
+  place("west-pack","ray",-30,27,"reef",{name:"西湾领风鳐",size:1.51,hp:225,power:8,amount:3,loot:"salt",unlockSkill:2});
+  place("east-pack","crab",47,22,"reef",{name:"东湾赤钳蟹",size:1.57,hp:245,power:9,amount:4,loot:"bud",unlockSkill:3});
+  place("sand-pack","deer",7,17,"reef",{name:"沙洲角王",element:"none",size:1.46,hp:215,power:9,amount:4});
+  place("chime","keeper",6,-51,"tower",{name:"鸣钟巨像",seal:null,unlockSkill:1,weapon:"spear",
+    hp:680,power:12,size:1.88,loot:"salt",amount:5,respawn:20});
+  place("north-snail","snail",0,-29,"supply",{name:"棘潮螺",hp:220,power:8,loot:"salt",amount:3});
+  place("east-snail","snail",29,-6,"supply",{name:"潮音螺",hp:155,power:6,loot:"dew",amount:1});
+  for(let j=0;j<3;j++)place("west-line-"+j,"crab",-19+j*3.4,19.7-j*2.25,"supply",{
+    name:"浅湾幼蟹",hp:55,power:4,size:.94,respawn:7,phase:1.8
+  });
+
+  // Progression lives in the site catalogue. Ordinary enemies and nodes only
+  // give flat stats. Later specialised hunts are the sources of multipliers.
+  for(const s of sites){
+    const zone=zones[s.home];
+    if(zone===2){
+      Object.assign(s,{role:"supply",loot:s.x<byId.get("wood").x?"bronze":"gale",
+        poise:88,hp:580,amount:1,power:12,respawn:6,impact:"pierce",element:"fire"});
+    }else if(zone>=3){
+      const boss=!!s.isBoss;
+      const loot=zone===3?(s.id==="shell-18"||s.id==="shell-21"?"fault":"echo"):zone===4?"pearl":"ember";
+      Object.assign(s,{loot,hp:[0,0,0,1120,1850,3200][zone]*(boss?5:1),
+        power:(boss?8:0)+zone*5,poise:boss?340:150,respawn:boss?20:7,amount:boss?3:1});
+    }
+  }
+  function grove(id,type,x,z,role,extra) {
+    place(id,type,x,z,role,{hp:970,power:14,poise:145,amount:2,loot:x<0?"bronze":"gale",size:1.5,...extra},"wood");
+  }
+  grove("grove-west","crab",-30,11,"reef",{name:"寒溪赤钳",unlockSkill:4,element:"ice",impact:"pierce"});
+  grove("grove-east","ray",25,-11,"reef",{name:"焰翼风鳐",unlockSkill:5,element:"wind",impact:"slash",weapon:"wand"});
+  grove("grove-gate","keeper",-16,-23,"tower",{name:"守林巨像",seal:null,unlockSkill:6,
+    hp:2380,poise:209,element:"ice",impact:"pierce",size:1.92,power:17,respawn:20});
+  grove("grove-guard","shell",-3,16,"mine",{name:"青铜林卫",element:"none",hp:850,poise:128,respawn:14});
+  for(const [j,x,z] of [[0,-24,6],[1,-21,8],[2,-19,5],[3,-23,3]])
+    place("quarry-pack-"+j,"deer",x,z,"supply",{loot:"fault",hp:575,poise:84,power:10},"bell");
+  Object.assign(sites.find(s=>s.id==="shell-20"),{name:"寒渊守卫",role:"mine",respawn:14,hp:1760});
+
+  // Two safe choices in front of the pier, a chain along the central road,
+  // and recovery pockets on both flanks outside the elites' aggro circles.
+  const harvest=[
+    [5.1,47.6,30,"salt",1],[11.4,48.1,50,"bud",1],[8,36.6,45,"salt",1],
+    [3,31,80,"bud",2],[12.6,27.4,75,"salt",2],[-8,43,60,"salt",1],
+    [-15,36.5,80,"dew",1],[-29,14.9,130,"salt",2],[-10,3,145,"bud",3],
+    [23,43,60,"salt",1],[30,34,80,"dew",1],[35,22,115,"salt",2],
+    [23,14,130,"bud",3],[3.8,5,125,"dew",1], [12,-18,185,"salt",3],
+    [-9,-18,180,"bud",4],[7,-39,300,"salt",4]
+  ];
+  function plant(home,id,dx,dz,hp,loot,amount){
+    const island=byId.get(home),kind=loot==="salt"?"tree":"crystal";
+    sites.push({id,home,x:island.x+dx,z:island.z+dz,
+      type:kind,kind,name:kind==="tree"?"金叶榉":loot==="dew"?"凝露晶簇":"碧潮晶簇",role:"harvest",
+      resource:true,hp,amount,loot,power:0,poise:0,size:.94+Math.min(.34,hp/800),respawn:4+Math.min(4,Math.floor(hp/50))});
+  }
+  harvest.forEach((row,i)=>plant("port","harvest-"+i,...row));
+  // A quiet patch by each onward landing, plus recoverable stats on the
+  // approaches to the next gate. Each map has one node per combat encounter.
+  const pockets={
+    reed:[[-5,5],[27,-4],[-18,-9],[-29,2],[24,11],[1,-14]],
+    salt:[[-8,-2],[6,4],[-26,13],[13,-18],[23,16],[30,-2],[-7,-18],[15,-27]],
+    sail:[[-1,5],[-10,24],[-29,3],[0,-8],[-21,-18],[13,1]],
+    tide:[[-4,-2],[-17,-19],[-26,9],[25,-3],[-7,24],[10,-1]],
+    wood:[[1,5],[-11,25],[-7,-11],[-27,-8],[-22,15],[33,7],[8,-9],[13,14],[-36,4],[9,-24],[22,0],[38,-7]],
+    bell:[[9,-1],[1,14],[20,15],[22,-15],[-14,19],[-27,-8],[-29,14],[5,-16],[-33,2],[34,13]],
+    kiln:[[-5,5],[-27,11],[27,-11],[7,-4],[13,-18],[24,11]],
+    star:[[-10,3],[-26,12],[-2,16],[4,3],[-13,-19]]
+  };
+  for(const [home,positions] of Object.entries(pockets)){
+    const level=zones[home];
+    positions.forEach(([x,z],i)=>{
+      const loot=["salt","bud","dew","salt","bud"][i%5];
+      const hp=[0,0,185,320,550,850][level]+i%3*level*15;
+      const qty=loot==="dew"?1:loot==="bud"?level+2:level+1;
+      plant(home,home+"-harvest-"+i,x,z,hp,loot,qty);
+    });
+  }
+  for(const site of sites){
+    site.zone=zones[site.home];site.stage=site.zone;
+    site.gate=gates.indexOf(site.id)+1;
+    if(site.resource)continue;
+    site.element??="none";
+    site.defense??=monsterDefense;
+    // One opening cast heats the first pair. Following through in melee
+    // shatters their stance. Elites take a longer sustained attack.
+    if(site.zone===1)site.poise=site.isBoss?106:site.role==="reef"?66:site.hp<110?32:46;
+    if(site.zone>=3&&!site.isBoss){
+      // Specialists are identified in the charts and over their individual
+      // health bars. Common bodies continue to pay out flat attack or HP.
+      const specialist=site.role==="mine"||site.id==="shell-18"||site.id==="shell-21"||
+        (site.zone>=4&&["snail","ray"].includes(site.kind));
+      if(specialist)site.specialist=true;
+      else{
+        site.loot=site.kind==="brute"||site.kind==="stag"?"bud":"salt";
+        site.amount=site.zone+1;
+      }
+    }
+    site.ranged=!!site.isBoss||site.kind==="snail"||site.kind==="ray";
+    site.reach=site.ranged?(site.isBoss?12.5:9.6):site.kind==="brute"?3.6:3.35;
+    site.special=site.ranged?site.pattern:site.role==="dock"?null:
+      (site.role!=="supply"||site.kind==="brute"||site.zone>1)?site.pattern:null;
+  }
   const warps=Object.fromEntries(islands.map(i=>[i.id,world(i,i.camp)]));
   const spawn={x:warps.port[0],z:warps.port[1]};
-  return {islands,byId,bridges,piers,bounds,resources,species,sites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
+  const spring={...spawn,radius:2.32};
+  return {spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
     radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,walkable,district,paths,approach,pools,basin,quarry};
 })();

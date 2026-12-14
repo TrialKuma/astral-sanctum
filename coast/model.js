@@ -65,7 +65,7 @@ const CoastArt = (() => {
     const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1)));
     return Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);
   }
-  function landscape() {
+  function landscape(separateSigns=false) {
     Coast.clearObstacles();
     const groups=[],props=[],guides=[];
     function take(zone,kind,name) {
@@ -110,6 +110,14 @@ const CoastArt = (() => {
           const h=r<=1?Coast.height(i,x,z):r===1.013?.31:r===1.024?-.15:r===1.039?-.79:-1.58;
           const patch=.5+.24*Math.sin(x*.16+z*.075)+.21*Math.cos(z*.23-x*.08)+.10*Math.sin(x*.51+z*.34);
           let hue=mix(tones[2],tones[1],Math.min(1,Math.max(0,patch)));
+          if(i.id==="port"){
+            const u=x-i.x,v=z-i.z;
+            const wash=(cx,cz,w,h)=>Math.max(0,1-((u-cx)/w)**2-((v-cz)/h)**2);
+            hue=mix(hue,color("#DCCD98"),Math.min(.95,1.55*wash(7,4,81,29)));
+            hue=mix(hue,color("#99846C"),Math.min(.95,1.6*wash(-45,-23,48,36)));
+            hue=mix(hue,color("#76B65B"),.53*wash(8,52,31,21));
+            hue=mix(hue,color("#92B099"),Math.min(1,1.4*wash(9,-50,44,26)));
+          }
           if(i.id==="bell"){
             const q=Coast.quarry(x,z);
             if(q<1.18)hue=mix(color(q<.41?"#71817E":q<.76?"#95978A":"#B39577"),hue,Math.min(1,Math.max(.10,(q-.95)*4)));
@@ -137,6 +145,68 @@ const CoastArt = (() => {
         quad(foam,shelf(r,k,-1.415),shelf(r,k+1,-1.415),shelf(r+.0039,k+1,-1.415),shelf(r+.006,k,-1.415),"#D9ECD5");
       }
     }
+    // The clock and floor share a compass rose. The masonry follows the height field.
+    function harbourSquare(i,ground,props,place,nearRoad,nearSite) {
+      const random=CoastArt.rng(1375);
+      const buildings=props.filter(p=>p.zone===i.id&&p.model);
+      const {x:cx,z:cz}=Coast.spawn;
+      const polar=(r,a,h)=>{
+        const x=cx+r*Math.cos(a),z=cz+r*Math.sin(a);
+        return [x,Coast.height(i,x,z)+h,z];
+      };
+      for(let j=0;j<64;j++){
+        const a=j*TAU/64,b=(j+1)*TAU/64;
+        for(const [inside,outside,c] of [[.01,1.6,"#275862"],[1.6,1.68,"#F0C063"],[2.17,2.25,"#4B8078"],[2.26,Coast.spring.radius,"#F4D07D"]]){
+          quad(ground,polar(inside,a,.207),polar(inside,b,.207),polar(outside,b,.207),polar(outside,a,.207),c);
+        }
+      }
+      for(let k=0;k<8;k++){
+        const a=k*TAU/8,b=k%2!==0;
+        const tip=polar(b?1.79:2.15,a,.227),foot=polar(.49,a,.227);
+        tri(ground,foot,polar(1,a+.288,.227),tip,b?"#A3D3BF":"#FFE392");
+        tri(ground,tip,polar(1,a-.288,.227),foot,b?"#669B99":"#CD8641");
+      }
+
+      // Keep the two prey silhouettes and the middle of the road clear.
+      for(let j=0;j<178;j++){
+        const x=cx+(random()-.5)*49,z=cz+(random()-.6)*30;
+        if(Math.hypot(x-cx,z-cz)<3.4||nearRoad(x,z,1.59)||nearSite(x,z,2.63))continue;
+        if(buildings.some(p=>Math.hypot(p.x-x,p.z-z)<2.82))continue;
+        const h=Coast.height(i,x,z);
+        if(j%4===0)stone(ground,x,h-.089,z,.20+random()*.28,.17+random()*.21,.24+random()*.14,stoneCols[j%5],j+54);
+        if(j%3!==0)place("thrift",x,z,random()*TAU,.71+random()*.84,h-.014,true);
+        for(let k=0;k<7;k++){
+          const dx=x+(random()-.5)*1.68,dz=z+(random()-.5)*.92,y=Coast.height(i,dx,dz)-.03;
+          const w=.025+random()*.024,bend=.18*random(),height=.15+random()*.186;
+          const start=[dx-w,y,dz],end=[dx+w,y,dz];
+          const left=[dx+bend*.24-w*.66,y+.62*height,dz+.03],right=[left[0]+w*1.32,left[1],left[2]];
+          quad(ground,start,left,right,end,"#8a934c");
+          tri(ground,left,[dx+bend,y+height,dz+.12],right,["#bdcc73","#d6d385","#9bc464","#b5c95c"][k%4]);
+        }
+      }
+    }
+
+    function insetPavers(g,i,x,z,ux,uz,lift,j) {
+      const dist=Math.hypot(x-Coast.spawn.x,z-Coast.spawn.z);
+      if(dist<3.06||dist>22)return;
+      const random=CoastArt.rng(j*971+183);
+      const p=(along,across)=>{
+        const X=x+ux*along-uz*across,Z=z+uz*along+ux*across;
+        return [X,Coast.height(i,X,Z)+lift+.024,Z];
+      };
+      for(const side of [-1,1]){
+        const a=1.10*side,b=(1.32+random()*.067)*side;
+        if(random()>.076*(dist-10))quad(g,p(-.43,a),p(-.41,b),p(.43,b),p(.46,a),stoneCols[j%5]);
+      }
+      for(let k=0;k<3;k++){
+        if(random()<dist*.038)continue;
+        const s=(k-1)*.64+(random()-.5)*.21,along=(random()-.5)*.34;
+        const w=.213+.096*random(),d=.18+.104*random();
+        const c=["#DEBF94","#BFA681","#DDBA8C","#D1B791","#D7BE96"][Math.floor(random()*5)];
+        quad(g,p(along-d,s-w+.02),p(along-d+.03,s+w),p(along+d,s+w-.03),p(along+d-.05,s-w),c);
+      }
+    }
+
     function road(g,i,points,rng,junctions,lift) {
       const smooth=[points[0]];
       for(let j=1;j<points.length-1;j++){
@@ -172,17 +242,25 @@ const CoastArt = (() => {
         }
         if(j%3===0) {
           const s=(rng()-.5)*2.7,xx=x-dz/l*s,zz=z+dx/l*s,sz=.10+rng()*.15;
-          stone(g,xx,Coast.height(i,xx,zz)+lift+.008,zz,sz*.92,.042,sz*.57,j%2?"#BAAC8B":"#D2BFA1",j+1);
+          if(i.id!=="port"||Math.hypot(xx-Coast.spawn.x,zz-Coast.spawn.z)>2.6)
+            stone(g,xx,Coast.height(i,xx,zz)+lift+.008,zz,sz*.92,.042,sz*.57,j%2?"#BAAC8B":"#D2BFA1",j+1);
         }
+        if(i.id==="port")insetPavers(g,i,x,z,dx/l,dz/l,lift,j);
         old=row;oldColors=paint;
       }
     }
-    const landmarkRadius={beacon:2.55,cottage:2.38,market:1.44,cargo:.82,crane:.92,mill:2.05,belfry:0,kiln:2.05,orrery:2.48,saltpan:2.50,nets:1.58,logpile:1.37,minecart:1.20};
-    const footings={cottage:[2.30,1.79],saltpan:[3.10,1.75],kiln:[2.02,2.02],mill:[2.27,2.27],orrery:[2.75,2.75],beacon:[2.74,2.74]};
+    const landmarkRadius={tideLight:2.95,sailShop:1.79,chartHouse:3.08,beacon:2.55,cottage:2.38,market:1.44,cargo:.82,crane:.92,mill:2.05,belfry:0,kiln:2.05,orrery:2.48,saltpan:2.50,nets:1.58,logpile:1.37,minecart:1.20};
+    const footings={chartHouse:[3.3,2.29],tideLight:[2.82,2.82],cottage:[2.30,1.79],saltpan:[3.10,1.75],kiln:[2.02,2.02],mill:[2.27,2.27],orrery:[2.75,2.75],beacon:[2.74,2.74]};
     // Landmarks in local metres. Secondary details use the same painted library as the hero.
     const dressing={
-      port:[["beacon",-3,7,.15,.98],["cottage",7,-1,.1,1],["cottage",22,-9,-.47,.90],["cottage",-16,1,.55,.95],
-        ["market",17,11,-.39,1],["crane",6,18,-.8,.93],["cargo",4,16,.22,.96],["cargo",15,15,-.46,.89],["nets",13,18,.25,.85]],
+      port:[["beacon",1.55,44.65,.31,.765,"tideLight"],["cottage",-5,38,.26,.8,"chartHouse"],["cottage",27,40,-.47,.78,"chartHouse"],["cottage",-17,45,.55,.81,"chartHouse"],
+        ["market",17,52,-.39,1,"sailShop"],["crane",6,60,-.8,.93],["cargo",4,57,.22,.96],["cargo",15,56,-.46,.89],["nets",13,58,.25,.85],
+        ["mill",-36,31,.22,.88],["logpile",-21,34,.4,1],["cottage",-38,19,-.5,.816,"chartHouse"],["nets",37,21,.5,1],
+        ["saltpan",56,25,.3,1.2],["saltpan",62,22,.2,1.1],["crane",40,10,.82,.9],["cargo",43,14,-.6,.9],
+        ["nets",2,7,-.55,1.2],["crane",14,-14,-1,.9],["cargo",-7,10,.5,1.05],["market",22,-10,.1,1,"sailShop"],
+        ["kiln",-51,-27,.3,1.45],["minecart",-36,-8,.81,1.14],["minecart",-33,-30,-.8,1.2],["crane",-70,-29,-.2,1.2],
+        ["crystal",-53,-31,0,1.8],["crystal",-49,-33,1,1.3],["kiln",-17,-52,.4,.9],["minecart",-28,-52,.4,1],
+        ["belfry",6,-60,0,1.8],["belfry",-6,-48,-.4,.82],["belfry",19,-52,.4,.82],["mill",40,-35,.12,1]],
       reed:[["cottage",-9,2,-.72,.83],["market",10,2,.67,.83],["crane",19,-4,.48,.71],["cargo",-7,5,1,.77],["nets",-12,8,-.41,1.02]],
       salt:[["saltpan",0,3,-.12,1.18],["saltpan",7,3,-.12,1.18],["saltpan",1,9,-.12,1.12],["crane",-1,-7,-.81,.95],["cottage",18,-8,.43,.93],["cargo",14,4,-.6,.89]],
       sail:[["mill",-4,-1,-.23,1.15],["mill",16,-18,-.34,.91],["cottage",10,-2,.26,1.02],["market",14,11,.80,.78],["cargo",8,2,.9,1]],
@@ -209,9 +287,9 @@ const CoastArt = (() => {
       function place(key,x,z,yaw,scale,y=Coast.floor(x,z),detail=false) {
         props.push({key,x,z,y,yaw,scale,zone:i.id,detail});
       }
-      for(const [key,ox,oz,yaw,scale] of dressing[i.id]) {
+      for(const [key,ox,oz,yaw,scale,model] of dressing[i.id]) {
         let x=i.x+ox,z=i.z+oz;
-        const r=(landmarkRadius[key]??.5)*scale;
+        const r=(landmarkRadius[model]??landmarkRadius[key]??.5)*scale;
         let found=false;
         for(let k=0;k<230;k++) {
           const a=k*2.4,shift=.82*Math.sqrt(k);
@@ -222,8 +300,9 @@ const CoastArt = (() => {
         }
         if(!found)continue;
         let y=Coast.height(i,x,z);
-        if(footings[key]){
-          const [w,d]=footings[key],circle=!["cottage","saltpan"].includes(key),perimeter=[];
+        const base=footings[model]||footings[key];
+        if(base){
+          const [w,d]=base,circle=!["cottage","saltpan"].includes(key),perimeter=[];
           const corners=circle?Array.from({length:20},(_,k)=>[Math.cos(k*TAU/20),Math.sin(k*TAU/20)]):[[-1,-1],[-1,1],[1,1],[1,-1]];
           for(const [u,v] of corners){
             const X=x+scale*(u*w*Math.cos(yaw)+v*d*Math.sin(yaw)),Z=z+scale*(-u*w*Math.sin(yaw)+v*d*Math.cos(yaw));
@@ -235,7 +314,11 @@ const CoastArt = (() => {
             quad(foundations,a,b,[b[0],y,b[2]],[a[0],y,a[2]],stoneCols[k%5]);
           }
         }
-        place(key,x,z,yaw,scale,y);
+        props.push({key,x,z,y,yaw,scale,model,zone:i.id,detail:false});
+        if(model==="sailShop"){
+          // The wooden counter is wider than the old trestle. Keep the east lane open.
+          for(const s of [-1,1])Coast.addObstacle(x+s*1.23*scale*Math.cos(yaw),z-s*1.23*scale*Math.sin(yaw),1.24*scale);
+        }
         if(key==="belfry"){
           for(const s of [-1,1])Coast.addObstacle(x+s*2.5*scale*Math.cos(yaw),z-s*2.5*scale*Math.sin(yaw),.87*scale);
         }else if(r>.6)Coast.addObstacle(x,z,r);
@@ -245,16 +328,29 @@ const CoastArt = (() => {
       for(let k=0;k<40;k++){
         const a=-1.97+k*2.39996,d=4.2+k*.11,x=campX+d*Math.cos(a),z=campZ+d*Math.sin(a);
         if(nearRoad(x,z,1.92)||nearDeck(x,z,1.9)||nearSite(x,z,2.0)||occupied(x,z,1.95)||inBasin(x,z,1.4))continue;
-        const y=Coast.height(i,x,z),lines=exits.map(b=>{
+        const y=Coast.height(i,x,z),lines=i.id==="port"?["↖  西湾","↗  东湾"]:exits.map(b=>{
           const end=i.id===b.from?b.a:b.b,angle=Math.atan2(end[1]-z,end[0]-x);
           const arrow=["→","↘","↓","↙","←","↖","↑","↗"][(Math.round(angle/(TAU/8))+8)%8];
           return arrow+"  "+Coast.byId.get(i.id===b.from?b.to:b.from).name;
         });
-        guides.push({x,y,z,lines});
+        // A close camera needs to fade both the text and its wooden frame.
+        const frame=separateSigns?take(i.id,"structure",i.name+" / wayfinder"):foundations;
+        guides.push({x,y,z,lines,frameIndex:separateSigns?groups.length-1:-1});
         const h=lines.length*.64+.15,top=1.09+h;
-        box(foundations,x,y+top-h,z,3.4,h,.13,"#6B5843");
+          box(frame,x,y+top-h,z,3.4,h,.13,"#513827");
+          box(frame,x,y+top-.042,z,3.73,.136,.34,"#5f432c");
+          box(frame,x,y+top+.087,z,3.81,.061,.39,"#386466");
+          box(frame,x,y+1.005,z,3.58,.11,.24,"#775336");
+          box(frame,x,y+1.087,z+.041,3.58,.028,.245,"#c9944e");
         for(const side of [-1,1]){
-          box(foundations,x+1.39*side,y-.27,z,.15,top+.27,.16,"#79604C");
+            const sx=x+1.48*side;
+            box(frame,sx,y-.27,z-.065,.19,top+.45,.21,"#5c422f");
+            column(frame,sx,y+top+.14,z-.065,.16,.096,.126,"#c89a55",8);
+            column(frame,sx,y+top+.265,z-.065,.102,.012,.137,"#498485",8);
+            column(frame,sx,y-.14,z-.065,.236,.186,.44,"#746452",8);
+            for(const dy of [.32,.87,.946])box(frame,sx,y+dy,z-.065,.234,.053,.247,"#ad8551");
+            for(const dy of [1.21,top-.175])pole(frame,[sx,y+dy,z+.073],[sx,y+dy,z+.126],.049,.033,"#edbd6c",8);
+            for(let j=0;j<4;j++)stone(frame,sx+side*(.18+.3*j),y-.038,z+Math.sin(j*2.4)*.24,.26-j*.037,.22-j*.037,.22,"#8e8973",3+j);
           Coast.addObstacle(x+1.39*side,z,.19);
         }
         buildings.push({x,z,r:1.7});break;
@@ -290,16 +386,23 @@ const CoastArt = (() => {
         const t=b.from===i.id?.035:.965,p=Coast.crossing(b,t),offset=b.width*.5+.43;
         place("lantern",p.x-p.dz*offset,p.z+p.dx*offset,Math.atan2(p.dz,p.dx),.95,p.y-.18);
       }
-      const count={port:46,wood:87,reed:17,salt:8,tide:18,sail:25,bell:13,kiln:14,star:8}[i.id];
+      const count={port:220,wood:87,reed:17,salt:8,tide:18,sail:25,bell:13,kiln:14,star:8}[i.id];
       let trees=0;
-      for(let k=0;k<550;k++){
+      for(let k=0;k<(i.id==="port"?1250:550);k++){
         const a=rng()*TAU,rr=.12+.84*Math.sqrt(rng()),[x,z]=Coast.outline(i,a,rr);
         if(inBasin(x,z,1.42)||nearDeck(x,z,1.2)||nearRoad(x,z,2.8)||nearSite(x,z,3.35)||occupied(x,z,1.1))continue;
         if(trees<count && rng()<.57 && rr<.90){
           const key=i.id==="wood"||rng()<.54?"pine":"grove",s=.65+rng()*.58;
           if(nearSite(x,z-3.5*s,3.25))continue;
           if(i.id==="port"&&[z,z-3.5*s].some(v=>distanceToSegment(x,v,Coast.warps.port,[Coast.harborSite.x,Coast.harborSite.z])<6))continue;
-          place(key,x,z,rng()*TAU,s);Coast.addObstacle(x,z,.41*s);buildings.push({x,z,r:1.1*s});trees++;
+          const yaw=rng()*TAU;
+          // Keep the playable apron south of the bell open for the three waves.
+          if(i.id==="port" && Math.hypot(x-(i.x+6),z-(i.z-45))<10)continue;
+          // Inside the hunting ground every standing tree is a resource site.
+          // Low shoreline plants do not leave an invisible trunk collider.
+          if(Coast.walkable(x,z,true))place("thrift",x,z,yaw,.76*s,Coast.height(i,x,z),true);
+          else place(key,x,z,yaw,s);
+          buildings.push({x,z,r:1.1*s});trees++;
         }else if(k%9===0 && (rr>.74||["kiln","bell","star"].includes(i.id))){
           const key=i.id==="salt"||i.id==="star"?"crystal":"crag",s=.65+rng()*1.13;
           place(key,x,z,rng()*TAU,s);Coast.addObstacle(x,z,.73*s);buildings.push({x,z,r:s});
@@ -308,6 +411,7 @@ const CoastArt = (() => {
           place(key,x,z,rng()*TAU,.64+rng()*.64,Coast.height(i,x,z),true);
         }
       }
+      if(i.id==="port")harbourSquare(i,details,props,place,nearRoad,nearSite);
       // Curved stone paving gives port traffic and quarry yards a different surface from the trails.
       if(["port","kiln","star","bell"].includes(i.id)){
         const [cx,cz]=Coast.warps[i.id];
@@ -390,17 +494,28 @@ const CoastArt = (() => {
       const t=j/bays,w=side*(b.width*.5-.18),p=point(t,w),h=b.style==="rope"?1.13:.93;
       if(timber){
         pole(g,[p[0],-1.65,p[2]],[p[0],p[1]+h,p[2]],.15,.12,"#715742",8);
-        column(g,p[0],p[1]+h-.19,p[2],.15,.14,.11,"#C2AA7B",8);
+        for(const dy of [.0,.047,.094])column(g,p[0],p[1]+h-.22+dy,p[2],.15,.149,.038,"#C2AA7B",8);
+        column(g,p[0],p[1]+h-.055,p[2],.146,.141,.064,"#48625d",10);
+        column(g,p[0],p[1]+h+.009,p[2],.142,.066,.031,"#c89850",10);
       }else{
         box(g,p[0],p[1]-.31,p[2],.57,1.14,.65,"#A6997C",0);
         box(g,p[0],p[1]+.82,p[2],.7,.17,.75,"#D6C39D",0);
+        column(g,p[0],-1.7,p[2],.55,.411,p[1]+1.58,"#837865",8);
+        column(g,p[0],p[1]-.44,p[2],.48,.49,.22,"#b6a383",8);
+        column(g,p[0],p[1]+.72,p[2],.383,.392,.072,"#806346",8);
+        column(g,p[0],p[1]+.99,p[2],.35,.254,.102,"#ab9165",8);
+        column(g,p[0],p[1]+1.09,p[2],.239,.045,.15,"#488183",8);
       }
       if(j===bays || b.style==="pier")continue;
-      const e=point((j+1)/bays,w),mid=mix(p,e,.5);
+      const e=point((j+1)/bays,w);
       if(timber){
         for(const high of [.45,h-.08]){
-          const a=add(p,[0,high,0]),z=add(e,[0,high,0]),m=add(mid,[0,high-(b.style==="rope"?.31:.13),0]);
-          pole(g,a,m,.044,.042,"#CCB587",5);pole(g,m,z,.042,.044,"#CCB587",5);
+          const sag=b.style==="rope"?.31:.13;
+          let a=add(p,[0,high,0]);
+          for(let k=1;k<=6;k++){
+            const v=k/6,z=add(mix(p,e,v),[0,high-4*sag*v*(1-v),0]);
+            pole(g,a,z,.04,.04,"#CCB587",6);a=z;
+          }
         }
         if(b.style==="rail"){
           pole(g,add(p,[0,-.27,0]),[e[0],-1.36,e[2]],.12,.13,"#7D624B",7);
@@ -408,10 +523,16 @@ const CoastArt = (() => {
         }
       }else{
         pole(g,add(p,[0,.70,0]),add(e,[0,.70,0]),.14,.14,"#C3B497",6);
+        pole(g,add(p,[0,.18,0]),add(e,[0,.18,0]),.084,.084,"#90836f",6);
+        for(let k=1;k<=5;k++){
+          const x=mix(p,e,k/6);
+          pole(g,add(x,[0,.17,0]),add(x,[0,.66,0]),.081,.057,"#897054",8);
+        }
         for(let k=0;k<8;k++){
           const a=k/8,z=(k+1)/8,lo=v=>-2.97+2.26*Math.sin(Math.PI*v)**.69;
           const A=mix(p,e,a),B=mix(p,e,z);
           quad(g,add(A,[0,-.31,0]),add(B,[0,-.31,0]),add(B,[0,lo(z),0]),add(A,[0,lo(a),0]),stoneCols[(j+k)%5]);
+          pole(g,add(A,[0,lo(a),0]),add(B,[0,lo(z),0]),.149,.149,"#cabc96",6);
         }
       }
     }

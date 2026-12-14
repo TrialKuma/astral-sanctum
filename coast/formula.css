@@ -1,0 +1,175 @@
+/* Tables share one column grid so that values can be scanned vertically. */
+#spell-editor{width:min(1168px,98vw);height:min(814px,97dvh)}
+#spell-editor .tune-body{grid-template-columns:minmax(340px,35%) minmax(0,1fr);align-items:stretch;overflow:hidden}
+#spell-editor .tune-left,#spell-editor .tune-active{overflow:auto;scrollbar-width:thin;scrollbar-color:#c8a46c55 transparent}
+#spell-editor .tune-left{padding:14px 16px}
+#spell-editor .tune-active{padding:14px 18px 20px}
+#spell-editor .tune-identity{padding:12px 0 8px;gap:6px}
+#spell-editor #tune-readout{position:sticky;top:-14px;z-index:2;box-shadow:0 -16px 0 #112a31}
+#spell-editor .tune-identity strong{letter-spacing:.045em}
+#spell-editor .balance-tabs button{padding-inline:15px}
+#spell-editor button.quick-formula{margin:12px 0 0;display:grid;align-items:center;width:100%;padding:11px 12px;gap:4px 6px;text-align:left;
+  grid-template-columns:minmax(0,1fr) auto;color:#eae0c8;border-color:#9f885c99;background:linear-gradient(110deg,#443c26,#1e3838);font-size:13px}
+.quick-formula b{color:#ffdc8b}
+.quick-formula strong{color:#fff2c8;font:600 16px/1.35 system-ui;white-space:normal;overflow-wrap:anywhere}
+.quick-formula small{grid-area:1/2/3/3;color:#ffe0a6;font-size:13px}
+#spell-editor .skill-formula{float:right;margin:-39px 152px 4px 0;font-size:12px;color:#a4e0cb;background:transparent;border-color:transparent}
+#spell-editor .base-groups{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#spell-editor .balance-nav h3{margin-top:14px}
+#spell-editor .base-summary{margin-top:14px;gap:6px 14px}
+.param-grid{margin:6px 0 12px;--row:minmax(98px,1.2fr) minmax(118px,1.24fr) minmax(54px,.62fr) minmax(155px,2fr)}
+.param-grid .param-line,#spell-editor .param-grid .param-headers{display:grid;grid-template-columns:var(--row);gap:10px;align-items:center;padding:5px 10px}
+#spell-editor .param-grid .param-headers{font-size:11px;letter-spacing:.08em;background:#193c40;color:#abc9bf;border:0;border-block:1px solid #618e8238;padding-block:6px}
+.param-headers b{font:700 14px/1.3 var(--book);color:#ffda94}
+.param-headers span:nth-child(3){text-align:center}
+.param-line{min-height:42px;border-bottom:1px solid #bbdace16;position:relative}
+.param-line:nth-child(odd){background:#09222a66}
+.param-line:hover{background:#32515055}
+.param-line.edited{box-shadow:inset 2px 0 #f0c373;background:#59473227}
+.param-name{font-size:14px;color:#f7ebcc}
+.param-note{color:#b1c5be;font:12px/1.46 system-ui;text-wrap:pretty}
+.param-control{display:flex;align-items:center;position:relative;min-width:0;gap:0}
+#spell-editor .param-control :is(input,select){width:100%;height:32px;margin:0;padding:3px 7px;font:600 15px/1.2 system-ui;font-variant-numeric:tabular-nums;background:#071a21;color:#f8f7e7;border-color:#79aba54d}
+#spell-editor .param-control select{font-size:13px}
+#spell-editor .param-control input{padding-right:35px;appearance:textfield;-moz-appearance:textfield}
+.param-control input::-webkit-inner-spin-button{appearance:none}
+.param-control small{position:absolute;right:7px;white-space:nowrap;color:#98bbb4;font-size:11px;pointer-events:none}
+#spell-editor .param-line.edited :is(input,select){color:#ffda93;border-color:#d6aa61}
+#spell-editor .param-line input:invalid{border-color:#f48368}
+#spell-editor .param-line button[data-revert]{background:none;border-color:transparent;font:13px system-ui;color:#a6bcb4;padding:3px}
+#spell-editor .param-line.edited button[data-revert],#spell-editor .param-line button[data-revert]:hover{color:#edc483;text-decoration:underline;text-underline-offset:3px}
+.param-line[data-entry=breakMult] .param-name{color:#ffe29c;font-weight:bold}
+.param-line[data-entry=breakScale] .param-name{color:#90dfcd}
+.tune-balance .tune-legend{font-size:12px}
+.tune-formula .formula-nav{font:13px/1.55 system-ui}
+.calc-source{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.calc-source label span{display:block;color:#bed3c9;margin-bottom:4px;font-size:12px}
+#spell-editor .calc-source select{font-size:14px;width:100%;text-overflow:ellipsis}
+#spell-editor .calc-switch,#spell-editor .calc-tabs{display:flex;gap:5px;margin:12px 0}
+#spell-editor :is(.calc-switch,.calc-tabs) button{flex:1;font-size:13px;padding:7px 3px}
+.calc-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;text-align:center}
+#spell-editor .calc-totals>*{padding:8px 4px;min-width:0;align-content:center}
+.calc-totals small{display:block;color:#c2d4ca;font:12px system-ui}
+.calc-totals b{display:block;font:bold 21px/1.5 system-ui;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.calc-totals button[aria-pressed=true] b{color:#ffdc8b}
+.calc-sheet{font-size:13px;font-variant-numeric:tabular-nums}
+.calc-sheet h3{margin:18px 0 6px;display:flex;justify-content:space-between;font:700 16px var(--book);color:#ffdc97}
+.calc-sheet h3 small{font:12px system-ui;color:var(--sub)}
+.calc-sheet>div{display:flex;justify-content:space-between;padding:6px 1px;gap:6px;border-bottom:1px solid #bbdace16}
+.calc-sheet>div span{color:#b5ccc3}
+.calc-sheet>div b{font-weight:500;text-align:right}
+.calc-sheet>div:first-of-type b{color:#ffd887;font-weight:700}
+#spell-editor .tune-formula #tune-readout{display:grid;gap:8px;min-height:91px;padding:10px 16px}
+#spell-editor .calc-eq{display:grid;grid-template-columns:158px minmax(0,1fr);text-align:left;align-items:center;gap:8px}
+#spell-editor .calc-eq strong{font:600 17px/1.35 system-ui;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:0}
+#spell-editor .calc-eq:first-of-type strong{color:#f2edd9;font-size:15px}
+.calc-eq em{color:#ffe398;font-style:normal;font-size:21px}
+.formula-ignore{display:flex;gap:5px;align-items:center;font-size:13px;margin:6px 0 12px}
+.formula-ignore input{accent-color:#ddae6b}
+.formula-ignore small{color:var(--sub)}
+#spell-editor button.calc-link{font-size:12px;color:var(--aqua)}
+@container lab (width < 1000px){
+ #spell-editor .tune-body{grid-template-columns:minmax(305px,36%) minmax(0,1fr)}
+ #spell-editor .tune-left,#spell-editor .tune-active{padding:10px}
+ #spell-editor #tune-readout{top:-10px}
+ #spell-editor .balance-tabs button{padding-inline:10px}
+ #spell-editor .tune-identity strong{font-size:16px}
+ .param-grid{--row:minmax(82px,1fr) minmax(100px,1.2fr) 52px minmax(110px,1.42fr)}
+ .param-line .param-name{font-size:13px}
+ .param-grid .param-line,#spell-editor .param-grid .param-headers{padding-inline:5px;gap:5px}
+ .param-note{font-size:11px}
+ #spell-editor .calc-eq{grid-template-columns:110px 1fr}
+}
+@container lab (width < 775px){
+ #spell-editor .tune-body{display:block;overflow:auto}
+ #spell-editor .tune-left,#spell-editor .tune-active{overflow:visible;padding:7px 10px}
+ #spell-editor .balance-tabs button{padding-inline:3px;font-size:12px}
+ #spell-editor .base-groups{grid-template-columns:repeat(4,1fr);gap:4px}
+ #spell-editor .tune-identity{padding:8px 0 4px}
+ #spell-editor button.quick-formula{display:flex;justify-content:space-between;flex-wrap:wrap;gap:5px;margin-top:5px;font-size:11px;padding:5px 6px}
+ .quick-formula strong,.quick-formula small{font-size:11px}
+ #spell-editor .skill-formula{margin:0 0 6px;float:none;padding:4px 0}
+ #spell-editor .calc-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:8px 0}
+ #spell-editor :is(.calc-switch,.calc-tabs) button{padding:5px 2px;font-size:12px}
+ .calc-source{gap:5px}
+ .calc-source label{display:flex;gap:4px;align-items:center}
+ .calc-source label span{flex:none;font-size:11px;margin:0}
+ #spell-editor .calc-source select{font-size:12px;padding:6px 3px}
+ #spell-editor .calc-switch{margin:6px 0}
+ #spell-editor .calc-totals>*{padding:4px}
+ .calc-totals b{font-size:17px}
+ #spell-editor .tune-formula #tune-readout{min-height:0;padding:6px 9px;gap:4px;top:-1px;box-shadow:none}
+ #spell-editor #tune-readout{top:-1px;box-shadow:none}
+ #spell-editor .calc-eq{grid-template-columns:minmax(75px,30%) minmax(0,1fr);gap:4px}
+ #spell-editor .calc-eq strong,#spell-editor .calc-eq:first-of-type strong{font-size:13px}
+ #spell-editor .calc-eq small{font-size:10px}
+ .calc-eq em{font-size:16px}
+ .calc-sheet{font-size:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px}
+ .calc-sheet h3{display:none}
+ .calc-sheet>div{padding:3px 0;gap:5px;flex-wrap:wrap}
+ .calc-sheet>div b{overflow-wrap:anywhere}
+ .param-grid{margin-top:4px}
+}
+@container lab (width < 555px){
+ .param-grid{--row:minmax(82px,1.3fr) minmax(108px,1.25fr) minmax(48px,.6fr)}
+ .param-headers span:last-child{display:none}
+ .param-grid .param-line{row-gap:2px;padding-block:4px}
+ .param-line .param-note{grid-column:1/-1;line-height:1.3}
+ .param-line .param-note:empty{display:none}
+ #spell-editor .param-control input{font-size:15px}
+ #spell-editor .tune-identity strong{font-size:14px}
+ #spell-editor header h2{font-size:14px;letter-spacing:0}
+}
+@container lab (width < 366px){
+ #spell-editor header h2{display:none}
+ #spell-editor .param-control input{padding-right:31px}
+ #spell-editor .param-line .param-name{font-size:12px}
+ .calc-sheet{font-size:10px}
+}
+
+#spell-editor .param-headers>span{margin-left:0;letter-spacing:0}
+#spell-editor .param-headers>span:nth-child(3){text-align:center}
+.param-line .param-control input,.param-line button{min-width:0}
+.param-grid,.param-grid .param-line,.param-control,.param-name,.param-note{min-width:0;overflow-wrap:anywhere}
+#spell-editor .param-line button[data-revert]{white-space:normal;overflow-wrap:anywhere}
+@container lab (width < 775px){
+ #spell-editor .tune-left{padding-bottom:4px}
+ .calc-sheet>div:nth-child(n+7){display:none}
+ .calc-sheet.expanded>div{display:flex}
+ #spell-editor .calc-sheet button{font-size:11px;grid-column:1/-1;padding:3px;color:#95dccb;margin-top:4px;background:none;border:0}
+}
+@container lab (width >= 775px){.calc-sheet button{display:none}}
+
+/* The preview and the inputs use the same terms and can be navigated by row. */
+#spell-editor .formula-example{margin:10px 0 0;padding:8px 10px;width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:4px;
+  color:#ffdd9c;background:linear-gradient(110deg,#3e3927,#193735);border-color:#cbb27566;font:600 13px system-ui}
+#spell-editor .formula-example span{color:#e0cda7;font:12px system-ui}
+.factor-board{margin:0 0 13px;font:13px/1.4 system-ui;font-variant-numeric:tabular-nums}
+#spell-editor .factor-row,.factor-head{display:grid;grid-template-columns:minmax(72px,19%) minmax(0,1fr) minmax(70px,15%);text-align:left;
+  align-items:center;width:100%;padding:5px 10px;gap:6px}
+#spell-editor .factor-row{border:0;border-bottom:1px solid #b5ccc31b;border-radius:0;color:#f3ecd8;background:#0a20284a;
+  line-height:1.4;font-size:13px;font-family:system-ui;box-shadow:none;white-space:normal;overflow-wrap:anywhere}
+.factor-head{color:#b8d3ca;background:#193c40;font-size:12px}
+.factor-head b:last-child,.factor-row strong{text-align:right}
+.factor-row strong{color:#87ead5;font-size:14px}
+.factor-row span{color:#c2d4ca}
+#spell-editor .factor-row.inactive :is(b,span,strong){color:#95aba6;font-weight:400}
+#spell-editor .factor-row:nth-of-type(even){background:#102b3288}
+#spell-editor .factor-row:hover,#spell-editor .factor-row:focus-visible{background:#305454}
+#spell-editor .factor-row:last-child strong{color:#ffdc92}
+.param-line:focus-within{background:#2b4b48;box-shadow:inset 2px 0 #85dcc4}
+#spell-editor .param-control :is(select,input):focus{outline:1px solid #98ddca;outline-offset:0}
+@container lab (width < 1000px){
+  #spell-editor .factor-row,.factor-head{padding:5px;gap:4px;font-size:12px;grid-template-columns:64px minmax(0,1fr) 62px}
+}
+@container lab (width < 775px){
+  #spell-editor .formula-example{margin:5px 0 0;padding:5px 8px;font-size:12px}
+  #spell-editor .formula-example span{font-size:11px}
+  #spell-editor .factor-row,.factor-head{padding:4px;grid-template-columns:51px minmax(0,1fr) 44px;font-size:11px}
+  .factor-row strong{font-size:12px}
+  .factor-board{margin-bottom:8px}
+}
+.factor-board.stale{opacity:.32;pointer-events:none}
+#spell-editor button.orb-entry{color:#acf0d8;background:#153b3d;border-color:#619e925e}
+#spell-editor button.orb-entry span{color:#bbd9ce}
+#spell-editor .tune-formula details summary{cursor:pointer;color:var(--sub);font-size:13px;padding:10px 0}

@@ -10,7 +10,8 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     feedback.textContent = text;
     feedback.classList.toggle("gm-error",error);
   }
-  function fieldHTML(f) {
+  function fieldHTML(field) {
+    const f=CoastUnits.field(field);
     return `<label class="gm-field"><span>${f.label}</span><span class="gm-input">
       <input type="number" name="${f.key}" required min="${f.min}" max="${f.max}" step="${f.step}"
         title="${f.min}–${f.max} ${f.unit}" aria-label="${f.label}（${f.unit}）"><small>${f.unit}</small></span></label>`;
@@ -21,7 +22,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       `<details><summary>${g.name}</summary>${fields}</details>`;
   }).join("");
   const zones = Coast.islands.map(i=>`<option value="${i.id}">${i.name}</option>`).join("");
-  const skills = Rift.skills.slice(0,4).map((sk,i)=>
+  const skills = Rift.skills.map((sk,i)=>
     `<label class="gm-check"><input type="checkbox" name="gm-skill" value="${i}">${sk.name}</label>`).join("");
   const bags = Object.entries(Coast.resources).map(([k,item])=>
     fieldHTML({key:"bag-"+k,label:item.name,unit:"枚",min:0,max:CoastTuning.resourceMax,step:1})).join("");
@@ -34,7 +35,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     for (const el of form.elements) {
       if (el.name === "gm-skill") el.checked = profile.skills[Number(el.value)];
       else if (el.name.startsWith("bag-")) el.value = profile.bag[el.name.slice(4)];
-      else if (el.name) el.value = profile[el.name];
+      else if (el.name) el.value = CoastUnits.show(el.name,profile[el.name]);
     }
     form.querySelectorAll('[aria-invalid]').forEach(el=>el.removeAttribute("aria-invalid"));
     by("gm-draft").textContent = changed ? "修改待应用" : "";
@@ -46,7 +47,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       if (el.name === "gm-skill") p.skills[Number(el.value)] = el.checked;
       else if (el.name.startsWith("bag-")) p.bag[el.name.slice(4)] = el.valueAsNumber;
       else if (el.name === "zone") p.zone = el.value;
-      else if (el.name) p[el.name] = el.valueAsNumber;
+      else if (el.name) p[el.name] = CoastUnits.read(el.name,el.valueAsNumber);
     }
     return CoastTuning.validate(p);
   }
@@ -126,7 +127,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
 
   const tools=by("gm-tools-pane");
   const switches={
-    invincible:"无敌", freeCast:"技能免耗珠", stopBasic:"停止自动普攻",
+    legacyDrive:"旧驱策 Q 冰 / E 火 / R 风", invincible:"无敌", freeCast:"技能免耗珠", stopBasic:"停止自动普攻",
     freezeFoes:"冻结敌方行动与弹幕", stopRegen:"停止自然回血"
   };
   by("gm-switches").innerHTML=Object.entries(switches).map(([k,label])=>
@@ -150,7 +151,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     refresh();
   });
   const commands={
-    recover:"已回满生命并清除冷却。",unlockCards:"四张技能卡已解锁。",openGate:"双印已发放，潮闸已开启。",
+    recover:"已回满生命并清除冷却。",unlockCards:"已开四槽、八张主动卡，已补满珠槽。按 M 配卡。",openGate:"双印已发放，潮闸已开启。",
     fillOrbs:"珠槽已补满。",emptyOrbs:"珠槽已清空。"
   };
   tools.addEventListener("click",e=>{
@@ -158,6 +159,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     if (!btn) return;
     const g=current(), gm=g.gm, {orb,enemy,step,gm:cmd}=btn.dataset;
     let text="",ok=true;
+    if(cmd==="combo"){resume();gm.combo();invalidate();return;}
     if (orb) {
       ok=gm.addOrb(orb); text=ok?Rift.elements[orb]+"珠 +1。":"珠槽已满。";
     } else if (step) {
@@ -213,26 +215,29 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     if (active==="tools") {
       const m=s.mobs.find(m=>m.site.id===by("gm-enemy").value);
       if (m) {
-        const phase=m.dead?"已击败":m.broken>0?"BREAK "+m.broken.toFixed(1)+" 秒":m.heat>0?"HEAT "+m.heat.toFixed(1)+" 秒":"常态";
-        by("gm-target-state").textContent=phase+" · 生命 "+Math.ceil(m.hp)+"/"+m.maxHp+" · 韧性 "+Math.ceil(m.st)+"/"+m.maxSt;
+        const phase=m.dead?"已击败":m.broken>0?"BREAK "+m.broken.toFixed(1)+" 秒":m.heat>0?"染红 "+fixed(m.red)+" · "+m.heat.toFixed(1)+" 秒":"常态";
+        by("gm-target-state").textContent=phase+" · 生命 "+Math.ceil(m.hp)+"/"+m.maxHp+
+          (m.maxSt?" · 韧性 "+Math.ceil(m.st)+"/"+m.maxSt:" · 采集物");
+        for(const action of ["heat","break"])document.querySelector('[data-enemy="'+action+'"]').disabled=m.dead||!m.maxSt;
       }
     }
     if (active!=="inspect") return;
     const st=g.stats(),stock=g.counts(),hit=gm.lastHit;
     metrics("gm-values",[
-      ["生命",Math.ceil(p.hp)+" / "+st.maxHp],["护盾",p.shield>0?Math.ceil(p.shield)+" · "+p.shieldTime.toFixed(1)+" 秒":0],["基础攻击",st.baseAtk],
+      ["生命",Math.ceil(p.hp)+" / "+st.maxHp],["护盾",p.shield>0?Math.ceil(p.shield)+" · "+p.shieldTime.toFixed(1)+" 秒":0],["攻击力",fixed(st.baseAtk*st.weapon.mult)],["击溃力",fixed(st.breakPower)],["魔力 / 防御",pct(st.magic)+" / "+pct(st.defense)],["技能染色效率",pct(st.skillBreakMult)],["每秒回复",st.regen],["武器射程",st.weapon.name+" · "+st.range+" m"],
       ["有效普攻间隔",fixed(st.attackInterval)+" 秒"],["移动速度",fixed(st.moveSpeed)+" 米/秒"],
-      ["暴击 / 条件超暴率",pct(st.critRate)+" / "+pct(st.sCritRate)],["普攻产珠率",pct(st.orbChance)],
+      ["暴击率 / 条件超暴击率",pct(st.critRate)+" / "+pct(st.sCritRate)],["普攻产珠率",pct(st.orbChance)],
       ["火 / 冰 / 风珠",stock.fire+" / "+stock.ice+" / "+stock.wind+"（"+s.orbs.length+"/"+s.orbCapacity+"）"],
-      ["攻击增幅 / 破甲",fixed(st.atkMult)+"× / "+fixed(st.armorMult)+"×"],
-      ["弱点 / BREAK 倍率",fixed(st.weakMult)+"× / "+fixed(st.breakMult)+"×"],["削韧倍率",fixed(st.poiseEff)+"×"],
-      ["暴击 / 超暴追加倍率",fixed(st.critMult)+"× / "+fixed(st.sCritMult)+"×"],["试跑单击峰值",s.bestHit.toLocaleString()]
+      ["普攻单击 / 秒伤",st.basicDamage+" / "+st.basicDps],
+      ["弱点伤害 / 击溃伤害",pct(st.weakMult)+" / "+pct(st.breakMult)],["暴击伤害",pct(st.critMult)],
+      ["弱点增伤 / 击溃增伤",pct(st.weakBonus)+" / "+pct(st.breakBonus)],["击溃力强化",pct(st.poiseBonus)],
+      ["暴击增伤 / 超暴击增伤",pct(st.critBonus)+" / "+pct(st.sCritBonus)],["试跑单击峰值",s.bestHit.toLocaleString()]
     ]);
     by("gm-hit-name").textContent=hit?hit.source+" → "+hit.target+" · "+hit.damage.toLocaleString()+" 伤害"+(hit.superCrit?" · 超暴击":hit.crit?" · 暴击":""):"试跑中命中猎物后显示结算。";
     metrics("gm-hit",hit?[
-      ["基础攻击",hit.base],["技能系数",fixed(hit.skill)+"×"],["通用增伤",fixed(hit.attack)+"×"],
-      ["破甲",fixed(hit.armor)+"×"],["元素 / 打击弱点",fixed(hit.elementFactor)+"× / "+fixed(hit.impactFactor)+"×"],
-      ["BREAK",fixed(hit.broken)+"×"],["暴击 / 超暴追加",fixed(hit.critFactor)+"× / "+fixed(hit.superFactor)+"×"],["伤害浮动",hit.spread.toFixed(4)+"×"]
+      ["基础攻击力",hit.base],["固定加值",fixed(hit.flat)],[hit.tags.includes("basic")?"武器攻击系数":"魔力与分段系数",fixed(hit.skill)+"×"],["全局伤害",fixed(hit.outgoing)+"×"],["防御后保留",pct(hit.defenseFactor)],["属性强化",pct(hit.percent)],["独立倍率",fixed(hit.more)+"×"],
+      ["伤害标签",hit.tags.map(k=>Rift.tagNames[k]).join(" · ")],["元素判定",fixed(hit.elementFactor)+"×"],
+      ["击溃伤害",hit.isBrk?pct(hit.broken):"未击溃"],["取整前伤害",fixed(hit.raw)],["暴击 / 超暴追加",fixed(hit.critFactor)+"× / "+fixed(hit.superFactor)+"×"],[hit.tags.includes("basic")?"本次削槽":"本次染色",fixed(hit.poise)]
     ]:[]);
   }
   return {
@@ -247,6 +252,13 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       if (resetTarget) selectLocalTarget(g);
       dialog.showModal(); tab(active,true);
       if (message) announce(message);
+    },
+    syncBase(patch,oldProfile){
+      if(!populated)return;
+      for(const [key,value] of Object.entries(patch)){
+        const el=form.elements.namedItem(key);
+        if(el&&el.valueAsNumber===CoastUnits.show(key,oldProfile[key]))el.value=CoastUnits.show(key,value);
+      }
     },
     close(){if(dialog.open)dialog.close();},
     refresh
