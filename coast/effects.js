@@ -7,7 +7,7 @@ function makeSpellView(T,scene,surfaceAt,material,camera){
   const {sin,cos,PI}=Math;
   const uniforms={
     origin:{value:new T.Vector2()},target:{value:new T.Vector2()},heading:{value:new T.Vector2()},
-    radius:{value:0},reach:{value:0},kind:{value:0},slope:{value:0},cancelled:{value:false}
+    radius:{value:0},reach:{value:0},kind:{value:0},slope:{value:0},cancelled:{value:false},tone:{value:new T.Vector3()}
   };
   const bed=new T.PlaneGeometry(36,36,36,36).rotateX(-PI/2);
   const indicator=new T.Mesh(bed,new T.ShaderMaterial({transparent:true,depthWrite:false,
@@ -21,6 +21,7 @@ function makeSpellView(T,scene,surfaceAt,material,camera){
     uniform float radius,reach,slope;
     uniform int kind;
     uniform bool cancelled;
+    uniform vec3 tone;
     void main(){
       vec2 p=world-origin;
       float r=length(p), a=dot(p,heading), b=abs(p.x*heading.y-p.y*heading.x);
@@ -46,8 +47,8 @@ function makeSpellView(T,scene,surfaceAt,material,camera){
         alpha=max(alpha,guide*(.27+.4*step(.45,fract(a*1.48))));
       }
       if(alpha<.01)discard;
-      vec3 band=cancelled?vec3(.68,.035,.062):vec3(.045,.76,.82);
-      vec3 line=cancelled?vec3(.94,.12,.14):vec3(.75,1.,.96);
+      vec3 band=cancelled?vec3(.68,.035,.062):tone;
+      vec3 line=cancelled?vec3(.94,.12,.14):mix(tone,vec3(1.),.78);
       gl_FragColor=vec4(mix(band,line,clamp(edge+ring*.73+mark,0.,1.)),alpha);
     }`}));
   indicator.frustumCulled=false;indicator.renderOrder=6;indicator.visible=false;scene.add(indicator);
@@ -63,6 +64,8 @@ function makeSpellView(T,scene,surfaceAt,material,camera){
       for(let i=0;i<v.count;i++)v.setY(i,surfaceAt(cx+v.getX(i)*scale,cz+v.getZ(i)*scale)+.19);
       v.needsUpdate=true;
     }
+    const tint=parseInt((sk.tint||"#1bc5d1").slice(1),16);
+    uniforms.tone.value.set((tint>>16)/255,(tint>>8&255)/255,(tint&255)/255);
     uniforms.origin.value.set(p.x,p.z);uniforms.target.value.set(end.x,end.z);
     uniforms.heading.value.set(end.ux,end.uz);
     uniforms.radius.value=sk.radius||sk.width/2||0;
@@ -106,26 +109,7 @@ function makeSpellView(T,scene,surfaceAt,material,camera){
   const chevron=strip(1,v=>-Math.abs(v)*.82);
   const facing=new T.Mesh(chevron,material("#ffe6a1",.98));
   facing.scale.set(.57,1,.43);scene.add(facing,lock);
-  const shield=new T.Mesh(new T.SphereGeometry(1,32,20),new T.ShaderMaterial({
-    transparent:true,depthWrite:false,uniforms:{time:{value:0}},
-    vertexShader:`varying vec3 n;varying vec3 pos;
-      void main(){pos=position;n=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec3 n;varying vec3 pos;uniform float time;
-      void main(){
-        float rim=pow(1.-abs(normalize(n).z),1.87);
-        float band=pow(.5+.5*sin(pos.y*13.-time*4.),19.);
-        vec2 xy=vec2(atan(pos.z,pos.x)*3.82,pos.y*4.1);
-        vec2 a=fract(xy*vec2(1.,.57735)) * vec2(1.,1.732)-vec2(.5,.866);
-        vec2 b=fract(xy*vec2(1.,.57735)+.5) * vec2(1.,1.732)-vec2(.5,.866);
-        vec2 d=abs(dot(a,a)<dot(b,b)?a:b);
-        float grid=smoothstep(.454,.49,max(d.x,dot(d,vec2(.5,.866))));
-        float arc=smoothstep(.25,.99,cos(pos.y*9.+time*3.+pos.x*4.));
-        float alpha=.044+rim*.86+band*.13+grid*(.026+arc*.3);
-        gl_FragColor=vec4(mix(vec3(.11,.67,.89),vec3(.78,1.,.97),rim+.41*arc),alpha);
-      }`
-  }));
-  scene.add(shield);
-  return (s,p,prey,atlas)=>{
+  const show=(s,p,prey,atlas)=>{
     preview(!atlas&&s.aim,p);
     facing.visible=!atlas&&!s.aim;lock.visible=!atlas&&!!prey;
     const angle=Math.atan2(p.dirZ,p.dirX);
@@ -137,10 +121,13 @@ function makeSpellView(T,scene,surfaceAt,material,camera){
       lock.material.uniforms.charge.value=1-Math.min(1,p.shotCd/(p.swing?.period||1));
       lock.material.uniforms.heat.value=prey.heat>0?1:0;
     }
-    shield.visible=!atlas&&p.shield>0;
-    shield.position.set(p.x,surfaceAt(p.x,p.z)+1.17,p.z);shield.scale.set(1.09,1.38,1.09);
-    shield.material.uniforms.time.value=s.time;
-
     elements.draw(atlas?[]:s.effects,atlas?null:s);
   };
+  return Object.assign(show,{bind:elements.bind,render:elements.render,
+    preload(renderer){
+      elements.preload(renderer);
+      renderer.compile(lock,camera,scene);
+      renderer.compile(indicator,camera,scene);
+    }
+  });
 }

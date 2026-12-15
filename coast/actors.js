@@ -2,7 +2,7 @@
 
 // GLB is embedded in a classic script so a double-clicked copy can use the
 // same meshes and animation clips as an HTTP deployment.
-async function loadCoastLibrary(withRunner=false,autumn=false,detail="light") {
+async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inland=false) {
   const T = window.RiftFileThree;
   const full=detail==="full",field=autumn&&detail==="light";
   function include(file) {
@@ -29,14 +29,17 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light") {
     }
     return {map,normalMap};
   }
+  function loadIslands(){return Promise.all([typeof CoastGLB!=="undefined"?CoastGLB:include("isles.glb.js").then(()=>CoastGLB),
+      include(field?"harbor-field.glb.js":"harbor.glb.js").then(()=>HarborGLB)].map(async data =>
+      new CoastGLTFLoader().parseAsync(decode(await data).buffer, "")));}
   const [terrain,libraries,runner]=await Promise.all([
     autumn ? [] : include("shore_tex.js").then(()=>Promise.all(["grass","gravel"].map(stoneAndGrass))),
-    Promise.all([CoastGLB,include(field?"harbor-field.glb.js":"harbor.glb.js").then(()=>HarborGLB)].map(async data =>
-      new CoastGLTFLoader().parseAsync(decode(await data).buffer, ""))),
-    withRunner ? loadKnibbs(decode,autumn&&!full) : null
+    inland?[]:loadIslands(),
+    withRunner ? (window.Grande?.ric?loadRic:loadKnibbs)(decode,autumn&&!full) : null
   ]);
   const templates = new Map(), poses = new WeakMap();
   let brushwork;
+  function register(libraries){
   for (const {scene,animations} of libraries) for (const root of [...scene.children]) {
     if (!root.name.startsWith("lib_")) continue;
     root.removeFromParent();
@@ -74,6 +77,12 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light") {
     templates.set(root.name.slice(4), {root, meshes, clips});
   }
   if(autumn) AutumnCoast.dress(T,templates);
+  }
+  if(!inland)register(libraries);
+  let loading;
+  function preloadIslands(){
+    return loading??=loadIslands().then(register).catch(err=>{loading=null;throw err;});
+  }
   function figure(key) {
     const {root, clips} = templates.get(key);
     const copy = root.clone(true);
@@ -115,5 +124,5 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light") {
     return group;
   }
   const [grass,gravel]=terrain;
-  return {figure, pose, instances, brushwork, grass, gravel, runner, autumn,detail};
+  return {figure, pose, instances, get brushwork(){return brushwork;}, preloadIslands:inland?preloadIslands:null, grass, gravel, runner, autumn,detail};
 }

@@ -1,0 +1,128 @@
+/* Keep the four centres stationary while the book grows. Arc chord = .518r. */
+#play-hud .action-dock{
+  --key:clamp(46px,min(14.6cqw,13.2cqh),66px);
+  --arc:calc(var(--key)*2.32);--core:calc(var(--key)*1.48);
+  display:block;left:auto;right:clamp(14px,3.8cqw,42px);bottom:max(var(--base),3.7cqh);
+  transform:none;width:var(--core);height:var(--core);pointer-events:none;
+}
+#play-hud #skillbar{position:absolute;inset:50% auto auto 50%;display:block;width:0;height:0}
+#skillbar [data-slot="0"]{--x:-1;--y:0}
+#skillbar [data-slot="1"]{--x:-.866;--y:-.5}
+#skillbar [data-slot="2"]{--x:-.5;--y:-.866}
+#skillbar [data-slot="3"]{--x:0;--y:-1}
+#skillbar button[data-slot]{
+  position:absolute;left:calc(var(--x)*var(--arc));top:calc(var(--y)*var(--arc));
+  transform:translate(-50%,-50%);width:var(--key);height:var(--key);min-height:0;
+  border-radius:50%;overflow:visible;touch-action:none;container-type:normal;
+}
+#skillbar button.skill::before{display:none}
+#skillbar button.skill .tide-art{width:100%;height:100%;border-radius:50%;box-shadow:inset 0 0 0 2px #e2ca8ebf,inset 0 0 9px #091c2c;z-index:0}
+#skillbar button.skill:not(.locked){box-shadow:0 0 0 2px #151d21,0 0 0 4px var(--ink),0 3px 7px #02111499}
+#skillbar .skill .sk-cost{display:flex;position:absolute;top:-12%;left:50%;transform:translateX(-50%);gap:1px;align-items:flex-start}
+#skillbar .skill .sk-cost[data-cost] .pip{width:calc(var(--key)*.28);border-width:1.4px}
+#skillbar .skill .sk-cost[data-cost="4"] .pip{width:calc(var(--key)*.24)}
+#skillbar .sk-cost[data-cost="4"] .pip:is(:last-child,:first-child){top:5px}
+#skillbar button .sk-name{position:absolute;bottom:-7%;left:50%;transform:translateX(-50%);background:#0b1829dc;border:1px solid #d6bd7e8f;
+  border-radius:5px;padding:2px 3px;font:600 clamp(9px,2.1cqw,11px)/1.12 "Microsoft YaHei",sans-serif;max-width:calc(var(--key)*1.28);overflow:hidden;text-overflow:ellipsis}
+#skillbar button.skill.locked .tide-art{opacity:.94;filter:saturate(.43) brightness(.84) contrast(1.12)}
+.pip.dark{--element:#cf9dff;--core:#7425db}
+.pip.earth{--element:#ffdc7a;--core:#ad6719}
+.pip.earth::before{clip-path:polygon(50% 6%,96% 40%,92% 86%,8% 86%,4% 40%)}
+.pip.dark::before{clip-path:polygon(50% 0,70% 34%,100% 50%,70% 66%,50% 100%,30% 66%,0% 50%,30% 34%)}
+#play-hud #cancel-cast{right:5%;top:28%;bottom:auto;width:clamp(54px,11cqh,82px);font-size:11px}
+#play-hud #cancel-cast b{font-size:21px}
+body:has(#app:not(.wide)) #build-view{width:min(98vw,55dvh,570px);max-height:97dvh}
+#build-view .arm-choice .weapon-icon{justify-self:center;width:54px}
+#spell-editor [data-compare] .weapon-icon{width:36px}
+#play-hud #quest{position:absolute;top:var(--inset);left:12px;font:600 12px/24px system-ui,sans-serif;display:flex;gap:6px;
+  padding:2px 12px 2px 8px;color:#fffbe6;text-shadow:0 1px 3px #031321;background:linear-gradient(90deg,#0a1a24e8,#0a1f29b5 93%,transparent);
+  border-left:2px solid #edc26d;white-space:nowrap;pointer-events:none}
+#quest b{color:#ffd98a;font-family:"SimSun",serif}
+#play-hud .npc{position:absolute;top:0;left:0;color:#fff3cc;white-space:nowrap;display:flex;align-items:center;gap:5px;
+  background:#122033e0;border:1px solid #d5b8709c;border-radius:5px;font:600 11px/1.3 system-ui;padding:4px 7px}
+#play-hud .npc::before{content:"···";font:bold 13px/12px sans-serif;text-align:center;background:#ffd686;color:#4f321a;width:16px;border-radius:4px}
+#play-hud .npc::after{content:"";position:absolute;left:calc(50% - 4px);top:100%;border:5px solid transparent;border-top-color:#152135}
+#play-hud .npc.known::before{background:#c9dbce}
+#speak{position:absolute;right:6%;bottom:calc(9% + clamp(143px,40cqh,210px));padding:10px 14px;background:#152535e8;color:#fff2c7;
+  font:600 13px/1.2 system-ui;border:1px solid #f8dea1;border-radius:20px;box-shadow:0 3px 8px #06201861}
+/* Dialogue-only subsets of LXGW WenKai Medium and Noto Sans SC. Licenses live beside the fonts. */
+@font-face{font-family:"Harbor Ink";src:url("assets/dialogue/fonts/name.woff2") format("woff2");font-weight:500;font-display:block}
+@font-face{font-family:"Harbor Script";src:url("assets/dialogue/fonts/speech.woff2") format("woff2");font-weight:382;font-display:block}
+#story-layer{position:absolute;inset:0;z-index:31;display:flex;align-items:flex-end;justify-content:center;font-synthesis:none;
+  background:linear-gradient(0deg,#05121e91 0%,#07151b42 19%,transparent 40%);touch-action:manipulation}
+#app.speaking :is(#play-hud,#field-labels,#numbers){visibility:hidden}
+/* The portrait is cropped within the panel and shares a baseline with its bottom edge. */
+#line{--bust:min(37cqw,48cqh,266px);--crop:calc(var(--bust) * .265);
+  --start:calc(var(--bust) - var(--crop) + clamp(6px,1.15cqw,14px));
+  display:flex;align-items:center;position:relative;isolation:isolate;overflow:visible;text-align:left;cursor:pointer;
+  width:100%;max-width:1060px;margin-bottom:max(1cqh,env(safe-area-inset-bottom));
+  min-height:clamp(88px,12cqh,152px);padding:clamp(12px,2cqh,25px) clamp(17px,4cqw,46px) clamp(18px,2.45cqh,31px) var(--start);
+  color:#fff8e6;background:linear-gradient(100deg,#0b1f2ae0,#0c222df2 46%,#0d202bf0);
+  border:1px solid #baa5749c;border-top-color:#ebcc87;box-shadow:0 5px 24px #08152250;border-radius:3px}
+#line:has([data-speaker="hunter"]){--crop:calc(var(--bust) * .19)}
+#line:has([data-speaker="informant"]){--crop:calc(var(--bust) * .22)}
+#line:has([data-speaker="herald"]){--crop:calc(var(--bust) * .25)}
+#line-art{display:block;position:absolute;left:calc(-1 * var(--crop));bottom:0;width:var(--bust);aspect-ratio:1;overflow:hidden;pointer-events:none;
+  clip-path:inset(0 0 0 var(--crop));mask-image:linear-gradient(transparent 2%,#000 3%)}
+#line-art img{display:block;position:relative;top:1.8%;width:200%;height:200%;max-width:none;transform:translate(var(--face-x,0),var(--face-y,0))}
+#line-art:is([data-cell="1"],[data-cell="3"]){--face-x:-50%}
+#line-art:is([data-cell="2"],[data-cell="3"]){--face-y:-50%}
+#speaker-name{position:absolute;left:calc(var(--start) - 1em);bottom:100%;padding:.1em 1.4em .26em 1em;
+  background:linear-gradient(90deg,transparent,#081b26e6 15%,#081b26db 78%,transparent);
+  font:500 clamp(18px,4.55cqw,28px)/1.35 "Harbor Ink","Kaiti SC",KaiTi,serif;color:#ffe3a6;text-shadow:0 1px 4px #071823;letter-spacing:.035em}
+#speech{display:block;min-width:0;font:382 clamp(14px,3.6cqw,22px)/1.62 "Harbor Script","Noto Sans SC","PingFang SC",sans-serif;text-shadow:0 1px 2px #041720;
+  font-size:round(down,clamp(14px,3.6cqw,22px),1px);white-space:pre-line;text-wrap:balance;overflow-wrap:anywhere;letter-spacing:normal}
+#line small{position:absolute;bottom:7%;right:2.7%;color:#efd29a;font:clamp(15px,3cqw,19px)/1 system-ui}
+@container sea (max-width:360px){
+  #line{--bust:40cqw;padding-right:13px}
+  #speech{line-height:1.48}
+}
+@container sea (orientation:landscape){
+  #line{--bust:min(23cqw,41cqh,226px);min-height:clamp(73px,19cqh,126px);padding-block:clamp(12px,2.3cqh,19px) clamp(18px,3.3cqh,24px);margin-bottom:max(2cqh,env(safe-area-inset-bottom))}
+  #speaker-name{font-size:clamp(14px,4.3cqh,26px)}
+  #speech{font-size:clamp(13px,3.5cqh,21px);line-height:1.48}
+}
+@container sea (max-width:960px){
+  #play-hud #quest{top:calc(var(--inset) + 50px);font-size:11.5px}
+  #play-hud #bearing{top:calc(var(--inset) + 86px)}
+}
+@container sea (max-width:735px){
+  body.playing #tools{top:calc(var(--inset) + 46px);right:9px;display:grid;grid-template-columns:1fr;gap:1px}
+  #tools button{width:32px;height:32px}
+}
+@container sea (max-height:540px){
+  #play-hud #quest{left:5px;font-size:10px;line-height:19px;top:calc(var(--inset) + 39px)}
+  #play-hud #bearing{top:calc(var(--inset) + 36px);font-size:10px}
+  #play-hud .action-dock{right:4cqw;bottom:4cqh;--key:clamp(39px,12.4cqh,54px)}
+  #play-hud #cancel-cast{top:25%;right:22%;width:52px;font-size:9px}
+  #speak{right:4%;bottom:56%}
+}
+[hidden]{display:none!important}
+
+#station{position:absolute;bottom:28%;left:4%;background:#122a35de;color:#ffedb8;font-weight:600;padding:10px 15px;border-radius:20px;border:1px solid #dfbd7b}
+@container sea (max-height:500px){#station{font-size:11px;padding:7px 10px}}
+
+#build-view .figure-link{font:12px/24px system-ui;color:#f4d28b;text-decoration:none;border-bottom:1px solid #efd49a55}
+
+#play-hud #awakening-banner{font-size:12px;line-height:1.45;min-width:0;max-width:84%;width:max-content;padding:8px 15px}
+#play-hud #awakening-banner strong{font-size:15px}
+#play-hud #status-msg{left:4%;transform:none;bottom:10%;max-width:42%;padding:5px 9px;font-size:12px}
+@container sea (max-width:640px){
+  #play-hud #status-msg{max-width:80%;bottom:auto;top:20%;left:50%;transform:translateX(-50%)}
+}
+
+/* Chart controls are a separate gesture surface from the combat stick. */
+#chart-controls,#districts{display:none}
+.atlas #chart-controls{display:flex;position:absolute;z-index:4;left:9px;top:9px;align-items:center;background:#102d36ed;border:1px solid #bba06e;border-radius:7px;box-shadow:0 2px 8px #06252f63;overflow:hidden}
+#chart-controls button{font-size:13px;color:#fff1ce;min-width:35px;height:35px;padding:0 9px;background:transparent;border:0;border-radius:0}
+#chart-controls button+button{border-left:1px solid #d9b46b58}
+#chart-controls button:disabled{opacity:.45}
+#chart-controls button:enabled:hover,#chart-controls button[aria-pressed=true]{background:#345552}
+#chart-controls :is(#chart-in,#chart-out){font-size:18px;line-height:1}
+.atlas.chart-wide #app .ledger{display:none}
+.atlas.chart-wide #app #sea{margin:0}
+.atlas #terrain{cursor:grab;touch-action:none}
+.atlas #terrain:active{cursor:grabbing}
+.port-atlas #districts{display:block;position:absolute;inset:0;pointer-events:none;z-index:1}
+#districts span{position:absolute;transform:translate(-50%,-50%);font:bold 12px/1.4 serif;color:#fff5cb;text-shadow:0 1px 3px #122,0 0 4px #122,1px 1px #112a2e;white-space:nowrap}
+@container sea (max-width:300px){#chart-controls button{padding:0 4px;min-width:27px;height:30px;font-size:12px}.atlas #chart-controls{left:3px}}

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>格朗德 · 角色近览</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 37%,#444051,#1a1e30 63%,#0c1220);color:#f3ebd6;font:14px system-ui,"Microsoft YaHei",sans-serif;overflow:hidden}
+main{display:grid;grid-template-rows:auto 1fr auto;height:100dvh;max-width:1300px;margin:auto}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:18px clamp(12px,4vw,48px)}
+h1{margin:2px 0 0;font:700 clamp(20px,3.6vw,30px) "KaiTi","SimSun",serif;letter-spacing:.09em}
+small{color:#d6bf8f;letter-spacing:.14em}
+section{position:relative;min-height:0;display:grid;place-items:center}
+canvas{position:absolute;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#hint{position:absolute;bottom:2px;padding:3px 10px;border-radius:10px;background:#12192e70;text-shadow:0 1px 3px #0f1021;letter-spacing:.06em;color:#ded4c2;font-size:12px;pointer-events:none}
+#status{color:#fbe3a5}
+nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+button,a,select{font:inherit;cursor:pointer;color:#f4e4bf;text-decoration:none;padding:8px 14px;border:1px solid #dabe8059;border-radius:5px;background:#10162682}
+option{background:#182439}
+button:disabled,select:disabled{opacity:.46;cursor:default}
+button:hover,a:hover,select:hover,button[aria-pressed=true]{border-color:#f8cf79;color:white;background:#d2b16522}
+footer{border-top:1px solid #dabe8030;margin-top:14px;background:#0e14213b}
+input{width:112px;accent-color:#f7d498}
+label{display:flex;gap:8px;align-items:center;font-size:13px;color:#d3c7ae}
+@media(max-width:680px),(max-height:530px){
+  header,footer{padding:10px;gap:8px;margin-top:0}
+  nav{gap:4px}
+  h1{font-size:19px}
+  small{font-size:10px}
+  button,a,select{font-size:12px;padding:6px 8px}
+  #hint{font-size:10px}
+  footer{justify-content:center}
+  input{width:78px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><small>GRANDE　/　角色近览</small><h1></h1></div>
+<nav><a id="effects" href="./vfx.html">看特效</a><a id="detail"></a><a id="other"></a><a id="back">进入序章</a></nav>
+</header>
+<section><canvas aria-label="拖动查看角色"></canvas><div id="status">载入角色中…</div><div id="hint">左右拖动旋转　·　上下调整视角　·　滚轮拉近</div></section>
+<footer><nav>
+<select id="gear" aria-label="当前装备"></select>
+<button id="inspect" aria-pressed="false">看装备</button>
+<select id="action" aria-label="动作">
+<option value="idle">待机</option><option value="run">奔跑</option><option value="basic">普攻</option><option value="hit">受击</option><option value="evade">翻滚</option></select>
+<button id="pause">暂停</button>
+<button id="turn">转身</button>
+</nav>
+<nav><label>近看<input aria-label="近看" type="range" min="0" max="100" value="0"></label><button id="front">正面</button><button id="side">侧面</button><button id="rear">背面</button></nav>
+</footer>
+</main>
+<script src="./vendor/three.file.min.js"></script>
+<script src="./vendor/gltf.file.js"></script>
+<script src="./coast/grande.js"></script>
+<script src="./coast/spells.js"></script>
+<script src="./coast/armament.js"></script>
+<script src="./coast/ric.js"></script>
+<script src="./coast/knibbs.js"></script>
+<script src="./coast/atelier.js"></script>
+</body>
+</html>

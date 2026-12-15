@@ -8,6 +8,12 @@ const BattleSound=(()=>{
   // Each layer has onset, length, gain, start/end frequency and attack.
   // n uses resonant band-limited noise. t is a pitch sweep with a second mode.
   const sounds={
+    receipt:[["t",0,.19,.23,1174,1174,.0015],["t",.045,.23,.21,1760,1760,.001],
+      ["t",.083,.37,.15,2348,2348,.002],["n",0,.05,.09,5800,2500,.003]],
+    round:[["n",0,.04,.66,6230,1900,.0008],["t",0,.107,.78,290,68,.001],
+      ["n",.015,.16,.54,1200,512,.002],["t",.007,.23,.11,1880,1650,.002]],
+    abyss:[["n",0,.79,.69,1676,239,.016],["t",0,.63,.52,91,48,.012],
+      ["t",.054,1.35,.26,514,291,.105],["t",.18,1.45,.23,255,90,.088],["n",.25,1.26,.43,731,1814,.038]],
     pulse:[["t",0,.101,.42,1340,305,.001],["n",0,.086,.36,5200,1300,.001],["t",.005,.22,.17,1760,1580,.002]],
     shell:[["n",0,.043,.78,6310,2130,.0006],["t",0,.16,.72,315,89,.0006],
       ["n",.011,.118,.54,1840,272,.0006],["t",.013,.18,.13,1920,1440,.001],["t",.034,.22,.092,964,732,.002]],
@@ -59,6 +65,20 @@ const BattleSound=(()=>{
     return samples;
   }
   function cue(e){
+    const hero=globalThis.window?.Grande?.hero;
+    if(e.kind==="gain")return ["receipt",.63,1];
+    if(hero){
+      if(e.kind==="pulse")return e.weapon==="spear"?["cast",.38,1.5]:["round",.57,hero==="ric"?.94:1.13,e.side];
+      if(e.kind==="release")return ["chime",.37,.76];
+      if(hero==="ric"){
+        if(e.kind==="vortex")return ["abyss",.74,e.i===6?1.14:.88];
+        if(e.kind==="fan")return ["round",.65,1.24];
+        if(e.kind==="contact"&&e.i===5)return ["round",.39,e.side>0?1.32:1.12];
+        if(e.kind==="contact"&&e.i===1)return ["drive",.51,1.21];
+        if(e.kind==="meteor")return ["fall",.71,.88];
+        if(e.kind==="blast")return ["break",.92,.68];
+      }else if(e.kind==="ward")return ["shell",.73,.65];
+    }
     if(e.kind==="contact"){
       if(e.melee){
         const key=e.kindHit==="tree"?"timber":e.kindHit==="crab"||e.kindHit==="bellcrab"?"shell":

@@ -2,20 +2,29 @@
 
 // The same Knibbs GLB as the motion viewer. Load the large file only on request.
 // Facing +Z, the exported run covers 2.67 local metres per two footfalls.
+let knibbsPacket;
 async function loadKnibbs(decode,field=false) {
-  const T=window.RiftFileThree;
-  await new Promise((resolve,reject)=>{
+  // The offline packets declare a page-scoped constant. Reuse the load for
+  // subsequent actors in this scene so a reset cannot redeclare it.
+  await (knibbsPacket??=new Promise((resolve,reject)=>{
     const asset=document.createElement("script");
     asset.src="./coast/assets/"+(field?"knibbs-field.glb.js":"knibbs.glb.js");
     asset.onload=resolve;
-    asset.onerror=()=>reject(new Error("尼布斯模型文件载入失败"));
+    asset.onerror=()=>{knibbsPacket=null;reject(new Error("尼布斯模型文件载入失败"));};
     document.head.append(asset);
-  });
-  const {scene:model,animations,parser}=await new CoastGLTFLoader().parseAsync(decode(NavigatorGLB).buffer,"");
+  }));
+  return bindCoastRunner(decode,NavigatorGLB,false);
+}
+
+// Both costumes have the same animation channels. Each GLB supplies its
+// own bind pose, ground contacts, gait length, and upper-body clips.
+async function bindCoastRunner(decode,packed,ric) {
+  const T=window.RiftFileThree;
+  const {scene:model,animations,parser}=await new CoastGLTFLoader().parseAsync(decode(packed).buffer,"");
   const scale=1.46, run=animations.find(c=>c.name==="Run");
   const stride=parser.json.asset.extras.Run.cycleTravelMeters*scale;
   const actor=new T.Group(), pivot=new T.Group();
-  actor.name="Knibbs";
+  actor.name=ric?"Ric":"Knibbs";
   pivot.scale.setScalar(scale);
   actor.add(pivot);pivot.add(model);
   const root=model.getObjectByName("root");
@@ -27,14 +36,21 @@ async function loadKnibbs(decode,field=false) {
     materials.add(o.material);
   });
   // Keep a readable silhouette under the canopy and retain the red scarf.
+  actor.userData.bodyMaterials=[...materials];
   for(const mat of materials){
+    if(ric){finishRicMaterial(mat);continue;}
     mat.metalness*=.28;
     mat.color.multiplyScalar(1.4);
     if(!mat.map)continue;
     mat.emissiveMap=mat.map;
     mat.emissive.setRGB(.25,.225,.22);
-    const coat=mat.name==="Material_0";
-    mat.customProgramCacheKey=()=>coat?"knibbs:atlas":"knibbs:trim";
+    const coat=mat.name==="Material_0",portrait=mat.name==="Material_0.001"||mat.name==="Material_0.002";
+    if(portrait){
+      // Beard, lips and skin share the same atlas. Keep the red scarf dye off the face.
+      mat.color.multiplyScalar(.9);
+      mat.emissive.setRGB(.245,.233,.24);
+    }
+    mat.customProgramCacheKey=()=>coat?"knibbs:atlas":portrait?"knibbs:portrait":"knibbs:trim";
     mat.onBeforeCompile=shader=>{
       // Project the compass embroidery onto the unsmoothed bind pose. It follows
       // the actual skinned back and coat tails, including through a forward roll.
@@ -74,7 +90,10 @@ async function loadKnibbs(decode,field=false) {
         `);
       }
       shader.fragmentShader=shader.fragmentShader
-        .replace("#include <map_fragment>",`
+        .replace("#include <map_fragment>",portrait?`
+          #include <map_fragment>
+          diffuseColor.rgb=pow(max(diffuseColor.rgb,vec3(.0002)),vec3(.84))*vec3(.97,1.04,1.07);
+        `:`
           #include <map_fragment>
           vec3 fabric=diffuseColor.rgb;
           float value=max(max(fabric.r,fabric.g),fabric.b);
@@ -117,12 +136,13 @@ async function loadKnibbs(decode,field=false) {
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const smooth=t=>{const v=clamp(t,0,1);return v*v*(3-2*v)};
   const hands=["handL","handR"].map(key=>model.getObjectByName(key)).filter(Boolean);
-  const arm=typeof makeArmament==="function"?await makeArmament(T,model,actor,decode):null;
+  const arm=typeof makeArmament==="function"?await makeArmament(T,model,actor,decode,ric):null;
   // Three skips writes for identical mixer samples. Restore the clean clip
   // before sampling again during hitstop or a paused GM single-step.
-  const overlayJoints=[];
+  const overlayJoints=[],overlayGloves=[];
   if(arm)model.traverse(j=>{
     if(j.isBone)overlayJoints.push({j,raw:j.quaternion.clone(),origin:j.position.clone()});
+    if(!ric&&j.morphTargetInfluences)overlayGloves.push({j,raw:j.morphTargetInfluences[0]});
   });
   const handPos=new T.Vector3();
   let last=null,phase=0,running=0,angle=0,stepTime=0;
@@ -160,13 +180,17 @@ async function loadKnibbs(decode,field=false) {
       const lift=smooth((t-s.aim.since)/.049);
       cast="Cast";at=.34*lift;weight=lift;
       if(s.aim.i!==3)heading=Math.atan2(s.aim.x-p.x,s.aim.z-p.z);
-    }else if(g?.spell!=null&&t-g.at<.42){
-      // Aim holds the gather pose. A tap blends straight into the release.
-      const progress=(t-g.at)/.42;
-      cast=g.spell===3?"Ward":"Cast";at=g.spell===3?progress:.34+.655*progress;
-      weight=smooth((t-g.at+g.held)/.05)*smooth((1-progress)/.42);
-      if(!moving&&progress<.64)heading=g.yaw;
-    }else if(g && g.spell==null&&t-g.at<clips[g.name].duration){
+    }else if(g?.spell!=null&&!p.swing){
+      // Keep a stationary body turned toward the cast through its follow-
+      // through. The feet used to pivot back in the middle of the stroke.
+      const duration=arm&&typeof GrandeRhythm!=="undefined"?GrandeRhythm.duration(ric,g):.42;
+      if(t-g.at<duration){
+        const progress=(t-g.at)/duration;
+        cast=g.spell===3?"Ward":"Cast";at=g.spell===3?progress:.34+.655*progress;
+        weight=smooth((t-g.at+(g.held??0))/.05)*smooth((1-progress)/.42);
+        if(!moving)heading=g.yaw;
+      }
+    }else if(g && g.spell==null&&t-g.at<clips[g.name]?.duration){
       cast=g.name;at=(t-g.at)/clips[cast].duration;
       weight=smooth(at/.13)*smooth((1-at)/.25);
       if(!p.moving&&g.yaw!==undefined&&at<.74)heading=g.yaw;
@@ -191,7 +215,9 @@ async function loadKnibbs(decode,field=false) {
     pose("Run",phase,runWeight*(1-clipRoll),weight);
     pose("Evade",clamp(dodge,0,1),clipRoll,weight);
     for(const {j,raw,origin} of overlayJoints){j.quaternion.copy(raw);j.position.copy(origin);}
+    for(const {j,raw} of overlayGloves)j.morphTargetInfluences[0]=raw;
     mixer.update(0);
+    for(const x of overlayGloves)x.raw=x.j.morphTargetInfluences[0];
     for(const {j,raw,origin} of overlayJoints){raw.copy(j.quaternion);origin.copy(j.position);}
     pivot.quaternion.identity();
     pivot.position.set(0,0,0);

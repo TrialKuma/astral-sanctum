@@ -1,8 +1,9 @@
 "use strict";
 const Expedition = (() => {
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-  const storeKey="astral-coast-campaign-v5";
-  const elementNames = ["fire", "ice", "wind"];
+  const campaign=window.Grande;
+  const storeKey=campaign?campaign.storage+"save":"astral-coast-campaign-v5";
+  const elementNames = Rift.palette;
   const seals = Coast.sites.filter(site => site.seal);
   function read(storeKey) {
     try { return JSON.parse(localStorage.getItem(storeKey) || "{}") || {}; }
@@ -33,18 +34,25 @@ const Expedition = (() => {
       const locked=Coast.gates.findIndex(id=>!defeated[id]);
       return locked<0?5:locked+1;
     };
-    const start=chapter(),slots=trial?4:Math.min(4,start);
+    const start=chapter();
     const unlockedSkills=trial?profile.skills.slice():Rift.skills.map((_,i)=>
-      i===0||Coast.sites.some(site=>site.unlockSkill===i&&defeated[site.id]>0));
-    const known=unlockedSkills.flatMap((v,i)=>v?[i]:[]);
+      i===Rift.starter||(campaign?.kit==="full"&&Rift.order.includes(i))||Coast.sites.some(site=>site.unlockSkill===i&&defeated[site.id]>0));
+    const known=Rift.order.filter(i=>unlockedSkills[i]);
+    const slots=trial?4:Math.min(4,campaign?known.length:start);
     const owned=i=>Number.isInteger(i)&&unlockedSkills[i];
     const deck=Array.isArray(saved.deck)?[...new Set(saved.deck.filter(owned))].slice(0,slots):known.slice(0,slots);
     if(!deck.length&&known.length)deck.push(known[0]);
     const worldTier=Math.max(1,Math.floor(Number(saved.worldTier)||1));
     const bestHit=Math.max(0,Math.floor(Number(saved.bestHit)||0));
-    const ownsWeapon=id=>id==="blade"||Coast.sites.some(site=>site.weapon&&site.weapon===id&&(trial||defeated[site.id]));
+    const primary=campaign?.primary||"blade";
+    // Only carry the equipment milestone across chapters. No inventory, stats or GM flags.
+    const inherited=!!(campaign?.ric&&!trial&&(saved.inheritedSeal||
+      read(campaign.slotKey("knibbs")).defeated?.["east-pack"]>0));
+    const ownsWeapon=id=>Object.hasOwn(weapons,id)&&(id===primary||trial||
+      ((inherited||campaign?.kit)&&id===campaign.secondary)||Coast.sites.some(site=>site.weapon===id&&defeated[site.id]));
     const state={
-      weapon:ownsWeapon(saved.weapon)?saved.weapon:"blade",hitstop:0,orbSerial:0,
+      story:saved.story||{},drawBag:saved.drawBag||{key:"",beads:[]},
+      inheritedSeal:inherited,weapon:ownsWeapon(saved.weapon)?saved.weapon:primary,hitstop:0,orbSerial:0,
       stage:start,deck,slots,firstBreak:!!saved.firstBreak,guideTime:0,burst:null,
       dangerUntil:0,deaths:0,lastGain:null,bag,defeated,cooldowns,unlockedSkills,worldTier,bestHit,drops:[],
       orbs:trial?CoastTuning.startingOrbs(profile):Array.isArray(saved.orbs)?saved.orbs.filter(e=>elementNames.includes(e)).slice(-10):[],
@@ -78,7 +86,7 @@ const Expedition = (() => {
     }
     let cached,cacheKey;
     function stats(){
-      const key=[state.weapon,state.worldTier,state.stage,...Object.values(bag)].join("/");
+      const key=[state.weapon,state.player?.hasteTime>0,state.player?.haste,state.worldTier,state.stage,...Object.values(bag)].join("/");
       if(key!==cacheKey){
         cached=coastSheet(profile,state,weapons[state.weapon],rules);cacheKey=key;
       }
@@ -103,9 +111,10 @@ const Expedition = (() => {
           scaleVitals(m,m.hp/m.maxHp,m.maxSt?m.st/m.maxSt:1);
           m.red=Math.min(m.st,red*m.maxSt);
         }
-        if(m.dead&&old.respawn!==m.site.respawn){
+        if(m.dead){
+          const key=m.remaining&&m.site.recharge?"recharge":"respawn";
           const time=cooldowns[m.site.id]-state.time;
-          cooldowns[m.site.id]=state.time+Math.max(0,time/old.respawn)*m.site.respawn;
+          cooldowns[m.site.id]=state.time+Math.max(0,time/old[key])*m.site[key];
         }
       }
     }
@@ -113,11 +122,12 @@ const Expedition = (() => {
     function movementSpeed(){return stats().moveSpeed;}
     const zone=()=>Coast.district(p.x,p.z).id;
     const opened=()=>seals.every(site=>defeated[site.id]>0);
-    const canTravel=id=>Coast.zones[id]<=state.stage&&(id!=="star"||opened());
+    const canTravel=id=>Coast.zones[id]<=state.stage&&(id!=="star"||opened())&&
+      (!campaign||trial||id===campaign.home||!!defeated[campaign.gate]);
     const canDrive=e=>trial&&flags.legacyDrive&&elementNames.includes(e);
-    const reachable=m=>m.site.zone<=state.stage;
+    const reachable=m=>m.site.zone<=state.stage&&(!campaign||trial||canTravel(m.site.home));
     const available=m=>!m.dead&&reachable(m);
-    const spawn=trial?profile.zone:canTravel(saved.camp)?saved.camp:"port";
+    const spawn=trial?profile.zone:canTravel(saved.camp)?saved.camp:(campaign?.home||"port");
     const [spawnX,spawnZ]=Coast.warps[spawn];
     const p = state.player = {
       x:spawnX,z:spawnZ,
@@ -132,8 +142,7 @@ const Expedition = (() => {
       rollCd: 0,
       shotCd: 0, swing:null, sequence:0,
       orbCd: 0,
-      shield: 0,
-      shieldTime:0
+      barrierTime:0,haste:0,hasteTime:0
     };
     const currentHunt=m=>available(m)&&!defeated[m.site.id]&&
       (m.site.gate===state.stage || (m.site.unlockSkill!==undefined && m.site.home===zone()));
@@ -141,8 +150,9 @@ const Expedition = (() => {
       let target=state.tracked&&available(state.tracked)?state.tracked:null;
       if(!target&&!trial){
         const home=zone();
+        const guided=state.goalId&&mobs.find(m=>m.site.id===state.goalId&&available(m));
         const goals=mobs.filter(currentHunt).sort((a,b)=>dist(a,p)-dist(b,p));
-        target=goals.find(m=>m.site.home===home)||goals[0];
+        target=guided||goals.find(m=>m.site.home===home)||goals[0];
         if(!target&&state.stage===5)target=mobs.find(m=>m.site.type==="warden"&&available(m));
       }
       return {target,distance:target?dist(target,p):Infinity};
@@ -164,6 +174,15 @@ const Expedition = (() => {
     function progress(site){
       const before=state.stage,i=site.unlockSkill;
       state.stage=chapter();
+      if(campaign){
+        if(i!==undefined&&!unlockedSkills[i]){
+          unlockedSkills[i]=true;
+          state.slots=trial?4:Math.min(4,unlockedSkills.filter(Boolean).length);
+          if(state.deck.length<state.slots)state.deck.push(i);
+          if(trial)pushBanner("习得 · "+Rift.skills[i].name,site.weapon?weapons[site.weapon].name:"技能已解锁");
+        }
+        return;
+      }
       state.slots=trial?4:Math.min(4,state.stage);
       if(i!==undefined&&!unlockedSkills[i]){
         unlockedSkills[i]=true;
@@ -196,7 +215,8 @@ const Expedition = (() => {
       m.tagResume=0;m.reaction=m.fall=m.slide=null;m.contactIndex=0;
       m.windup = 0;
       m.anim = 0;
-      m.aggressive = false;
+      m.aggressive=false;m.returning=false;m.trail=null;
+      m.lastExchange=-Infinity;m.healCarry=0;
       m.cd=.12;m.heavyCd=m.site.isBoss?1.2:1.7;
       m.action=m.dash=null;
       m.step = 0;
@@ -208,20 +228,27 @@ const Expedition = (() => {
     const mobs = state.mobs = Coast.sites.map((site, i) => {
       const m = { site:CoastBalance.site(site,rules), phase:site.phase??i*.97, dead:false, dir:i*2.1 };
       resetMob(m);
-      const left=Number(saved.respawn?.[site.id])||0;
-      if(left>0){m.dead=true;cooldowns[site.id]=Math.min(m.site.respawn,left);}
+      if(inherited&&m.site.weapon===campaign.secondary)delete m.site.weapon;
+      const offline=campaign&&saved.savedAt?Math.max(0,(Date.now()-saved.savedAt)/1000):0;
+      const left=(Number(saved.respawn?.[site.id])||0)-offline;
+      const cap=site.charges||1;
+      m.remaining=Math.min(cap,Math.max(0,Number(saved.remaining?.[site.id]??cap)));
+      if(!m.remaining&&left<=0)m.remaining=cap;
+      if(left>0){m.dead=true;cooldowns[site.id]=Math.min(m.remaining&&m.site.recharge?m.site.recharge:m.site.respawn,left);}
       return m;
     });
     const harbor=mobs[0];
     if(Array.isArray(saved.pending))for(const drop of saved.pending){
       const site=mobs.find(m=>m.site.id===drop.source)?.site;
       if(site&&defeated[site.id]&&Number.isFinite(drop.qty)&&drop.qty>0)
-        state.drops.push({source:site.id,x:p.x,z:p.z,loot:Object.hasOwn(Coast.resources,drop.loot)?drop.loot:site.loot,qty:drop.qty,spawnAt:0});
+        state.drops.push({source:site.id,sx:p.x,sz:p.z,age:0,life:campaign?.62:.18,x:p.x,z:p.z,loot:Object.hasOwn(Coast.resources,drop.loot)?drop.loot:site.loot,qty:drop.qty,spawnAt:0});
     }
     function save(){
       if(trial||resetting)return;
       const respawn=Object.fromEntries(mobs.filter(m=>m.dead).map(m=>[m.site.id,Math.max(0,cooldowns[m.site.id]-state.time)]));
       try{localStorage.setItem(storeKey,JSON.stringify({bag,defeated,respawn,deck:state.deck,
+        savedAt:Date.now(),inheritedSeal:inherited,story:state.story,drawBag:state.drawBag,
+        remaining:Object.fromEntries(mobs.filter(m=>m.remaining!==m.site.charges).map(m=>[m.site.id,m.remaining])),
         camp:zone(),weapon:state.weapon,orbs:state.orbs,suppressed:state.suppressed,firstBreak:state.firstBreak,
         pending:state.drops.map(({source,qty,loot})=>({source,qty,loot})),worldTier:state.worldTier,bestHit:state.bestHit}));}catch{}
     }
@@ -286,7 +313,7 @@ const Expedition = (() => {
       p.z = pt[1];
       p.inv = 1.0;
       p.roll=0;
-      for(const m of mobs)if(!m.dead&&(m.aggressive||m.practice))resetMob(m);
+      endEncounters();
       clearSpells();state.tracked=null;
       state.shots = [];
       state.aim = null;
@@ -311,7 +338,7 @@ const Expedition = (() => {
     }
 
     function counts() {
-      const c = { fire: 0, ice: 0, wind: 0 };
+      const c=Object.fromEntries(elementNames.map(e=>[e,0]));
       state.orbs.forEach(e => c[e]++);
       return c;
     }
@@ -339,12 +366,17 @@ const Expedition = (() => {
       return state.deck.includes(i)&&!!state.unlockedSkills[i]&&!!Rift.skills[i]&&!missingOrbs(i).length;
     }
 
+    function inSight(m){
+      if(m.site.home!=="guild"||!globalThis.GrandeCity?.clear)return true;
+      const origin=campaign.guildX;
+      return GrandeCity.clear(p.x-origin,p.z,m.x-origin,m.z);
+    }
     function target(range=weapons[state.weapon].range){
       let best=null,nearest=Infinity;
       for(const m of mobs){
         if(!available(m))continue;
         const d=dist(m,p);
-        if(d<=range&&d<nearest){nearest=d;best=m;}
+        if(d<=range&&d<nearest&&inSight(m)){nearest=d;best=m;}
       }
       return best;
     }
@@ -362,16 +394,14 @@ const Expedition = (() => {
       const scale=range/Math.max(1,Math.hypot(dx,dz));
       Object.assign(state.aim,{dx,dz,x:p.x+dx*scale,z:p.z+dz*scale});
     }
-    const guard=n=>Math.round(stats().maxHp*rules.formula.wardRate/100*n);
     function drive(e){
       const n=counts()[e];
       if(!n||!canDrive(e)||state.aim)return false;
       for(let i=state.orbs.length-1;i>=0;i--)if(state.orbs[i]===e)removeOrb(i);
       state.suppressed[e]=rules.formula.suppressTime;
-      p.shield=guard(n);p.shieldTime=rules.formula.wardBase+rules.formula.wardExtra*n;
+      p.barrierTime=rules.formula.wardBase+rules.formula.wardExtra*n;
       p.gesture={name:"Ward",at:state.time};
       fx("ward",p.x,p.z,{color:Rift.colors[e],life:.52,n});
-      fx("number",p.x,p.z,{text:"护盾 +"+p.shield,color:"#98edff",life:.84});
       save();return true;
     }
     function enqueue(element){
@@ -381,8 +411,28 @@ const Expedition = (() => {
       state.ejected=out;
       return element;
     }
+    function pool(){
+      return elementNames.filter(e=>Rift.order.some(i=>unlockedSkills[i]&&Rift.skills[i].cost.includes(e)));
+    }
+    function draw(){
+      const colors=pool();
+      if(!colors.length)return;
+      const quotas=colors.map(e=>flags.legacyDrive&&state.suppressed[e]>0?
+        Math.round(3*rules.formula.suppressWeight/100):3);
+      const key=colors.map((e,i)=>e+quotas[i]).join("|"),bag=state.drawBag;
+      if(key!==bag.key||!bag.beads?.length){
+        bag.key=key;bag.beads=colors.flatMap((e,i)=>Array(quotas[i]).fill(e));
+        for(let i=bag.beads.length-1;i>0;i--){
+          const j=Math.floor(Math.random()*(i+1));
+          [bag.beads[i],bag.beads[j]]=[bag.beads[j],bag.beads[i]];
+        }
+      }
+      const bead=bag.beads.pop();
+      if(bead)return enqueue(bead);
+    }
     function gainOrb(chance){
       if(!chance||Math.random()>=chance)return;
+      if(campaign)return draw();
       const weights=elementNames.map(e=>state.suppressed[e]>0?rules.formula.suppressWeight/100:1);
       if(!weights.some(Boolean))return;
       let r=Math.random()*weights.reduce((a,b)=>a+b,0),i=0;
@@ -408,17 +458,18 @@ const Expedition = (() => {
         .map(([k])=>Rift.tagNames[k]+" +"+Number((n*rules.extra[k]).toFixed(3))+"%").join(" · ");
     }
     function reward(m){
-      return {qty:m.site.amount*(1+(state.worldTier-1)*rules.world.dropStep)};
+      return {qty:m.site.firstOnly&&defeated[m.site.id]?0:m.site.amount*(1+(state.worldTier-1)*rules.world.dropStep)};
     }
     function kill(m){
       if(m.dead)return;
       const s=m.site,{qty}=reward(m);
       if(state.tracked===m)state.tracked=null;
       m.dead=true;m.warn=null;defeated[s.id]++;
-      cooldowns[s.id]=state.time+s.respawn;
+      m.remaining=Math.max(0,m.remaining-1);
+      cooldowns[s.id]=state.time+(m.remaining?s.recharge:s.respawn);
       state.shots=state.shots.filter(q=>q.from!==s.id);
       progress(s);
-      state.drops.push({source:s.id,x:m.x,z:m.z,loot:s.loot,qty,spawnAt:state.time});
+      if(qty)state.drops.push({source:s.id,sx:m.x,sz:m.z,x:m.x,z:m.z,age:0,life:campaign?.62:.18,loot:s.loot,qty,spawnAt:state.time});
       m.fall=state.time;
       fx("release",m.x,m.z,{radius:s.size,color:Coast.resources[s.loot].color,life:.68});
       if(s.type==="warden"){
@@ -432,7 +483,7 @@ const Expedition = (() => {
     // changes the attack cadence or consumes a gameplay random number.
     const centers={crab:.82,bellcrab:1.04,stag:1.26,snail:.88,ray:1.04,brute:1.48,keeper:1.55,skipper:1.1,warden:1.86};
     function contact(m,source,crit,superCrit,broken,swing){
-      const i=source?.i??-1, line=i===1||i===2;
+      const i=source?.i??-1, line=source?.sk?.shape==="line";
       const radial=source&&i!==5&&!line;
       let x=line?source.ux:m.x-(radial?source.x:p.x),z=line?source.uz:m.z-(radial?source.z:p.z);
       if(x*x+z*z<.0001){x=m.x-p.x;z=m.z-p.z;}
@@ -449,12 +500,12 @@ const Expedition = (() => {
       }else if(melee==="spear"){ux=swing.ux;uz=swing.uz;}
       const scale=m.site.size,kind=m.site.isBoss?m.site.type:m.site.kind;
       const y=melee?strikeHeight(m):(centers[kind]||1)*scale;
-      const dot=i===6&&source.count>0;
-      const weight=(dot?.17:i<0?(melee==='blade'?(side>0?.91:1.02):melee==='spear'?.96:.42):[1,.95,1,0,.34,1.08,1.34,.72][i])*
+      const dot=source?.sk?.burnPower!=null&&source.count>0;
+      const weight=(dot?.17:i<0?(melee==='blade'?(side>0?.91:1.02):melee==='spear'?.96:.42):[1,.95,1,1,.34,1.08,1.34,.72][i])*
         (superCrit?1.45:crit?1.17:1)*(m.hp===0?1.24:1);
       const inset=melee?Math.min(d*.28,scale*(kind==="crab"?.46:.31)):0;
       const cue=fx("contact",m.x-(melee?swing.ux*inset:0),m.z-(melee?swing.uz*inset:0),
-        {i,ux,uz,y,scale,side,weight,crit,superCrit,broken,dot,kindHit:kind,melee,life:.38});
+        {i,sk:source?.sk,ux,uz,y,scale,side,weight,crit,superCrit,broken,dot,kindHit:kind,melee,life:.38});
       if(!m.reaction||state.time-m.reaction.at>.16||weight>=m.reaction.weight||!m.hp)m.reaction=cue;
       if(i>=0&&!dot)m.tagResume=state.time+(i===0||i===6?.58:.34);
       if(i===1||i===2)state.shake=Math.max(state.shake,i===1?.145:.13);
@@ -465,7 +516,7 @@ const Expedition = (() => {
       const st=sheet||source?.sheet||stats(),basic=action.tags.includes("basic");
       const defense=m.site.resource?0:stats().enemyDefense;
       const isBrk=m.broken>0;
-      const crit=m.simCrit!=null?m.simCrit!=="normal":!m.practice&&Math.random()<st.critRate;
+      const crit=m.simCrit!=null?m.simCrit!=="normal":!m.practice&&Math.random()<Rift.critChance(st,action);
       const superCrit=m.simCrit!=null?m.simCrit==="super":crit&&Math.random()<st.sCritRate;
       const result=Rift.resolveDamage(st,action,{power,poise,defense,target:m.site.element,broken:isBrk,crit,superCrit,red:m.red});
       const {damage,attack,elementFactor:mWeak,breakFactor:mBrk,critFactor,superFactor}=result;
@@ -485,15 +536,16 @@ const Expedition = (() => {
       if (damage > state.bestHit) state.bestHit = damage;
 
       if ((isBrk || superCrit) && (!state.burst || state.burst.until<state.time || damage>state.burst.damage)) {
-        const factors=[["防御",result.defenseFactor],["强化",attack],["元素",mWeak],["击溃",mBrk],["暴击",critFactor],["超暴",superFactor]];
+        const factors=[["防御",result.defenseFactor],["强化",attack],["元素",mWeak],["击溃",mBrk],["追伤",result.punishFactor],["暴击",critFactor],["超暴",superFactor]];
         state.burst={damage,until:state.time+1.55,factors:factors.filter(([,n])=>n!==1)};
       }
+      if(damage>0){m.lastExchange=state.time;m.healCarry=0;}
       m.hp = Math.max(0, m.hp - damage);
       const cue=contact(m,source,crit,superCrit,isBrk,swing);
       m.flash = 0.16;
       if(!m.site.resource){
-        m.aggressive = true;
-        state.dangerUntil=state.time+3;
+        m.aggressive=true;m.returning=false;
+        state.dangerUntil=state.time+rules.combat.disengageTime;
       }
 
       const fmtDmg = damage >= 1e8 ? (damage / 1e8).toFixed(2) + "亿" : damage >= 1e4 ? (damage / 1e4).toFixed(1) + "万" : damage.toLocaleString();
@@ -521,6 +573,12 @@ const Expedition = (() => {
         if(!m.red)m.heat=0;
         m.st=Math.max(0,m.st-result.poise);
         if(m.st<1e-7){cue.shatter=true;enterBreak(m);}
+        else if(action.dye){
+          // The physical hit spends the previous red segment. The talisman
+          // leaves its own mark available for the next sword strike.
+          m.red=Math.min(m.st,m.red+action.dye*st.skillMult*st.skillBreakMult);
+          m.heat=8;
+        }
       }
     }
     function enterBreak(m){
@@ -541,43 +599,62 @@ const Expedition = (() => {
       const i=a.i,sk=Rift.skills[i],end=Rift.aim(sk,p,x,z);
       if(!flags.freeCast)for(const e of sk.cost)removeOrb(state.orbs.indexOf(e));
       p.swing=null;
-      p.shotCd=Math.max(sk.recovery,p.shotCd);
-      p.gesture={name:i===3?"Ward":"Cast",at:state.time,yaw:i===3?Math.atan2(p.dirX,p.dirZ):Math.atan2(end.ux,end.uz),spell:i,span:Math.hypot(end.x-p.x,end.z-p.z),held:state.time-a.since};
-      const o={i,sk,sheet:stats(),x:p.x,z:p.z,ux:end.ux,uz:end.uz,t:0};
-      if(i<3){
-        const duration=i===0?sk.delay:sk.range/sk.speed;
-        p.gesture.cue=fx("element-flight",o.x,o.z,{i,ux:o.ux,uz:o.uz,X:end.x,Z:end.z,range:sk.range,
-          speed:sk.speed,width:sk.width,duration,life:duration+[.15,.56,.84][i]});
-      }
-      if(sk.shape==="self"){
-        p.shield=preview(sk).shield;p.shieldTime=sk.duration;
-        fx("ward",p.x,p.z,{radius:sk.radius,color:sk.tint,life:.68,n:5});
-        for(const m of mobs)if(available(m)&&Rift.contains(sk,p,m)){
-          if(sk.baseDamage||sk.breakPower)strike(m,o);
-          push(m,p,sk.push);
-        }
+      const shots=sk.shape==="fan"||sk.shape==="line"?sk.hits||1:1;
+      const sequence=shots>1||sk.id==="R06"?(sk.delay||0)+(shots-1)*(sk.interval||0)+.07:0;
+      p.shotCd=Math.max(sequence,sk.recovery,p.shotCd);
+      const dir=sk.shape==="self"||!sk.range?Math.atan2(p.dirX,p.dirZ):Math.atan2(end.ux,end.uz);
+      const g=p.gesture={name:sk.barrier?"Ward":"Cast",at:state.time,yaw:dir,spell:i,span:Math.hypot(end.x-p.x,end.z-p.z),
+        held:state.time-a.since,poseTime:a.poseTime??state.time-a.since};
+      const cue={i,sk,X:end.x,Z:end.z,ux:end.ux,uz:end.uz,range:sk.range,width:sk.width,radius:sk.radius};
+      const o={i,sk,sheet:stats(),x:p.x,z:p.z,ux:end.ux,uz:end.uz,t:0,count:0,next:sk.delay||0};
+      g.cue={...cue,x:p.x,z:p.z,at:state.time};
+      if(sk.barrier){
+        p.barrierTime=sk.duration;
+        if(sk.haste){p.haste=sk.haste;p.hasteTime=sk.duration;}
+        g.cue=fx("ward",p.x,p.z,{...cue,color:sk.tint,life:.86,n:5});
       }else if(sk.shape==="line"){
-        state.projectiles.push({...o,d:0,seen:new Set()});
-      }else if(sk.shape==="fan"){
-        fx("fan",p.x,p.z,{X:end.x,Z:end.z,ux:o.ux,uz:o.uz,color:sk.tint,life:.57,sk});
-        for(const m of mobs)if(available(m)&&Rift.contains(sk,o,m)){
-          strike(m,o);push(m,o,sk.push);
+        // Launches share the cast's aim, stats and animation sockets. Each shot
+        // sweeps its own segment and can hit a given opponent only once.
+        const origins=[];
+        for(let j=0;j<shots;j++){
+          const q={...o,...cue,index:j,origins,offset:j*(sk.interval||0),d:0,seen:new Set()};
+          if(!j)g.cue=launch(q);
+          state.projectiles.push(q);
         }
+        save();return true;
+      }else if(sk.shape==="fan"){
+        o.targets=mobs.filter(m=>available(m)&&Rift.contains(sk,o,m));
+        g.cue=fx("fan",p.x,p.z,{...cue,targets:o.targets,color:sk.tint,
+          life:Math.max(.57,o.next+(shots-1)*(sk.interval||0)+.38)});
       }else{
-        Object.assign(o,{x:end.x,z:end.z,next:0,count:0});
-        if(i===6||i===7){
+        o.launchX=p.x;o.launchZ=p.z;
+        o.x=end.x;o.z=end.z;
+        if(i===0)g.cue=fx("element-flight",p.x,p.z,{...cue,duration:sk.delay,life:sk.delay+.15});
+        if(sk.id==="R06")g.cue=fx("meteor",o.x,o.z,{...cue,index:0,delay:0,life:sk.delay});
+        if(i===7&&sk.id!=="R06"||sk.burnPower!=null){
           const n=sk.hits||1;
-          for(let k=0;k<n;k++){
-            const delay=k*(sk.interval||0), angle=k*2.4, r=n>1&&k!==n-1?sk.radius*.52:0;
-            fx("meteor",end.x+Math.sin(angle)*r,end.z+Math.cos(angle)*r,
-              {delay,life:delay+sk.delay,color:sk.tint,small:n>1,index:k});
+          for(let j=0;j<n;j++){
+            const delay=j*(sk.interval||0),angle=j*2.4,r=n>1&&j!==n-1?sk.radius*.52:0;
+            const drop=fx("meteor",end.x+Math.sin(angle)*r,end.z+Math.cos(angle)*r,
+              {...cue,delay,life:delay+sk.delay,color:sk.tint,small:i===7,index:j});
+            if(!j)g.cue=drop;
           }
         }
-        if(i===0||i===6||i===7)o.next=sk.delay;
-        state.fields.push(o);
-        if(!o.next)tickField(o,0);
       }
+      if(!o.next)tickField(o,0);
+      if(!o.done)state.fields.push(o);
       save();return true;
+    }
+    function launch(q){
+      const {sk,i,index,x,z,X,Z,ux,uz,origins}=q;
+      const launchDelay=sk.delay||0,duration=launchDelay+sk.range/sk.speed;
+      const life=duration+(i===1?.56:i===2?.84:.65);
+      q.cue=fx("element-flight",x,z,{i,sk,index,origins,ux,uz,X,Z,range:sk.range,speed:sk.speed,width:sk.width,
+        launchDelay,duration,life,at:state.time-Math.max(0,q.t-q.offset)});
+      return q.cue;
+    }
+    function residue(o,x=o.x,z=o.z,radius=o.sk.radius){
+      if(campaign)fx("residue",x,z,{i:o.i,sk:o.sk,ux:o.ux,uz:o.uz,radius,range:o.sk.range,width:o.sk.width,life:2});
     }
     function strike(m,o,factor=1,poise=1){
       const sk=o.sk;
@@ -595,52 +672,77 @@ const Expedition = (() => {
       if(!sk.slow||m.site.resource)return;
       if(!m.slow||sk.slowSpeed<m.slowSpeed||sk.slowSpeed===m.slowSpeed&&sk.slow>m.slow){
         m.slowSpeed=sk.slowSpeed;m.slow=sk.slow;
+        if(!sk.slowSpeed){m.rooted=sk.slow;m.dash=null;}
       }
     }
     function tickField(o,dt){
       const {i,sk}=o;
       o.t+=dt;
-      if(i===4){
+      const vortex=i===4||sk.id==="R05";
+      if(vortex&&o.t+1e-8>=(sk.delay||0)){
         for(const m of mobs)if(!m.site.resource&&available(m)&&Rift.contains(sk,o,m)){
           slow(m,sk);
-          if(!m.rooted&&sk.pull)lunge(m,o,dt*sk.pull);
+          if(!m.rooted&&!m.site.isBoss&&sk.pull)lunge(m,o,dt*sk.pull);
         }
       }
-      if(i===4&&o.t+1e-8>=sk.duration)o.done=true;
       if(o.t+1e-8<o.next)return;
-      const first=o.count===0;
-      const effect=(kind,life)=>fx(kind,o.x,o.z,{radius:sk.radius,life,color:sk.tint});
-      if(i===4&&first)effect("vortex",sk.duration);
-
-      if(i===6&&first)effect("burn",sk.duration);
-      if(i===0){
-        fx("element-hit",o.x,o.z,{i,radius:sk.radius,life:1.52});
-        state.shake=Math.max(state.shake,.16);
-      }else if(i===7||i===6&&first){
-        const a=o.count*2.4,offset=i===7&&o.count!==sk.hits-1?sk.radius*.52:0;
-        fx("blast",o.x+Math.sin(a)*offset,o.z+Math.cos(a)*offset,
-          {radius:i===6?sk.radius:sk.radius*.42,life:i===6?1.18:.69,small:i===7,centerX:o.x,centerZ:o.z,extent:sk.radius});
-        state.shake=Math.max(state.shake,i===6?.44:.16);
-      }
-      for(const m of mobs)if(available(m)&&Rift.contains(sk,o,m)){
-        strike(m,o,i===6&&!first?sk.burnPower:1,i===6&&!first?sk.burnPoise:1);
-        if(i===0)push(m,o,sk.push);
+      const first=o.count===0,last=o.count+1>=Rift.ticks(sk);
+      const area={i,sk,radius:sk.radius,color:sk.tint};
+      if(sk.shape==="fan"){
+        for(const m of o.targets)if(available(m)){
+          strike(m,o);
+          push(m,o,sk.push);
+          if(last)residue(o,m.x,m.z,1);
+        }
+      }else{
+        if(sk.barrier){
+          residue(o);
+        }else if(vortex&&first){
+          fx("vortex",o.x,o.z,{...area,life:sk.duration,launchX:o.launchX,launchZ:o.launchZ});
+          residue(o);
+        }else if(i===0){
+          fx("element-hit",o.x,o.z,{...area,life:1.52});
+          residue(o);
+          state.shake=Math.max(state.shake,.16);
+        }else if(sk.id==="R06"){
+          fx("blast",o.x,o.z,{...area,life:1.18,small:false});
+          residue(o);state.shake=Math.max(state.shake,.48);
+        }else if(i===7||sk.burnPower!=null&&first){
+          const a=o.count*2.4,offset=i===7&&!last?sk.radius*.52:0;
+          const x=o.x+Math.sin(a)*offset,z=o.z+Math.cos(a)*offset;
+          const radius=i===6?sk.radius:sk.radius*.42;
+          if(i===6)fx("burn",o.x,o.z,{...area,life:sk.duration});
+          fx("blast",x,z,{...area,radius,life:i===6?1.18:.69,small:i===7,index:o.count,centerX:o.x,centerZ:o.z,extent:sk.radius});
+          residue(o,x,z,radius);state.shake=Math.max(state.shake,i===6?.44:.16);
+        }
+        const burn=sk.burnPower!=null&&!first;
+        for(const m of mobs)if(available(m)&&Rift.contains(sk,o,m)){
+          strike(m,o,burn?sk.burnPower:1,burn?sk.burnPoise:1);
+          if(sk.push)push(m,o,sk.push);
+        }
       }
       o.count++;
       o.next=(sk.delay||0)+o.count*(sk.interval||0);
-      if(i!==4)o.done=o.count>=Rift.ticks(sk);
+      o.done=last;
     }
     function spells(dt){
       for(const q of state.projectiles){
         const {sk}=q,from=q.d;
-        q.d=Math.min(sk.range,from+dt*sk.speed);
         q.t+=dt;
+        if(q.t+1e-8<q.offset)continue;
+        if(!q.cue)launch(q);
+        const flight=q.t-q.offset-(sk.delay||0);
+        if(flight<0)continue;
+        if(!q.trail&&sk.id==="N06"){residue(q,q.x,q.z,sk.width);q.trail=true;}
+        q.d=Math.min(sk.range,flight*sk.speed);
         for(const m of mobs)if(available(m)&&!q.seen.has(m)&&Rift.contains(sk,q,m,from,q.d)){
           q.seen.add(m);
           if(q.i===1)slow(m,sk);
+          const broken=m.broken>0;
           strike(m,q);
-          fx("element-hit",m.x,m.z,{i:q.i,ux:q.ux,uz:q.uz,y:m.reaction.y,scale:m.site.size,
-            lean:q.seen.size%2?1:-1,life:q.i===1?.76:.53});
+          fx("element-hit",m.x,m.z,{i:q.i,index:q.index,sk,broken,ux:q.ux,uz:q.uz,y:m.reaction.y,scale:m.site.size,
+            lean:q.seen.size%2?1:-1,life:q.i===1?.76:q.i===6?.86:.53});
+          if(q.i!==6&&q.index===(sk.hits||1)-1)residue(q,m.x,m.z,Math.min(1.8,sk.width*.6));
         }
       }
       state.projectiles=state.projectiles.filter(q=>q.d<q.sk.range);
@@ -652,28 +754,29 @@ const Expedition = (() => {
       p.dodgeCd=.45;
       fx("number",p.x,p.z,{text:"闪避",color:"#67e8f9",life:.62});
     }
-    function hurt(rawPower,volley) {
+    function hurt(rawPower,volley,source) {
       // Several rays and the ground stamp belong to one heavy cast.
       if(volley?.spent)return;
       if (p.roll > 0) { rewardDodge(); return; }
       if (p.inv > 0 || flags.invincible) return;
       if(volley)volley.spent=true;
-      const {damage:dmg,absorbed:use}=Rift.incoming(rawPower,state.worldTier,rules,p.shield,stats().armorMult);
-      p.shield -= use;
+      const barrier=p.barrierTime>0;
+      const {damage:dmg}=Rift.incoming(rawPower,state.worldTier,rules,barrier,stats().armorMult);
+      if(dmg>0&&source&&!source.dead)source.lastExchange=state.time;
       p.hp -= dmg;
-      state.dangerUntil=state.time+3;
+      state.dangerUntil=state.time+rules.combat.disengageTime;
       if(!(p.swing&&state.time-p.swing.at<.38)&&!(p.gesture?.spell!=null&&state.time-p.gesture.at<.38))p.gesture={name:"Hit",at:state.time};
-      fx(use?"block":"wound",p.x,p.z,{life:.38,cracked:use>0&&!p.shield});
+      fx("wound",p.x,p.z,{life:.38,barrier});
       p.inv = rules.motion.hurtGrace;
       state.shake = 0.35;
       fx("number", p.x, p.z, { text: dmg ? "−" + dmg : "格挡", color: "#fb7185", size: 14.5, life: 0.75 });
       if (p.hp <= 0) {
         state.deaths++;
         [p.x,p.z]=Coast.warps[zone()];
-        for(const mob of mobs)if(!mob.dead&&(mob.aggressive||mob.hp<mob.maxHp))resetMob(mob);
-        state.dangerUntil=0;state.burst=null;p.shieldTime=0;
+        endEncounters();
+        state.dangerUntil=0;state.burst=null;p.barrierTime=p.hasteTime=0;
         clearSpells();
-        p.hp = stats().maxHp; p.inv = 2.0; p.roll = 0; p.shield = 0;
+        p.hp = stats().maxHp; p.inv = 2.0; p.roll = 0;
         state.shots = []; state.aim = null;
         news("已回到安全点 · 保留精华与元素珠");
         save();
@@ -684,19 +787,21 @@ const Expedition = (() => {
     // homes until contact, while a heavy move commits to the warning direction.
     function bullet(m,a,power,homing=false,volley=null){
       const speed=homing?m.site.shotSpeed:m.site.barrageSpeed;
-      state.shots.push({x:m.x,z:m.z,dx:Math.sin(a)*speed,dz:Math.cos(a)*speed,speed,homing,volley,
+      state.shots.push({x:m.x,z:m.z,dx:Math.sin(a)*speed,dz:Math.cos(a)*speed,speed,homing,volley,source:m,
         life:homing?4:1.5,from:m.site.id,power});
     }
     function attack(m){
       const w=m.warn,site=m.site,pat=site.special;
       const a=Math.atan2(w.x-m.x,w.z-m.z);
       m.warn=null;m.step++;
-      if(pat==="charge"){
+      if(pat==="charge"&&m.rooted){
+        m.action=null;
+      }else if(pat==="charge"){
         const d=Math.min(8,dist(m,w)+1);
         m.dash={left:d,ux:Math.sin(a),uz:Math.cos(a),hit:false};
       }else if(pat==="slam"){
         fx("ring",w.x,w.z,{radius:w.radius,color:"#ff8d48",life:.28});
-        if(dist(w,p)<=w.radius)hurt(site.power*site.heavyMult);
+        if(dist(w,p)<=w.radius)hurt(site.power*site.heavyMult,null,m);
       }else{
         const wings=site.isBoss?4+m.wave:3;
         const damage=site.power*site.heavyMult,volley={spent:false};
@@ -709,45 +814,97 @@ const Expedition = (() => {
         }
         if(pat==="boss_star"||pat==="boss_bell"){
           fx("ring",w.x,w.z,{radius:w.radius,color:"#ff8362",life:.29});
-          if(dist(w,p)<=w.radius)hurt(damage,volley);
+          if(dist(w,p)<=w.radius)hurt(damage,volley,m);
         }
       }
       m.heavyCd=site.heavyCd*(site.isBoss?1-m.wave*.1:1);
+    }
+    // This field has a single possible hostile target, the player. Losing
+    // that target stops the attack but never respawns the monster.
+    function disengage(m){
+      m.aggressive=false;
+      m.action=m.warn=m.dash=null;m.windup=0;
+      m.returning=dist(m,m.site)>.001;
+      state.shots=state.shots.filter(q=>q.from!==m.site.id);
+    }
+    function endEncounters(){
+      for(const m of mobs)if(!m.dead){
+        if(m.practice)resetMob(m);
+        else if(m.aggressive)disengage(m);
+      }
+    }
+    function recoverTarget(m,dt,now){
+      if(m.hp>=m.maxHp||m.practice||m.aggressive)return;
+      const f=rules.combat;
+      // Count only the part of this step past the no-damage deadline.
+      const elapsed=Math.min(dt,now-m.lastExchange-f.disengageTime);
+      if(elapsed<=0)return;
+      m.healCarry+=elapsed*m.maxHp*f.mobRegen/100;
+      const whole=Math.floor(m.healCarry+1e-8);
+      m.hp=Math.min(m.maxHp,m.hp+whole);
+      m.healCarry=m.hp===m.maxHp?0:m.healCarry-whole;
+    }
+    function returnHome(m,dt){
+      // Replay the bends of the outward path to get around walls without
+      // teleporting home. Only moving, engaged enemies allocate a trail.
+      const dest=m.trail?.at(-1)||m.site;
+      const d=dist(m,dest);
+      const speed=m.slow>0?Math.min(m.site.moveSpeed,m.slowSpeed):m.site.moveSpeed;
+      if(d>.001&&speed>0){
+        const step=Math.min(speed*dt,d);
+        m.dir=Math.atan2(dest.x-m.x,dest.z-m.z);
+        m.anim+=move(m,step*(dest.x-m.x)/d,step*(dest.z-m.z)/d);
+      }
+      if(dist(m,dest)<=.001){
+        if(m.trail?.length)m.trail.pop();
+        else m.returning=false;
+      }
     }
     function tickMob(m,dt,now){
       if(!reachable(m))return;
       if(m.dead){
         if(now<cooldowns[m.site.id])return;
+        if(!m.remaining)m.remaining=m.site.charges||1;
         resetMob(m);m.dead=false;
       }
       const site=m.site;
       m.flash=Math.max(0,m.flash-dt);
-      if(site.resource)return;
+      if(site.resource){recoverTarget(m,dt,now);return;}
       m.heat=Math.max(0,m.heat-dt);
       if(!m.heat)m.red=0;
       m.slow=Math.max(0,m.slow-dt);
+      m.rooted=Math.max(0,m.rooted-dt);
       if(m.broken>0){
         m.broken=Math.max(0,m.broken-dt);
         if(!m.broken)m.st=m.maxSt;
-        return;
       }
       if(flags.freezeFoes)return;
-      const d=dist(m,p);
-      if(m.aggressive&&(d>21||dist(site,p)>24)){
-        resetMob(m);state.shots=state.shots.filter(q=>q.from!==site.id);
+      const d=dist(m,p),f=rules.combat;
+      if(m.aggressive&&(!m.trail||dist(m,m.trail.at(-1)||site)>.65)&&dist(m,site)>.65){
+        m.trail??=[];
+        // Collapse loops. Each breadcrumb is local to this pursuit.
+        const near=m.trail.findIndex(v=>dist(m,v)<.55);
+        if(near>=0)m.trail.length=near;
+        m.trail.push({x:m.x,z:m.z});
+      }
+      const within=d<=f.chaseDistance&&dist(site,p)<=f.homeDistance;
+      if(m.aggressive&&!within)disengage(m);
+      if(!m.aggressive&&within&&d<=site.notice&&inSight(m)){
+        m.aggressive=true;m.returning=false;
+      }
+      if(!m.aggressive){
+        recoverTarget(m,dt,now);
+        if(m.returning&&!m.broken&&!m.rooted)returnHome(m,dt);
         return;
       }
-      if(d>36)return;
-      const notice=site.notice;
-      if(d<=notice)m.aggressive=true;
-      if(!m.aggressive)return;
-      if(d<13)state.dangerUntil=now+3;
+      if(m.broken>0)return;
+      state.dangerUntil=Math.max(state.dangerUntil,now);
       if(site.isBoss)m.wave=Math.min(2,Math.floor(3*(1-m.hp/m.maxHp)));
       m.cd=Math.max(0,m.cd-dt);m.heavyCd=Math.max(0,m.heavyCd-dt);
       if(m.dash){
         const r=m.dash,v=Math.min(dt*14,r.left);
         move(m,v*r.ux,v*r.uz);m.anim+=v;r.left-=v;
-        if(!r.hit&&dist(m,p)<1.45){r.hit=true;hurt(site.power*site.heavyMult);}
+        if(!r.hit&&dist(m,p)<1.45){r.hit=true;hurt(site.power*site.heavyMult,null,m);}
         if(r.left<=0)m.dash=null;
         return;
       }
@@ -761,11 +918,26 @@ const Expedition = (() => {
         if(now<a.at+a.duration)return;
         a.pending=false;
         if(site.ranged)bullet(m,Math.atan2(p.x-m.x,p.z-m.z),site.power,true);
-        else if(d<=site.reach+.16)hurt(site.power);
+        else if(d<=site.reach+.16&&inSight(m))hurt(site.power,null,m);
         return;
       }
       const dx=p.x-m.x,dz=p.z-m.z;
       m.dir=Math.atan2(dx,dz);
+      if(!inSight(m)){
+        // Once engaged, follow the player around the obstruction instead of
+        // casting at an invisible target or pushing against a house.
+        const bend=GrandeCity.waypoint(m,p);
+        if(bend){
+          const len=Math.hypot(bend.x-m.x,bend.z-m.z);
+          const speed=m.slow>0?Math.min(site.moveSpeed,m.slowSpeed):site.moveSpeed;
+          if(len>.001){
+            const ratio=Math.min(1,speed*dt/len);
+            m.dir=Math.atan2(bend.x-m.x,bend.z-m.z);
+            m.anim+=move(m,(bend.x-m.x)*ratio,(bend.z-m.z)*ratio);
+          }
+        }
+        return;
+      }
       if(site.special&&!m.heavyCd&&d<=(site.ranged?site.reach:7.5)){
         const duration=site.warning;
         const radius=({slam:2.72,charge:1.45,boss_bell:2.55,boss_star:2.65})[site.special];
@@ -801,7 +973,7 @@ const Expedition = (() => {
         state.time-prev.at<prev.period+.075);
       p.swing={at:state.time,yaw,ux,uz,side,clip,weapon:state.weapon,to:t,delay,period:st.attackInterval,
         pending:true,chain,sheet:st,height:strikeHeight(t),distance:dist(p,t),trail:[]};
-      if(state.weapon==="wand")p.swing.gather=fx("wandArc",p.x,p.z,{gather:true,side,life:delay});
+      if(st.weapon.boltSpeed)p.swing.gather=fx("wandArc",p.x,p.z,{weapon:state.weapon,gather:true,side,life:delay});
       p.shotCd=Math.max(0,st.attackInterval-early);
     }
     function connect(a){
@@ -809,7 +981,7 @@ const Expedition = (() => {
       const {to:m,side,weapon,sheet}=a,w=sheet.weapon;
       a.impactAt=state.time;
       a.connected=false;
-      if(!available(m)||dist(p,m)>w.range+.001)return;
+      if(!available(m)||dist(p,m)>w.range+.001||!inSight(m))return;
       a.connected=true;
       a.distance=dist(p,m);
       if(a.distance>.001){
@@ -819,22 +991,25 @@ const Expedition = (() => {
       }
       const {ux,uz}=a;
       const hits=[m];
-      if(weapon==="spear"){
+      if(w.pierceCount){
         const line=[];
         for(const b of mobs){
-          if(b===m||!available(b)||dist(p,b)>w.range)continue;
+          if(b===m||!available(b)||dist(p,b)>w.range||!inSight(b))continue;
           const x=b.x-p.x,z=b.z-p.z,depth=x*ux+z*uz;
           if(depth>0&&Math.abs(x*uz-z*ux)<=w.pierceWidth/2)line.push({b,depth});
         }
         hits.push(...line.sort((a,b)=>a.depth-b.depth).slice(0,w.pierceCount-1).map(entry=>entry.b));
       }
       const y=(centers[m.site.isBoss?m.site.type:m.site.kind]||1)*m.site.size;
-      if(weapon==="wand"){
+      if(w.boltSpeed){
         // A fired star is independent of the next swing or a subsequent dodge.
         // Its flight time is shared by the simulation and the light trail.
         const duration=Math.max(rules.formula.minFlight,a.distance/w.boltSpeed);
-        const e=fx("pulse",p.x,p.z,{X:m.x,Z:m.z,ux,uz,y,side,duration,life:duration+.11});
-        fx("wandArc",p.x,p.z,{trail:a.trail,side,life:.19});
+        const e=fx("pulse",p.x,p.z,{weapon,X:m.x,Z:m.z,ux,uz,y,side,duration,life:duration+.11});
+        fx("wandArc",p.x,p.z,{weapon,trail:a.trail,side,life:.19});
+        // All campaign basic projectiles have a straight launch path.
+        // Retain target ownership and the existing damage / hit timing.
+        if(campaign)e.path="straight";
         state.bolts.push({target:m,event:e,sheet});
         p.pulse=a.pulse=e;
         return;
@@ -859,7 +1034,7 @@ const Expedition = (() => {
           e.life=state.time-e.at;
           return false;
         }
-        e.X=m.x;e.Z=m.z;
+        if(e.path!=="straight"){e.X=m.x;e.Z=m.z;}
         if(state.time-e.at+1e-7<e.duration)return true;
         e.impactAt=state.time;
         // Resolve knockback from the shot, even if the caster has rolled behind the target.
@@ -872,6 +1047,8 @@ const Expedition = (() => {
       const stopped=Math.min(real,state.hitstop);
       state.hitstop-=stopped;
       if(real<=stopped)return;
+      // Animation can gather at normal speed even if aiming freezes the world.
+      if(state.aim)state.aim.poseTime=(state.aim.poseTime||0)+real-stopped;
       const dt=(real-stopped)*(state.aim?rules.motion.aimTime/100:1);
       // Preserve sub-frame progress so a small attack-speed upgrade still
       // shortens a sustained volley, even when both intervals round to one frame.
@@ -879,13 +1056,14 @@ const Expedition = (() => {
       state.time += dt;
       state.shake = Math.max(0, state.shake - dt * 2.4);
 
-      for (const key of ["inv", "dodgeCd", "rollCd", "shotCd", "orbCd", "shieldTime"]) {
+      for (const key of ["inv", "dodgeCd", "rollCd", "shotCd", "orbCd", "barrierTime", "hasteTime"]) {
         p[key] = Math.max(0, p[key] - dt);
       }
       // At 120 Hz a 0.8 s cooldown can leave a 4e-16 s remainder.
       // Do not add a whole extra step before the next alternating swing.
       if(p.shotCd<1e-10)p.shotCd=0;
-      if (!p.shieldTime) p.shield = 0;
+      if(p.barrierTime<1e-10)p.barrierTime=0;
+      if(p.hasteTime<1e-10)p.hasteTime=0;
       for (const e of elementNames) state.suppressed[e] = Math.max(0, state.suppressed[e] - dt);
 
       const dx = state.manual.x, dz = state.manual.z;
@@ -927,6 +1105,10 @@ const Expedition = (() => {
           const k=q.speed/(dist(p,q)||1);
           q.dx=(p.x-q.x)*k;q.dz=(p.z-q.z)*k;
         }
+        if(q.source?.site.home==="guild"&&globalThis.GrandeCity?.clear){
+          const x=q.x-campaign.guildX;
+          if(!GrandeCity.clear(x,q.z,x+q.dx*dt,q.z+q.dz*dt)){q.life=0;continue;}
+        }
         q.x += q.dx * dt;
         q.z += q.dz * dt;
         q.life -= dt;
@@ -936,7 +1118,7 @@ const Expedition = (() => {
             q.life=0;
             if (!q.grazed) { q.grazed = true; rewardDodge(); }
           } else {
-            hurt(q.power,q.volley);
+            hurt(q.power,q.volley,q.source);
             q.life = 0;
           }
         }
@@ -946,14 +1128,11 @@ const Expedition = (() => {
       // Kiting away during the pickup animation must not forfeit a reward.
       for (let i = state.drops.length - 1; i >= 0; i--) {
         const drop = state.drops[i];
-        if (now - drop.spawnAt < 0.18) continue;
-        const dd = dist(drop, p);
-        if (dd>0) {
-          const pull = Math.min(dd, dt * 30);
-          drop.x += ((p.x - drop.x) / (dd || 1)) * pull;
-          drop.z += ((p.z - drop.z) / (dd || 1)) * pull;
-        }
-        if (dist(drop, p) < 1.35) {
+        drop.age=now-drop.spawnAt;
+        const u=Math.min(1,Math.max(0,(drop.age-.12)/(drop.life-.12)));
+        drop.x=drop.sx+(p.x-drop.sx)*u*u;
+        drop.z=drop.sz+(p.z-drop.sz)*u*u;
+        if (u>=1) {
           const before=stats(), increase=gainLabel(drop.loot,drop.qty);
           bag[drop.loot] += drop.qty;
           state.drops.splice(i, 1);
@@ -964,8 +1143,9 @@ const Expedition = (() => {
           {
             const compare=drop.loot==="salt" ? "攻击 "+before.baseAtk+" → "+after.baseAtk :drop.loot==="bud" ? "生命 "+before.maxHp+" → "+after.maxHp :
               before.basicDps!==after.basicDps ? "普攻秒伤 "+before.basicDps+" → "+after.basicDps : increase;
-            state.lastGain={text:compare,loot:drop.loot,until:state.time+3.6};
+            state.lastGain={time:state.time,text:compare,loot:drop.loot,until:state.time+3.6};
           }
+          fx("gain",p.x,p.z,{life:.12});
           const item = Coast.resources[drop.loot];
           fx("number",p.x,p.z,{text:increase,color:item.color,size:15,life:1.1});
           save();
@@ -975,7 +1155,20 @@ const Expedition = (() => {
       if(!flags.stopRegen){
         const st=stats();
         const pool=Coast.spring;
-        if(p.hp<st.maxHp&&dist(p,pool)<=pool.radius){
+        if(campaign){
+          const [x,z]=Coast.warps[zone()];
+          const healing=Math.hypot(x-p.x,z-p.z)<pool.radius&&p.hp<st.maxHp;
+          if(healing){
+            if(!p.healCarry&&!p.nextHeal)p.nextHeal=now+.76;
+            state.healedAt=now;
+            const gain=Math.min(st.maxHp-p.hp,st.maxHp*.14*dt);
+            p.hp+=gain;p.healCarry=(p.healCarry||0)+gain;
+          }else {p.nextHeal=0;p.hp=Math.min(st.maxHp,p.hp+st.regen*dt);}
+          if(p.healCarry&&(!healing||!p.nextHeal||now>=p.nextHeal)){
+            fx("number",p.x,p.z,{text:"+"+Math.ceil(p.healCarry),color:"#7fffb0",size:16,life:.9});
+            p.nextHeal=healing?now+.86:0;p.healCarry=0;
+          }
+        }else if(p.hp<st.maxHp&&dist(p,pool)<=pool.radius){
           fx("number",p.x,p.z,{text:"营地治疗 +"+Math.ceil(st.maxHp-p.hp),color:"#86ffe1",life:.95});
           state.healedAt=state.time;
           p.hp=st.maxHp;
@@ -1016,7 +1209,7 @@ const Expedition = (() => {
         }
       },
       emptyOrbs() { while(state.orbs.length)removeOrb(state.orbs.length-1); },
-      unlockCards(){state.unlockedSkills.fill(true);state.slots=4;for(let i=0;i<8&&state.deck.length<4;i++)if(!state.deck.includes(i))state.deck.push(i);this.fillOrbs();},
+      unlockCards(){for(const i of Rift.order)state.unlockedSkills[i]=true;state.slots=4;for(const i of Rift.order)if(state.deck.length<4&&!state.deck.includes(i))state.deck.push(i);this.fillOrbs();},
       tryBasic(id,weapon,broken=false,active=false){
         const m=mobs.find(m=>m.site.id===id);
         if(!m||!weapons[weapon])return false;
@@ -1066,10 +1259,10 @@ const Expedition = (() => {
         const span=dist(p,m)||1;
         p.dirX=(m.x-p.x)/span;p.dirZ=(m.z-p.z)/span;
         Object.assign(flags,{freeCast:true,stopBasic:false,freezeFoes:true});
-        this.unlockCards();equip(0,0);
-        switchWeapon("wand");state.previousWeapon="blade";
+        this.unlockCards();equip(Rift.starter,0);
+        switchWeapon(campaign?.ric?"spear":"wand");state.previousWeapon="blade";
         state.shots=[];state.events=[];state.banners=[];
-        news("1 炎弹　→　X 切刀　→　击溃后 Z 切回　→　1");
+        news("1 "+Rift.skills[Rift.starter].name+"　→　X 切剑　→　击溃后 Z 切回　→　1");
       },
       openGate() {
         for (const site of seals) {
@@ -1091,7 +1284,7 @@ const Expedition = (() => {
         if (action==="reset") {
           state.shots=state.shots.filter(q=>q.from!==id);
           state.drops=state.drops.filter(d=>d.source!==id);
-          clearSpells();cooldowns[id]=0; m.dead=false; resetMob(m);
+          clearSpells();cooldowns[id]=0;m.remaining=m.site.charges||1; m.dead=false; resetMob(m);
         } else if (action==="locate") {
           const spot=m.dead?m.site:m;
           let x=spot.x,z=spot.z;
@@ -1111,7 +1304,7 @@ const Expedition = (() => {
       }
     } : null;
     return {state,gm,harbor,stats,preview,weapons,applyBalance,ownsWeapon,switchWeapon,opened,save,resetSave,warpToZone,roll,drive,begin,cast,aimVector,equip,unequip,
-      canCast,counts,orbSlots,missingOrbs,target,step,news,canTravel,canDrive,available,currentHunt,objective,reward,gainLabel,tagGain,guard,zone};
+      pool,canCast,counts,orbSlots,missingOrbs,target,step,news,canTravel,canDrive,available,currentHunt,objective,reward,gainLabel,tagGain,zone};
   }
   return {create};
 })();

@@ -18,12 +18,13 @@ const CoastFinish=(()=>{
       crag:[1.93,1.58,.61],lantern:[.81,.81,.74],crystal:[1.68,1.4,.5],cargo:[2.17,1.9,.64],
       cottage:[6.91,4.69,.77],beacon:[4.83,4.83,.83],mill:[4.1,3.8,.84],market:[4.3,3.15,.74],
       logpile:[2.51,2.29,.72],nets:[2.42,1.68,.39],belfry:[5.28,4.14,.72]};
-    // Fixed projection covers the archipelago from -256 to 256 metres.
+    const {minX,maxX,minZ,maxZ}=Coast.bounds;
+    const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2,span=max(maxX-minX,maxZ-minZ)+32,scale=size/span;
     for(const p of props){
       if(!p.zone||p.y<0)continue;
       const [w,h,alpha]=footprint[p.key]||[1.78,1.45,.42];
-      pen.save();pen.translate(1024+p.x*4,1024+p.z*4);pen.rotate(-p.yaw);
-      pen.scale(4*p.scale,4*p.scale);pen.globalAlpha=alpha;
+      pen.save();pen.translate(size/2+(p.x-cx)*scale,size/2+(p.z-cz)*scale);pen.rotate(-p.yaw);
+      pen.scale(scale*p.scale,scale*p.scale);pen.globalAlpha=alpha;
       pen.drawImage(stamp,-w,-h,2*w,2*h);
       if(p.key==="grove"||p.key==="pine"){
         pen.globalAlpha=.64;pen.drawImage(stamp,-.84,-.7,1.68,1.4);
@@ -31,6 +32,7 @@ const CoastFinish=(()=>{
       pen.restore();
     }
     const mask=new T.CanvasTexture(tile);mask.flipY=false;
+    mask.userData.coords=new T.Vector3(cx,cz,span);
     return mask;
   }
   function surfaces(T,materials,landscape,water,foam,time){
@@ -42,11 +44,11 @@ const CoastFinish=(()=>{
       m.customProgramCacheKey=()=>"coast-paint-"+index;
       m.onBeforeCompile=function(shader,...args){
         base.call(this,shader,...args);
-        shader.uniforms.soil={value:ink};shader.uniforms.occlude={value:ao};
+        shader.uniforms.soil={value:ink};shader.uniforms.occlude={value:ao};shader.uniforms.soilCoverage={value:ao.userData.coords};
         shader.vertexShader="varying vec3 worldSoil;\n"+shader.vertexShader.replace("#include <begin_vertex>",
           "#include <begin_vertex>\nworldSoil=(modelMatrix*vec4(position,1.)).xyz;");
         const clay=index%2;
-        shader.fragmentShader="varying vec3 worldSoil; uniform sampler2D soil,occlude;\n"+shader.fragmentShader
+        shader.fragmentShader="varying vec3 worldSoil; uniform sampler2D soil,occlude; uniform vec3 soilCoverage;\n"+shader.fragmentShader
           .replace("#include <roughnessmap_fragment>",`
             #include <roughnessmap_fragment>
             vec2 q=worldSoil.xz;
@@ -55,7 +57,7 @@ const CoastFinish=(()=>{
             vec4 sand=texture2D(soil,q*.93);
             float value=largeField.g*.52+weave.b*.29+sand.a*.19;
             float detail=weave.r+weave.b+sand.g-.5*3.;
-            float contact=texture2D(occlude,q/512.+.5).r;
+            float contact=texture2D(occlude,(q-soilCoverage.xy)/soilCoverage.z+.5).r;
             vec3 meadowInk=mix(vec3(.61,.90,.97),vec3(1.19,1.09,.79),smoothstep(.34,.71,value));
             vec3 path=mix(vec3(.87,.82,.82),vec3(1.08,1.06,1.01),smoothstep(.26,.75,value));
             diffuseColor.rgb*=${clay?"path":"meadowInk"}*(1.+detail*${clay?".265":".184"});
@@ -167,9 +169,12 @@ const CoastFinish=(()=>{
       const y=Coast.height(i,x,z);
       if(y<.82)return;
       const ink=new T.Color(hues[i.id][(rand()*3)|0]).lerp(new T.Color(0xffffff),.61);
-      slots[kind].push({x,y,z,size:size*.84,angle:rand()*TAU,ink});
+      const angle=rand()*TAU;
+      if(i.id==="port"&&CoastArt.onPaving(x,z,.23))return;
+      slots[kind].push({x,y,z,size:size*.84,angle,ink});
     }
     for(const i of Coast.islands){
+      if(i.id==="guild")continue;
       for(const path of Coast.paths(i)){
         for(let j=1;j<path.length;j++){
           const [x,z]=path[j-1],dx=path[j][0]-x,dz=path[j][1]-z,len=hypot(dx,dz);
@@ -267,7 +272,7 @@ const CoastFinish=(()=>{
       batch.visible=!atlas;
       if(atlas)return;
       batch.count=0;stamp(hero.position.x,hero.position.z,.96,.68);
-      for(const o of targets)if(o.parent&&o.visible&&o.castShadow)stamp(o.position.x,o.position.z,1.43*o.scale.x,1.13*o.scale.x);
+      for(const o of targets)if(o?.parent&&o.visible&&o.castShadow)stamp(o.position.x,o.position.z,1.43*o.scale.x,1.13*o.scale.x);
       batch.instanceMatrix.needsUpdate=true;
     };
   }

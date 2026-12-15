@@ -22,8 +22,10 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       `<details><summary>${g.name}</summary>${fields}</details>`;
   }).join("");
   const zones = Coast.islands.map(i=>`<option value="${i.id}">${i.name}</option>`).join("");
-  const skills = Rift.skills.map((sk,i)=>
-    `<label class="gm-check"><input type="checkbox" name="gm-skill" value="${i}">${sk.name}</label>`).join("");
+  document.getElementById("gm-orb-tools").insertAdjacentHTML("afterbegin",Rift.palette.map(k=>
+    `<button type="button" data-orb="${k}">${Rift.elements[k]}珠 +1</button>`).join(""));
+  const skills = Rift.order.map(i=>
+    `<label class="gm-check"><input type="checkbox" name="gm-skill" value="${i}">${Rift.skills[i].name}</label>`).join("");
   const bags = Object.entries(Coast.resources).map(([k,item])=>
     fieldHTML({key:"bag-"+k,label:item.name,unit:"枚",min:0,max:CoastTuning.resourceMax,step:1})).join("");
   form.innerHTML = groupHTML + `<details><summary>出生地与技能</summary><div class="gm-fields">
@@ -93,7 +95,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       const text=CoastTuning.encode(readProfile());
       const url=URL.createObjectURL(new Blob([text],{type:"application/json"}));
       const a=document.createElement("a");
-      a.href=url; a.download="沉钟群岛-GM开局.json"; a.click();
+      a.href=url; a.download="格朗德-"+Grande.hero+"-GM开局.json"; a.click();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
       announce("已导出当前表单的开局配置。");
     } catch (error) { report(error,true); }
@@ -127,7 +129,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
 
   const tools=by("gm-tools-pane");
   const switches={
-    legacyDrive:"旧驱策 Q 冰 / E 火 / R 风", invincible:"无敌", freeCast:"技能免耗珠", stopBasic:"停止自动普攻",
+    legacyDrive:"旧驱策 "+Rift.palette.map((k,i)=>"QER"[i]+" "+Rift.elements[k]).join(" / "), invincible:"无敌", freeCast:"技能免耗珠", stopBasic:"停止自动普攻",
     freezeFoes:"冻结敌方行动与弹幕", stopRegen:"停止自然回血"
   };
   by("gm-switches").innerHTML=Object.entries(switches).map(([k,label])=>
@@ -224,10 +226,10 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     if (active!=="inspect") return;
     const st=g.stats(),stock=g.counts(),hit=gm.lastHit;
     metrics("gm-values",[
-      ["生命",Math.ceil(p.hp)+" / "+st.maxHp],["护盾",p.shield>0?Math.ceil(p.shield)+" · "+p.shieldTime.toFixed(1)+" 秒":0],["攻击力",fixed(st.baseAtk*st.weapon.mult)],["击溃力",fixed(st.breakPower)],["魔力 / 防御",pct(st.magic)+" / "+pct(st.defense)],["技能染色效率",pct(st.skillBreakMult)],["每秒回复",st.regen],["武器射程",st.weapon.name+" · "+st.range+" m"],
+      ["生命",Math.ceil(p.hp)+" / "+st.maxHp],["障壁",p.barrierTime>0?"减伤 "+CoastBalance.live.formula.barrierReduction+"% · "+p.barrierTime.toFixed(1)+" 秒":"—"],["攻击力",fixed(st.baseAtk*st.weapon.mult)],["击溃力",fixed(st.breakPower)],["魔力 / 防御",pct(st.magic)+" / "+pct(st.defense)],["技能染色效率",pct(st.skillBreakMult)],["每秒回复",st.regen],["武器射程",st.weapon.name+" · "+st.range+" m"],
       ["有效普攻间隔",fixed(st.attackInterval)+" 秒"],["移动速度",fixed(st.moveSpeed)+" 米/秒"],
       ["暴击率 / 条件超暴击率",pct(st.critRate)+" / "+pct(st.sCritRate)],["普攻产珠率",pct(st.orbChance)],
-      ["火 / 冰 / 风珠",stock.fire+" / "+stock.ice+" / "+stock.wind+"（"+s.orbs.length+"/"+s.orbCapacity+"）"],
+      [Rift.palette.map(k=>Rift.elements[k]).join(" / ")+"珠",Rift.palette.map(k=>stock[k]).join(" / ")+"（"+s.orbs.length+"/"+s.orbCapacity+"）"],
       ["普攻单击 / 秒伤",st.basicDamage+" / "+st.basicDps],
       ["弱点伤害 / 击溃伤害",pct(st.weakMult)+" / "+pct(st.breakMult)],["暴击伤害",pct(st.critMult)],
       ["弱点增伤 / 击溃增伤",pct(st.weakBonus)+" / "+pct(st.breakBonus)],["击溃力强化",pct(st.poiseBonus)],

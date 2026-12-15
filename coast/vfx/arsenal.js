@@ -3,7 +3,7 @@
 // Curves use metres in a right-handed world. All attacks share the same
 // streaming vertex buffers, depth testing and simulation timeline.
 function makeCombatArt(api){
-  const {floor,mist,glow,solid,shine,groundAt,plane,sprite,strip,thread,streak,
+  const {models,floor,mist,glow,solid,shine,groundAt,plane,sprite,strip,thread,streak,
     light,flare,crystal,leaf,spray,decal,bounce,add,sub,mul,blend,cross,unit,
     radial,up,side,heading,rng,smooth,out,sat,fade,frame}=api;
   const {PI,cos,sin,sqrt,max,min,pow,abs,hypot}=Math,TAU=PI*2;
@@ -29,13 +29,13 @@ function makeCombatArt(api){
     const trace=e.trail;
     if(!trace?.length)return;
     const now=e.at+e.t,tip=trace.at(-1).tip,alpha=fade(e.t,.042,.197);
-    const pigment=e.side>0?0xf8ad54:0xffdb93;
+    const pigment=ric?(e.side>0?purple:orchid):(e.side>0?0xf8ad54:0xffdb93);
     if(!alpha)return;
     if(trace.length<2){
       streak(shine,tip,trace[0].base,.082,ivory,alpha);
       return;
     }
-    const first=max(trace[0].t,now-.137),last=trace.at(-1).t;
+    const first=max(trace[0].t,now-(ric?.143:.151)),last=trace.at(-1).t;
     if(first>=last)return;
     const centre=pos(e,1.32);
     function sample(u,f=1){
@@ -57,14 +57,22 @@ function makeCombatArt(api){
     }
     const sweep=u=>sample(u);
     const taper=u=>pow(max(0,sin(PI*u)),.61);
-    strip(solid,38,0,e.t,u=>[sweep(u),sample(u,1-.57*taper(u)),
-      0xffe4a4,alpha*taper(u)*.79,0xd9742f,.01]);
-    thread(glow,38,u=>sample(u,.91),u=>.25*taper(u),pigment,.44*alpha);
-    thread(shine,38,sweep,u=>.067*taper(u),ivory,alpha);
+    strip(solid,38,0,e.t,u=>[sweep(u),sample(u,1-(ric?.38:.62)*taper(u)),
+      ric?0xf6e0ff:0xffe4a4,alpha*taper(u)*.79,ric?0x602597:0xd9742f,.01]);
+    thread(glow,38,u=>sample(u,.91),u=>(ric?.17:.25)*taper(u),pigment,.44*alpha);
+    thread(solid,28,u=>sample(u,1-taper(u)*(ric?.32:.54)),u=>.035*taper(u),ric?ink:0x9e461b,alpha*.69);
+    if(ric)thread(shine,28,u=>sample(u,.86+.08*u),u=>.016*taper(u),orchid,.71*alpha);
+    // A short wake lifts off the outside of the actual sword. Preserve the
+    // strike plane on a thrust even when the camera sees the blade edge-on.
+    const slip=(u,f=1)=>sample(u,1+(.34+.14*f)*taper(u)*(1-.52*u));
+    strip(mist,30,7,e.t,u=>[sample(u,.93),slip(u),pigment,.51*taper(u)*alpha]);
+    thread(shine,30,slip,u=>.041*taper(u),pigment,.74*alpha);
+    thread(shine,38,sweep,u=>.095*taper(u),ivory,alpha);
+    thread(shine,32,u=>sample(u,1.15-.12*u),u=>.031*taper(u),pigment,.76*alpha);
     thread(shine,34,u=>sample(u,1.08-.085*u),u=>.017*taper(u),pigment,.8*alpha);
     for(let j=0;j<9;j++){
       const v=rng(5*j),p=add(sample(v,.82+.23*rng(8+j)),up,.28*(rng(j+2)-.45));
-      streak(shine,p,add(p,up,.14+.11*rng(j+7)),.025,gold,alpha);
+      streak(shine,p,add(p,up,.14+.11*rng(j+7)),.025,ric?orchid:gold,alpha);
     }
     flare(tip,.34*alpha,pigment,.66*alpha,.52*e.side);
   }
@@ -87,11 +95,425 @@ function makeCombatArt(api){
     }
     shard(add(end,d,-.54*h),d,.65*h,.061*h,0x88faff,h);
   }
-  // Only a short wake travels with the star. Its source is captured in
-  // world space at the gem when the crossing wrist reaches its release key.
+  // The field, skill preview and hand trails share the same hero and palette.
+  const hero=globalThis.window?.Grande?.hero,ric=hero==="ric",knibbs=hero==="knibbs";
+  const hues=ric?[0,0xff562c,0,0x6ae5ff,0xb976ff,0xdf88ff,0x8bafff,0xca7bff]:
+    knibbs?[0xff8033,0,jade,0xffbc46,0xffcc68,0xff9538,0xff6419,0xffc45a]:colors;
+  const tint=i=>hues[i]||gold;
+  const purple=0xbc7aff,orchid=0xf6c4ff,ink=0x39155f,cyan=0x95faff;
+  function charmPaper(p,r,angle,a){
+    sprite(solid,p,r*.42,r,angle,ivory,a,19);
+    light(glow,p,r*1.58,0xff6c19,.61*a);
+  }
+
+  // Compact converging filaments are driven entirely by the pose clock.
+  function gatherAt(p,d,k,c,scale=1){
+    if(!p||k<=0||k>=1)return;
+    const a=smooth(k),s=scale*.83,perp=unit(cross(d,frame.eye)),across=cross(perp,d);
+    light(glow,p,s*(.32+.53*k),c,.49*a);
+    for(let j=0;j<8;j++){
+      const theta=j*2.4+k*.71,n=add(mul(perp,cos(theta)),across,sin(theta));
+      const f=1-(k*.85+rng(j)*.76)%1;
+      const q=add(add(p,n,s*f*(.32+.34*rng(j+21))),d,-.28*f);
+      streak(shine,q,add(q,n,s*(.1+.25*f)),.026*scale,c,a*(1-f));
+    }
+    flare(add(p,frame.eye,.09),s*(.17+.37*a),ivory,.78*a,.11+.63*k);
+    bounce(p,c,2.72*a*s);
+  }
+  function muzzle(p,d,t,c,s=1){
+    if(!p||t<0||t>.169)return;
+    const spark=fade(t,.008,.063),burn=fade(t,.023,.106);
+    const n=unit(cross(frame.eye,d)),m=cross(d,n);
+    const h=add(p,d,.075*s);
+    if(burn){
+      const length=s*(.72+.56*spark);
+      const jet=(f,w)=>add(add(h,d,f*length),n,s*w*(.094+.14*sin(PI*f))*(1-f*f));
+      strip(solid,14,25,t,f=>[jet(f,-1),jet(f,1),ivory,burn]);
+      streak(shine,h,add(h,d,length*1.14),.157*s,ivory,burn);
+      for(const sign of [-1,1]){
+        const spoke=add(mul(d,.16),n,sign*.47);
+        streak(solid,h,add(h,spoke,s),.126*s,c,burn);
+        streak(shine,h,add(h,spoke,s*.81),.067*s,ivory,spark);
+        streak(shine,h,add(add(h,m,sign*.36*s),d,.19*s),.076*s,0xffc955,burn);
+      }
+      light(glow,h,s*.96,c,.75*burn);
+      flare(h,.36*s,ivory,spark,.25);
+      bounce(add(h,d,.075),c,s*6.24*burn);
+    }
+    for(let j=0;j<6;j++){
+      const v=unit(add(add(d,n,(rng(j)-.5)*1.63),m,rng(j+8)-.56));
+      const f=sat(t/(.107+.06*rng(j+5))),q=add(h,v,s*(.21+1.48*rng(j+12))*out(f));
+      streak(shine,q,add(q,v,-.22*s),.024*s,j%2?c:ivory,1-f);
+    }
+  }
+  function ringStrike(p,d,t,life,s,color){
+    const k=sat(t/life),a=fade(k,.13,1);
+    if(!a)return;
+    const n=unit(cross(frame.eye,d)),m=unit(cross(n,d));
+    const r=s*(.17+.87*out(k)),c=add(p,d,(.35*k-.07)*s);
+    const path=u=>add(add(c,n,r*cos(TAU*u)),m,r*sin(TAU*u));
+    thread(glow,28,path,s*.092,color,a*.66);
+    thread(shine,28,path,u=>s*(.035+.01*cos(8*PI*u)),color,.94*a);
+  }
+
+  // N01 passes through the entire segment before the final 100 ms implosion.
+  function compression(e){
+    const delay=e.duration,start=e.releaseAt??e.launchDelay??min(.1,delay*.33);
+    const D=max(.001,delay-start-min(.10,delay*.35)),t=e.t-start;
+    if(t<0)return;
+    const src=e.origin||e.hand||add(pos(e,1.63),heading(e),1.25);
+    const dest=groundAt([e.X,0,e.Z],.54);
+    const d=unit(sub(dest,src)),speed=hypot(...sub(dest,src))/D;
+    const n=unit(cross(d,frame.eye)),m=cross(n,d);
+    const at=u=>blend(src,dest,sat(u));
+    const wake=f=>at((t-f*min(.076,4.32/max(.1,speed)))/D);
+    const a=fade(t,D,D+.07),p=at(t/D);
+    muzzle(src,d,t,0xff821a,1.39);
+    if(a){
+      const tail=(v,w)=>add(wake(v),n,w*(.58-.42*v));
+      strip(solid,22,5,t,v=>[tail(v,-1),tail(v,1),ivory,a*.94]);
+      thread(glow,23,wake,f=>.67*(1-f),0xff4810,a*.76);
+      thread(shine,23,wake,f=>.133*(1-f),0xffcc4c,a);
+      for(let j=0;j<2;j++){
+        const curl=f=>{
+          const angle=f*7.4+j*PI-t*26;
+          return add(add(wake(f),n,.29*cos(angle)),m,.29*sin(angle));
+        };
+        thread(shine,24,curl,f=>.052*(1-f),j?gold:ivory,a);
+      }
+      streak(solid,p,add(p,d,-.93),.28,0xff7826,a);
+      streak(shine,p,add(p,d,-.79),.174,ivory,a);
+      light(glow,p,1.22,0xff5608,a*.76);
+      bounce(p,0xff6514,14*a);
+    }
+    const u=(t-D)/max(.001,delay-start-D);
+    if(u<0||u>=1)return;
+    const collapse=1-smooth(u),r=(e.sk?.radius||2.8)*(.11+.77*collapse);
+    decal(glow,dest,r,0,gold,.76,6,u,.037);
+    light(mist,dest,1.34,0x820c00,.84);
+    for(let j=0;j<15;j++){
+      const axis=unit(add(radial(j*2.4),up,.89*rng(j+8)));
+      const head=add(dest,axis,r*(.51+.47*rng(j)));
+      streak(shine,head,add(head,axis,.29+r*.26),.073,j%3?gold:ivory,1-u*.54);
+    }
+    flare(dest,.68+1.27*u,ivory,.78+.22*u,.07);
+    light(glow,dest,.61+u*.83,0xffbd35,.82);
+    bounce(add(dest,up,.48),0xff7c1a,15+19*u);
+  }
+
+  // The bright head of the rifle beam is clipped to the current swept extent.
+  function heavyShot(e){
+    const delay=e.launchDelay??e.releaseAt??.15,t=e.t-delay;
+    if(t<0)return;
+    const f=heading(e),l=side(e),src=e.origin||e.hand||add(pos(e,1.63),f,1.29);
+    const D=max(.001,e.duration-delay),u=sat(t/D),a=fade(t,D+.025,D+.29);
+    const end=groundAt(add([e.x,0,e.z],f,e.range),1.17);
+    const path=v=>blend(src,end,v*u);
+    muzzle(src,f,t,0xff6725,1.83);
+    if(a){
+      const ripple=(v,w)=>add(path(v),l,w*(.38+.22*sin(v*PI)+.08*cos(v*14+t*47))*a);
+      strip(solid,42,21,t,v=>[ripple(v,-1),ripple(v,1),0xff6011,a]);
+      thread(glow,28,path,v=>a*(.78+.19*sin(PI*v)),0xff3911,.88*a);
+      thread(shine,28,path,v=>a*(.124+.061*sin(PI*v)),ivory,.93*a);
+      for(let j=0;j<3;j++){
+        const trace=v=>{
+          const r=(.32+.16*j)*a,angle=j*TAU/3+11*v-28*t;
+          return add(add(path(v),l,r*cos(angle)),up,r*sin(angle));
+        };
+        thread(shine,40,trace,.038,j%2?gold:0xff8016,a*.9);
+      }
+      for(let j=0;j<5;j++){
+        const k=t-(.013+.023*j);
+        if(k<0||k>.164)continue;
+        const at=blend(src,end,(.13+.177*j));
+        ringStrike(at,f,k,.164,.51+.056*j,j%2?0xff8a22:gold);
+      }
+      const head=path(1);
+      flare(head,1.34,gold,a,.27);
+      bounce(head,0xff7921,19*a);
+    }
+    for(let j=0;j<29;j++){
+      const x=(j+.59)/29,k=(t-D*x)/(.28+.23*rng(j+1));
+      if(k<0||k>=1)continue;
+      const origin=groundAt(blend(src,end,x),.17);
+      const d=add(mul(l,j%2?1:-1),f,.51);
+      const q=add(add(origin,d,k*(.71+.77*rng(j))),up,4*k*(1-k)*(.28+.71*rng(j+5)));
+      streak(shine,q,add(q,d,-.28*(1-k)),.047,0xffb233,1-k);
+      if(j%2)decal(glow,origin,.86,0,0xff750c,.42*(1-k),1,0,0,2);
+      if(j%4===1)sprite(mist,q,.58,.33,j,0xb47954,.69*(1-k),11,k);
+    }
+  }
+  function heavyImpact(e){
+    const p=pos(e,e.y||1.11),f=heading(e),t=e.t,scale=e.broken?1.63:.93;
+    const hot=fade(t,.014,.19),cool=fade(t,.07,.44);
+    ringStrike(p,f,t,.21,scale,0xffd580);
+    bounce(add(p,up,.38),0xff5612,34*scale*hot);
+    flare(add(p,frame.eye,.33),1.53*scale,gold,hot,.11);
+    spray(p,e.broken?48:22,t,.49,2.45*scale,1.67*scale,0xff8b16,f);
+    for(let j=0;j<(e.broken?9:4);j++){
+      const x=t/(.33+.13*rng(j)),h=.27+.83*rng(j+7);
+      if(x>=1)continue;
+      const q=add(add(add(p,f,out(x)*scale*(.68+.87*rng(j+5))),radial(j*2.4),scale*.64*out(x)),up,x*h);
+      sprite(solid,q,scale*.61,scale*h,j,ivory,cool,3,x,-.019);
+    }
+  }
+
+  function residue(e){
+    const p=pos(e,.118),k=e.t/e.life,a=fade(k,.37,1),r=e.radius||1;
+    if(a<.01)return;
+    if(!ric&&e.i===6&&e.range){
+      const f=heading(e),l=side(e),half=(e.width||1.5)*.57;
+      const len=e.range*sat(e.t/max(.001,e.range/(e.sk?.speed||100)));
+      const edge=(u,v)=>groundAt(add(add(p,f,u*len),l,v*half),.116);
+      strip(floor,38,23,e.t,u=>[edge(u,-1),edge(u,1),ivory,a,ivory,a],fade(k,.07,1));
+      return;
+    }
+    const burned=ric?e.i===1:![2,3,4].includes(e.i);
+    const mode=burned?4:24;
+    const groundAlpha=burned?.77:e.i===3?.62:e.i===7?.43:.36;
+    const color=ric?e.i===3?0x99ebff:0xc198ff:e.i===2?0x68ffd0:0xd19c4e;
+    decal(floor,p,min(6.74,r*1.14),.37+(e.x%1),burned?ivory:color,a*groundAlpha,mode,e.t,fade(k,.031,.58),8);
+  }
+
+  // R04 uses the four timed, curved volleys from its own hand track.
+  function dart(p,q,t,duration,curve,first){
+    if(t<0||t>=duration+.065)return;
+    const D=max(.001,duration),u=sat(t/D),a=fade(t,D-.006,D+.061),delta=sub(q,p);
+    const len=max(.01,hypot(...delta)),l=unit(cross(up,delta));
+    const path=k=>{
+      const bend=sin(PI*k)*min(1,len*.24);
+      return add(add(blend(p,q,k),l,curve*bend),up,(.18+.21*abs(curve))*bend);
+    };
+    const head=path(u),tail=min(.95,6.84/len);
+    const wake=f=>path(sat(u+max(0,t-D)*12-f*tail));
+    const flash=first?fade(t,.005,.068):0;
+    if(flash){
+      const dir=unit(sub(path(.09),p));
+      light(glow,p,.83,purple,flash*.71);
+      streak(shine,p,add(p,dir,.92),.113,gold,flash);
+    }
+    thread(glow,21,wake,v=>.24*(1-v),purple,.68*a);
+    const redline=v=>add(wake(v),l,.18*sin(PI*v));
+    thread(solid,23,redline,v=>.073*(1-v),0xb41254,a);
+    thread(shine,23,redline,v=>.029*(1-v),0xff866f,.87*a);
+    thread(shine,21,v=>add(wake(v),up,.14*sin(PI*v)),v=>.039*(1-v),gold,a*.92);
+    thread(solid,17,wake,v=>.102*(1-v),0x8e36d8,a);
+    thread(shine,17,wake,v=>.045*(1-v),orchid,a);
+    if(u<1){
+      const dir=unit(sub(head,wake(.2)));
+      streak(solid,head,add(head,dir,-.63),.117,gold,a,a);
+      streak(shine,head,add(head,dir,-.51),.065,ivory,a);
+      light(shine,head,.21,gold,a);
+    }
+    bounce(head,purple,a*1.87);
+  }
+  // The chain of four ricochets has one primary projectile per trigger
+  // pull. Only its terminal split branches across the other affected targets.
+  function salvo(e){
+    const {sk}=e,count=sk.hits||1,interval=sk.interval||0,hit=sk.delay||.12;
+    const f=heading(e),l=side(e),o=pos(e,1.55),half=sk.angle*PI/360;
+    const list=e.targets||[];
+    for(let j=0;j<count;j++){
+      const start=j===0?min(hit*.82,e.releaseAt??e.drawLead??.071):0;
+      const D=max(.001,hit-start),t=e.t-j*interval-start;
+      if(t<0)break;
+      if(t>D+.115)continue;
+      const sign=j%2?-1:1,selected=j%max(1,list.length);
+      const p=e.origins?.[j]||add(add(o,l,sign*.23),f,.93);
+      const target=list[selected],theta=half*.79*(2*(j+.5)/count-1);
+      const q=target?pos(target,(target.site?.size||1)*1.07):
+        add(add(p,f,cos(theta)*(sk.range-.93)),l,sin(theta)*sk.range);
+      muzzle(p,unit(sub(q,p)),t,purple,.73);
+      dart(p,q,t,D,sign*(2.18+.53*cos(j*2.4)),true);
+      if(t<D*.61||t>D+.08)continue;
+      const a=fade(t,D-.006,D+.068);
+      for(let k=0;k<list.length;k++){
+        if(k===selected)continue;
+        const end=pos(list[k],(list[k].site?.size||1)*1.04);
+        const bend=u=>add(blend(q,end,u),up,.44*sin(PI*u));
+        thread(shine,15,bend,u=>.026*sin(PI*u),0xffb9ee,a*.81);
+      }
+    }
+  }
+  function fusillade(e){
+    const sk=e.sk,count=sk.hits||5,interval=sk.interval||.095;
+    const first=sk.delay||.13,draw=min(first*.89,e.releaseAt??e.drawLead??.09);
+    const f=heading(e),l=side(e),half=sk.angle*PI/360;
+    for(let j=0;j<count;j++){
+      const t=e.t-j*interval-draw,D=max(.009,first-draw);
+      if(t<0)break;
+      if(t>D+.241)continue;
+      const theta=half*(count===1?0:2*j/(count-1)-1);
+      const d=add(mul(f,cos(theta)),l,-sin(theta)),n=unit(cross(d,up));
+      const start=e.origins?.[j]||add(pos(e,1.57),d,1.45);
+      const end=groundAt(add([e.x,0,e.z],d,sk.range),.82);
+      const path=u=>blend(start,end,u),a=fade(t,D-.004,D+.109);
+      const head=sat(t/D),tail=sat((t-D)/.111);
+      const wake=v=>path(head-(head-tail)*v);
+      muzzle(start,e.axes?.[j]||d,t,0xffad38,.87);
+      if(a){
+        thread(glow,17,wake,v=>.36*(1-v),0xff5b1c,.87*a);
+        thread(solid,19,wake,v=>.126*(1-v),0xef680c,a);
+        thread(shine,19,wake,v=>.072*(1-v),ivory,a);
+        for(const sign of [-1,1]){
+          const spiral=v=>{
+            const phase=14*v-j*.75-t*38;
+            return add(add(wake(v),n,sign*.21*cos(phase)),up,sign*.24*sin(phase));
+          };
+          thread(solid,22,spiral,v=>.057*(1-v),sign>0?0xe16c17:0x0f9288,.85*a);
+          thread(shine,22,spiral,v=>.039*(1-v),sign>0?gold:0x68ffbd,.91*a);
+        }
+      }
+      if(t>D){
+        const k=t-D;
+        const pressure=fade(k,.017,.209);
+        thread(shine,18,path,v=>.026*sin(PI*v),0xf88f26,.63*pressure);
+        thread(mist,18,path,v=>.177*sin(PI*v),0xc77b45,.58*pressure,7,k*2);
+        ringStrike(end,d,k,.159,.64,0xffbb4e);
+        spray(end,8,k,.216,.69,1.14,gold,d,.72);
+        sprite(mist,end,.52,.76,j,ivory,fade(k,.072,.21),3,k*4.25,-.082);
+        bounce(end,0xff8222,9.5*fade(k,.034,.169));
+      }
+    }
+  }
+  function charm(e){
+    const lead=e.launchDelay??e.releaseAt??min(.06,e.duration*.35),t=e.t-lead;
+    const D=max(.001,e.duration-lead),f=heading(e),l=side(e),a=fade(t,D,D+.095);
+    if(t<0||!a)return;
+    const j=e.index||0,sign=[0,-1,1][j%3];
+    const src=e.origins?.[j]||e.origin||add(pos(e,1.39),f,.81);
+    const dst=groundAt(add(add([e.x,0,e.z],f,e.range),l,sign*e.width*.31),1.09+sign*.28);
+    const axis=unit(sub(dst,src)),n=unit(cross(frame.eye,axis)),along=cross(n,frame.eye);
+    const wake=v=>blend(src,dst,sat((t-v*.122)/D)),q=wake(0);
+    const trail=(v,w)=>add(wake(v),n,(w*.44+.06*sin(v*12+t*19))*(1-.76*v));
+    strip(mist,22,5,t+j,v=>[trail(v,-1),trail(v,1),ivory,a]);
+    for(const sign of [-1,1]){
+      thread(shine,17,v=>trail(v,sign*.51),v=>(1-v)*.039,0xffb733,a);
+      thread(solid,17,v=>trail(v,sign*.37),v=>(1-v)*.063,0xdf2414,a);
+    }
+    if(t<D){
+      const w=.29+.03*sin(j+t*26);
+      plane(solid,q,mul(n,w),mul(along,.61),ivory,a,19,t);
+      light(glow,add(q,along,.31),.92,0xff4e19,.43);
+      bounce(q,0xff401e,7.4*a);
+    }
+    ringStrike(src,axis,t,.13,.43,gold);
+  }
+  function seal(e){
+    const t=e.t,p=pos(e,e.y||1.2),r=sqrt(e.scale||1),a=fade(t,.06,.32);
+    if(!a)return;
+    ringStrike(p,heading(e),t,.19,.71*r,0xffb541);
+    bounce(add(p,up,.35),0xff4810,13*a);
+    if(!e.index){
+      // A lotus unfolds once per target at the first root hit.
+      for(let j=0;j<7;j++){
+        const d=radial(TAU*j/7),f=out(t/.24),h=(.41+.78*f)*r;
+        const ray=u=>add(add(p,d,h*u),up,h*(.15*u+.47*u*u));
+        thread(solid,9,ray,u=>r*.163*sin(PI*u),0xc6270e,a);
+        thread(shine,9,ray,u=>r*.068*sin(PI*u),gold,.94*a);
+      }
+    }
+    spray(p,12,t,.33,1.49*r,1.43*r,0xff5b18,heading(e),.87);
+  }
+  function bind(m,t){
+    const a=sat(m.rooted*6),r=(m.site.size||1),p=pos(m,.17);
+    const size=2.23*r*(.84+.16*a),center=add(p,up,.71*r);
+    decal(floor,p,size*.62,0,0xff4a19,a*.87,6,t,.094);
+    for(const sign of [-1,1]){
+      const angle=t*.77*sign;
+      const chain=add(center,up,sign*.31*r);
+      models?.put("chain",chain,size*a,size*a,size*a*.57,angle,-PI*.5+sign*.38,.78*sign,t,a*.34);
+      const path=u=>add(arc(p,r*.89,-t*1.16*sign,PI*1.67)(u),up,(.34+.66*u)*r);
+      thread(shine,26,path,.023,0xffbb51,.82*a);
+      charmPaper(path(.83),.328*r,.41*sign,a*.89);
+    }
+  }
+
+  // The body always follows the simulation's straight segment. Only smoke,
+  // streamers and detached sparks are free to deviate. In particular the
+  // paper axis never rotates to follow a target after the moment of release.
+  function straight(source,tip,t,duration,seal){
+    const {eye}=frame,D=max(.001,duration),u=sat(t/D);
+    const delta=sub(tip,source),len=hypot(...delta);
+    if(len<.001||t<0)return;
+    const d=unit(delta),normal=unit(cross(eye,d)),visible=unit(cross(normal,eye));
+    const head=blend(source,tip,u);
+    // The simulation owns the hit and projectile position. Let a fading
+    // afterimage run out independently, including on the shortest GM flight.
+    const tail=seal?2.31:min(4.7,max(3.36,len*.094/D)),fadeTime=seal?.078:.086;
+    const remaining=1-sat((t-D)/fadeTime);
+    const walk=dist=>blend(source,tip,sat(u-dist*remaining/len));
+    const a=fade(t,D,D+fadeTime),flash=fade(t,.006,seal?.108:.064);
+    const ink=seal?0x91201e:0xbf5319,hot=seal?0xff541a:0xffac43;
+    const bright=seal?0xffbf53:0xffefb7;
+    if(flash){
+      const r=out(t/.1);
+      const v=unit(cross(normal,d));
+      if(!seal)muzzle(source,d,t,0xff8e21,.99);
+      const ring=x=>{
+        const k=x*TAU,rad=(seal?.56:.47)*(.39+.61*r);
+        return add(add(add(source,d,.16+.31*r),normal,rad*cos(k)),v,rad*sin(k));
+      };
+      thread(shine,23,ring,.041,bright,flash*.77);
+      light(glow,source,.85,hot,.55*flash);
+      bounce(source,hot,3.15*flash);
+    }
+    if(!seal){
+      const age=sat(t/.218);
+      if(age<1){
+        for(let j=0;j<3;j++){
+          const smoke=add(add(add(source,d,.24+age*(.61+.58*rng(j))),up,(.22+.68*rng(j+8))*age),normal,(j-1)*.32*age);
+          sprite(mist,smoke,.31+.34*age,.23+.22*age,j*2+age*.56,0xe4d4bd,.27*sin(PI*age),11,t+j);
+          if(!j){
+            const curl=v=>add(add(add(source,d,(.34+.63*v)*age),up,.47*v*v*age),normal,.134*sin(v*8+age*4));
+            thread(mist,11,curl,v=>.047*sin(PI*v),0xffd5af,.38*sin(PI*age));
+          }
+        }
+      }
+    }
+    if(!a)return;
+    const wake=f=>walk(f*tail);
+    thread(glow,16,wake,f=>(seal?.28:.21)*(1-f),hot,a*.69);
+    thread(solid,16,wake,f=>(seal?.107:.088)*(1-f),ink,.94*a);
+    thread(shine,16,wake,f=>(seal?.058:.054)*(1-f),bright,a);
+    if(seal){
+      for(const sign of [-1,1]){
+        const ribbon=f=>add(walk(.19+f*1.68),normal,sign*(.106+.065*sin(f*6.3-t*19))*(1-.88*f));
+        thread(solid,12,ribbon,f=>.045*(1-f),0xe82f12,a);
+        thread(shine,12,ribbon,f=>.019*(1-f),gold,.81*a);
+      }
+      const dashes=f=>add(walk(.09+.83*f),normal,.217*sin(PI*f));
+      thread(shine,12,dashes,f=>.026*sin(PI*f),gold,a);
+      const radius=.429;
+      if(u<1){
+        const edge=add(mul(normal,.205),eye,.071*cos(22*t));
+        plane(solid,head,edge,mul(visible,radius),ivory,1,19,t);
+        const lead=add(head,visible,.379);
+        streak(shine,lead,add(lead,visible,-.36),.065,bright,a);
+        light(glow,lead,.33,hot,.56*a);
+      }
+    }else{
+      streak(solid,head,walk(.99),.093,0xffcc6b,a,.74*a);
+      streak(shine,head,walk(.83),.054,ivory,a,a);
+      light(shine,head,.139,ivory,.79*a);
+      if(u<1)for(const sign of [-1,1]){
+        const offset=mul(normal,sign*.064);
+        streak(shine,add(walk(.28),offset),add(walk(1.74),offset),.016,gold,a*.72);
+      }
+    }
+    for(let j=0;j<(seal?7:4);j++){
+      const f=.17+.71*rng(j+19),k=(t-D*f)/.098;
+      if(k<0||k>1)continue;
+      const s=add(add(blend(source,tip,f),normal,k*(rng(j+13)-.5)*.58),up,k*.14);
+      streak(shine,s,add(s,d,-.19),.024,bright,.81*(1-k));
+    }
+    if(u<1)bounce(head,hot,a*(seal?2.3:1.41));
+  }
+
   function pulse(e){
     const {eye,top,right}=frame,t=e.t,D=e.duration,tip=pos({x:e.X,z:e.Z},e.y);
     const source=e.origin||add(pos(e,1.62),heading(e),1.4);
+    if(e.path==="straight"||hero)return straight(source,tip,t,D,e.weapon==="spear");
     const axis=unit(sub(tip,source)),n=unit(cross(eye,axis)),u=sat(t/D);
     const arcHeight=min(.72,.118*hypot(...sub(tip,source)));
     const path=k=>add(add(blend(source,tip,k),up,arcHeight*sin(k*PI)),n,.23*e.side*sin(k*PI));
@@ -133,10 +555,17 @@ function makeCombatArt(api){
     }
   }
   function wandArc(e){
+    if(hero&&!e.gather)return;
     if(e.gather){
       if(!e.origin)return;
       const {right,top}=frame,p=e.origin,u=sat(e.t/e.life),a=out(u*2);
       const point=(v,r)=>add(add(p,right,cos(v)*r),top,sin(v)*r);
+      if(hero){
+        const spell=e.weapon==="spear",c=spell?0xff4713:ric?purple:gold;
+        if(spell)charmPaper(p,.32*u,-.48,a*.83);
+        gatherAt(p,[frame.player?.dirX??0,0,frame.player?.dirZ??1],u,c,.81);
+        return;
+      }
       light(glow,p,.23+.65*u,0x52eddc,.51*a);
       flare(p,.16+.28*u,ivory,.88*a,u*1.1);
       for(let k=0;k<3;k++){
@@ -157,17 +586,103 @@ function makeCombatArt(api){
     thread(shine,20,f,u=>.041*sin(u*PI),0xc3fff3,k);
     flare(q,.245,0x86ffe3,.74*k,e.side*.54);
   }
+  function shotImpact(p,n,d,t,s,seal,crit){
+    const axis=unit(cross(frame.eye,n)),hot=fade(t,.016,.083),after=fade(t,.041,.239);
+    const front=out(t/.156),color=seal?0xff5b1d:0xffbd56;
+    const size=s*(crit?1.17:1);
+    if(!after)return;
+    light(mist,p,1.08*size,seal?0x5a0808:0x683319,.57*after);
+    light(glow,p,1.13*size,color,.61*hot);
+    bounce(p,color,hot*4.2);
+    if(seal){
+      // A red seal briefly locks onto the surface with a gold cross.
+      for(const v of [n,axis]){
+        const r=(v===n?1.44:1.21)*size*(.53+.51*front);
+        for(const sign of [-1,1]){
+          const q=add(p,v,r*sign);
+          streak(solid,p,q,.197*size,0xb71e0a,after);
+          streak(shine,p,q,.128*size,gold,after);
+          streak(shine,p,blend(p,q,.88),.061*size,ivory,after);
+        }
+      }
+      const diamond=x=>{
+        const side=x*4,theta=PI*.5*Math.floor(side)+.21,f=side%1;
+        return add(add(p,axis,(cos(theta)*(1-f)-sin(theta)*f)*size*(.26+.44*front)),
+          n,(sin(theta)*(1-f)+cos(theta)*f)*size*(.32+.52*front));
+      };
+      thread(solid,16,diamond,.084*size,0xb72617,after);
+      thread(shine,16,diamond,.036*size,0xffcb61,after*.76);
+      for(let j=-1;j<=1;j+=2){
+        const scrap=add(add(p,n,j*(.21+.77*front)*size),axis,j*.41*front*size);
+        sprite(solid,scrap,.09*after,.21*after,j*front*4,ivory,after,19,t);
+      }
+    }else{
+      const ring=x=>add(add(p,n,(.17+.4*front)*size*sin(x*TAU)),axis,(.087+.16*front)*size*cos(x*TAU));
+      thread(shine,22,ring,.029*size,gold,after*.83);
+      streak(shine,p,add(p,axis,-1.14*size),.133*size,ivory,hot);
+      const smoke=add(p,up,.48*front);
+      sprite(mist,smoke,.65*size,.49*size,t,0xcab9a9,.54*after,11,t);
+    }
+    for(let j=0;j<12;j++){
+      const age=t/(.115+.149*rng(j+32));
+      if(age>=1)continue;
+      const ray=unit(add(add(d,n,(rng(j+8)-.5)*3.2),up,rng(j+3)-.41));
+      const len=(.45+1.55*rng(j+19))*size;
+      const at=u=>add(add(p,ray,len*(.076+.92*out(u))),up,-.49*u*u);
+      const end=at(age),start=at(max(0,age-.23));
+      streak(solid,end,start,.047*size,color,1-age);
+      streak(shine,end,start,.025*size,ivory,1-age);
+    }
+  }
   function contact(e){
     const {eye,right,top}=frame;
-    const t=e.t,dir=heading(e),l=side(e),i=e.i,slash=i===2||i===5||i===4;
+    const t=e.t,dir=heading(e),l=side(e),i=e.i,slash=i===2||!hero&&(i===5||i===4);
     const melee=e.melee,thrust=melee==="spear";
-    const tint=e.superCrit?0xff9625:thrust?0x65ebf0:colors[i]||gold;
+    const tint=e.superCrit?0xff9625:thrust?0x65ebf0:ric&&i<0?purple:hues[i]||gold;
     const weight=min(1.35,e.weight),s=min(1.54,sqrt(e.scale))*(.63+.62*weight)*(melee?(e.shatter?1.08:e.crit?.86:.61):1);
     const c=pos(e,e.y),p=melee?add(c,eye,.57*e.scale):add(add(c,dir,-.18*e.scale),eye,.76*e.scale);
     const hot=fade(t,.025,melee?.087:.126),cool=fade(t,.053,melee?.18:.298),pop=out(t/.104);
-    const dark=slash?0x073c39:i===1?0x103783:0x873212;
+    const dark=ric?i===1?0x71130c:ink:slash?0x073c39:i===1?0x103783:0x873212;
     const axis=unit(add(dir,eye,-(eye[0]*dir[0]+eye[2]*dir[2])));
     const normal=unit(cross(axis,eye));
+    if(hero&&i<0&&!melee&&e.kindHit!=="tree"&&e.kindHit!=="crystal"){
+      shotImpact(p,normal,dir,t,s,ric,e.crit||e.broken);
+      return;
+    }
+    // Repeated area contacts have their own smaller exit sparks. A full
+    // contact star for every tick used to obscure both the shot and target.
+    if(hero&&i>=0&&i!==3&&!(i===5&&ric)){
+      const burst=fade(t,.007,i===5?.069:.092);
+      const r=(i===5?.82:i===7?.72:.49)*min(s,1.24);
+      const c=i===5?0xff8e2b:tint;
+      if(i===5||i===7)ringStrike(p,dir,t,.102,r*.78,c);
+      if(!burst)return;
+      flare(p,.34*r,c,.86*burst,.17);
+      for(let j=0;j<6;j++){
+        const d=unit(add(axis,normal,3.52*(rng(j+7)-.5)));
+        const q=add(p,d,r*(.18+out(t/.071)*(.43+.76*rng(j+13))));
+        streak(shine,q,add(q,d,-.51*r),.047,j%2?ivory:c,burst);
+      }
+      return;
+    }
+    if(ric&&i===5){
+      // A fast volley is four impacts. Keep each hit shorter than its interval.
+      const hit=fade(t,.013,.091),trail=fade(t,.022,.133);
+      light(mist,p,1.06*s,ink,.51*trail);
+      light(glow,p,.88*s,purple,hit*.69);
+      const ring=v=>add(add(p,normal,sin(v*TAU)*(.14+.29*pop)*s),axis,cos(v*TAU)*(.073+.11*pop)*s);
+      thread(shine,25,ring,.041,orchid,trail*.92);
+      for(const v of [normal,axis])for(const f of [-1,1]){
+        streak(solid,p,add(p,v,s*f*.78),.14,ink,trail);
+        streak(shine,p,add(p,v,s*f*.71),.072,v===axis?gold:orchid,hit);
+      }
+      for(let j=0;j<7;j++){
+        const ray=unit(add(axis,normal,3.2*(rng(j+7)-.5)));
+        const at=add(p,ray,s*(.18+pop*(.34+.72*rng(j+13))));
+        streak(shine,at,add(at,ray,-.36*s),.039,j%2?orchid:gold,trail);
+      }
+      return;
+    }
     light(mist,p,1.54*s,dark,.76*cool);
     light(glow,p,1.91*s,tint,.66*hot);
     bounce(add(p,up,.41),tint,hot*weight*(melee?3.5:10));
@@ -179,7 +694,7 @@ function makeCombatArt(api){
       const tangent=unit(add(axis,normal,thrust?.04:e.side>0?.31:-.62));
       const l=unit(cross(eye,tangent));
       const mark=u=>add(add(p,tangent,(u-.5)*(thrust?1.46:2.15)*s),l,.08*sin(u*PI)*s);
-      thread(solid,17,mark,u=>.128*s*sin(PI*u),thrust?0x1a505d:0x88462a,.89*cool);
+      thread(solid,17,mark,u=>.128*s*sin(PI*u),thrust?0x1a505d:ric?0x471867:0x88462a,.89*cool);
       thread(shine,17,mark,u=>.065*s*sin(PI*u),ivory,hot);
       for(let j=0;j<9;j++){
         const d=unit(add(tangent,l,(rng(j+73)-.5)*1.68)),u=out(t/(.114+.119*rng(j)));
@@ -187,7 +702,7 @@ function makeCombatArt(api){
         streak(shine,tip,add(tip,d,-s*(.14+.48*rng(j+2))),.033*s,tint,cool);
       }
     }
-    const star=melee?4:slash?5:i===1?8:7;
+    const star=melee?3:slash?5:i===1?6:ric?4:7;
     for(let j=0;j<star;j++){
       const a=TAU*j/star+(rng(j+8)-.5)*.44+(slash?.48:.06)*e.side;
       const v=rotate(a),across=rotate(a+PI/2);
@@ -198,8 +713,8 @@ function makeCombatArt(api){
       solid.face(p,q,add(b,across,-width),ivory,hot,tint,ivory);
       streak(shine,p,q,width*.69,ivory,hot);
     }
-    flare(p,(.43+.67*hot)*s,ivory,cool,.31*e.side);
-    if(i===1){
+    flare(p,(.37+.49*hot)*s,ivory,cool*.76,.31*e.side);
+    if(i===1&&!ric){
       // A thin, tilted compression wave and a second exit splinter.
       const exit=add(p,dir,.69*e.scale);
       for(let j=0;j<2;j++){
@@ -271,43 +786,278 @@ function makeCombatArt(api){
     }
   }
 
+  // A staggered palisade driven through the terrain. Rise and sink the whole
+  // stone rather than scaling the metal ornaments or changing its footprint.
+  function ward(e){
+    if(!hero||!e.radius)return scatter(e);
+    const delay=e.sk?.delay||0,t=e.t-delay,k=t/(e.life-delay),a=fade(k,.58,1),p=pos(e,.18);
+    if(t<0)return;
+    const r=e.radius,c=knibbs?0xffae3a:0x78e6ff,n=knibbs?7:8;
+    const front=min(r,1.52)+max(0,r-1.52)*out(k*1.76);
+    bounce(add(p,up,1.07),c,7.5*a);
+    decal(floor,p,front*1.16,0,c,.66*a,6,t,.093,9);
+    decal(floor,p,2.34,0,knibbs?0x4d2418:0x122344,.8*a,1);
+    for(let j=0;j<n;j++){
+      const angle=(j+.5)*TAU/n+PI/2,d=radial(angle);
+      const u=sat(k*1.16-.127*rng(j));
+      const rise=out(u*4.7)*fade(u,.56,.99);
+      if(rise<.01)continue;
+      const frontmost=max(0,d[0]*frame.eye[0]+d[2]*frame.eye[2]);
+      const size=(knibbs?2.23:2.85)*(.82+.23*rng(j+7))*(1-.32*frontmost);
+      const fly=(knibbs?.116:.217)+.088*rng(j+8);
+      const q=groundAt(add(p,d,1.89+.15*rng(j+7)),.015+size*(rise-1));
+      const yaw=Math.atan2(d[0],d[2])-(knibbs?.94:0)+.19*sin(j*5);
+      const width=knibbs?size*.97:size*1.24;
+      models?.put(knibbs?"earth":"ice",q,width,size,size,yaw,fly,.062*sin(j*5),t+.13*j,a*fade(u,.12,.45));
+      const foot=groundAt(q,.17),cap=add(add(q,d,(fly+(knibbs?.19:0))*size),up,.93*size);
+      decal(mist,foot,.99,0,0x101525,.84*rise,1);
+      light(glow,foot,.89,c,.28*rise);
+      sprite(mist,foot,.81,.47,j-t,knibbs?0xdab481:0xbbeeff,.62*fade(u,.19,.75),11,t+j);
+      if(rise>.68){
+        const tuft=out((rise-.68)*3);
+        streak(shine,cap,add(cap,up,-.31),.054,c,tuft*(.56+.2*sin(t*13+j)));
+        const seam=x=>add(arc(p,1.86,angle+.15,TAU/n-.31)(x),up,tuft*(.67-.14*sin(PI*x)));
+        thread(shine,10,seam,.026,c,.53*tuft);
+      }
+      const dust=groundAt(add(p,d,front),.19);
+      sprite(mist,dust,.54+.38*k,.58,j-t,c,a*.42,11,t+j);
+      streak(shine,dust,add(dust,d,-.51),.058,ivory,a);
+    }
+    if(knibbs)for(let j=0;j<21;j++){
+      const flight=(t-.06*rng(j+16))/(.31+.37*rng(j+27));
+      if(flight<=0||flight>=1)continue;
+      const d=radial(j*2.4),a=fade(flight,.63,.99);
+      const q=add(groundAt(add(p,d,1.53+out(flight)*(.52+1.67*rng(j+3)))),up,sin(flight*PI)*(.84+1.49*rng(j+7)));
+      const w=.077+.131*rng(j+5);
+      sprite(solid,q,w,w*.81,j+flight*7,0xae6b42,a,26,flight,.91);
+      streak(shine,q,add(q,d,-w*2),.033,gold,.7*a);
+    }
+    spray(p,26,t,e.life,r*.9,2.1,c);
+  }
+
+  // A rotating reflected brass dial, with its perspective anchored to the floor.
+  function dial(p,r,t,a,n=24){
+    const at=(angle,f,h=.25)=>groundAt(add(p,radial(angle),r*f),h);
+    for(let j=0;j<2;j++){
+      const s=j?.81:.968;
+      thread(solid,72,u=>at(TAU*u,s),.033,0xb27a4a,a);
+      thread(shine,72,u=>at(TAU*u,s+.008),.015,0xffd073,.69*a);
+    }
+    for(let j=0;j<n;j++){
+      const angle=j*TAU/n+t*.58;
+      const q=at(angle,.961),b=at(angle,j%3?.905:.831);
+      streak(solid,q,b,j%3?.032:.064,0xffcb72,.95*a);
+      if(j%3===0){
+        flare(b,.163,gold,a,angle);
+        for(const f of [-1,1]){
+          const mid=at(angle+f*.033,.91);
+          streak(shine,q,mid,.021,gold,.92*a);
+          streak(shine,b,mid,.022,gold,.86*a);
+        }
+      }
+    }
+  }
+  function rotor(e){
+    const t=e.t,k=t/e.life,r=e.radius,a=out(.42+t*7)*fade(k,.8,1);
+    if(a<.007)return;
+    const p=pos(e,.19),q=add(p,up,.87+.19*cos(t*5.8)),s=2.72*r/4.2*a;
+    const yaw=9.6*t+.28*sin(t*6.3),tilt=.17*cos(t*4.2);
+    decal(floor,p,r*1.053,0,ivory,.72*a,17,t,1,12);
+    models?.put("wheel",q,2*s,2*s,2*s,yaw,-PI*.5+tilt,0,t,.12+.33*pow(.5+.5*sin(t*11),4));
+    bounce(q,blue,a*8.7);
+    for(let j=0;j<2;j++){
+      const c=j?0xbf78ff:0x5ee5ff;
+      const path=(u,h=0,move=0)=>{
+        const theta=-yaw+j*PI-.11+u*3.84;
+        const rad=s*(.855+.66*u+.075*sin(PI*u))+move;
+        return add(add(q,radial(theta),rad),up,tilt*rad*sin(theta+yaw)+h+.12*sin(u*PI*3)-.21*u);
+      };
+      strip(mist,33,7,t+j,u=>[path(u,-.22,-.41),path(u,.41,.39),c,.88*a*fade(u,.52,1)]);
+      thread(glow,38,u=>path(u),u=>.31*(1-u),c,a*.74);
+      thread(solid,38,u=>path(u),u=>.129*(1-u),c,a);
+      thread(shine,38,u=>path(u,0,.045),u=>.073*(1-u),ivory,.94*a);
+      thread(shine,38,u=>path(u,.28,.19),u=>.039*sin(PI*u),c,.81*a);
+      const h=path(.012);
+      flare(h,.39,c,a,j+t*5);
+      light(glow,h,.88,c,.49*a);
+    }
+    for(let j=0;j<22;j++){
+      const k=(.65*rng(j+1)+t*(.72+.51*rng(j+14)))%1;
+      const theta=j*2.41-3.61*t-3.29*k;
+      const v=add(add(p,radial(theta),r*(.97-.64*k)),up,.21+k*k*2.03),f=sin(k*PI)*a;
+      streak(shine,v,add(v,radial(theta+PI*.5),.41),.043,j%2?orchid:blue,f);
+      if(j%4===0)flare(v,.21,j%2?purple:blue,f,t);
+    }
+  }
+  function domain(e){
+    if(e.i===6)return rotor(e);
+    const t=e.t,p=pos(e,.196),r=e.radius;
+    const a=out(t*6)*fade(t/e.life,.83,1);
+    if(a<=.006)return;
+    decal(floor,p,r*1.075,0,ivory,a,17,t,0,12);
+    dial(p,r,t,a);
+    const centre=add(p,up,.98+.15*sin(t*5)),s=.92+.061*sin(t*6);
+    bounce(centre,purple,9.4*a);
+    light(glow,centre,s*1.98,purple,.48*a);
+    sprite(solid,centre,1.53*s,s*(.035+.92*smooth((t-.06)*2.34)),0,ivory,a,20,t);
+    for(let j=0;j<2;j++){
+      const ellipse=u=>{
+        const theta=TAU*u+t*2.87;
+        return add(add(add(centre,frame.right,s*1.47*cos(theta)),frame.top,s*((j?-.46:.46)*cos(theta)+.25*sin(theta))),frame.eye,s*sin(theta));
+      };
+      thread(shine,42,ellipse,u=>s*(.022+.021*sin(u*PI)),j?orchid:gold,u=>a*sat(.79+sin(TAU*u+t*2.87)));
+      flare(ellipse(j*.5),.24,gold,.83*a,t);
+    }
+    for(let j=0;j<3;j++){
+      const stream=u=>{
+        const theta=u*3.9+j*TAU/3+t*2.33;
+        return add(add(p,radial(theta),r*(.13+.8*u)),up,.71-.54*u+.25*sin(u*PI));
+      };
+      thread(mist,25,stream,u=>.46*sin(u*PI),0x663888,a*.69,7,t+j);
+      thread(shine,25,stream,u=>.022*sin(u*PI),purple,.64*a);
+    }
+    for(let j=0;j<34;j++){
+      const k=(rng(j)*1.52+t*(.46+.25*rng(j+18)))%1;
+      const theta=j*2.4+.34*t+.49*k;
+      const q=add(add(p,radial(theta),r*(.92+.04*sin(j))),up,k*(.49+1.74*rng(j+9))),f=sin(k*PI)*a;
+      if(j%2===0)sprite(mist,q,.86,1.07,j+k,0x431363,.75*f,11,t+j);
+      streak(shine,q,add(q,up,-.22),.041,j%3?purple:gold,f);
+      if(j%5===0)flare(q,.25,orchid,f,j+t);
+    }
+  }
+
+  // Concentric helixes wrap the shock column. The vertical axis is shared
+  // by the targeting beam and the impact so the two never slide apart.
+  function column(p,t,s,a,abyss=false){
+    if(a<=.005)return;
+    const h=18,heat=abyss?purple:0xff8c1c,core=abyss?0xebccff:ivory;
+    const w=s*(.58+.42*a),q=add(p,up,.34);
+    const spine=(u,f=0)=>add(add(p,up,h*u),frame.right,w*f*(1+.39*Math.exp(-u*16)+.09*sin(27*u+t*19)));
+    strip(solid,28,abyss?22:21,t,u=>[spine(u,-1.43),spine(u,1.43),heat,a]);
+    thread(glow,28,u=>spine(u),1.62*w,heat,.51*a);
+    thread(shine,28,u=>spine(u),.21*w,core,(abyss?.38:.91)*a);
+    for(let j=0;j<3;j++){
+      const path=(u,d=0)=>{
+        const theta=j*TAU/3+u*9.16+t*9.1,rad=w*(.79+.31*cos(u*24-t*12));
+        return add(add(spine(u),radial(theta),rad),frame.right,w*d);
+      };
+      strip(mist,29,abyss?22:25,t+j,u=>[path(u,-.39),path(u,.39),heat,.73*a]);
+      thread(shine,32,u=>path(u),w*(j?.083:.13),abyss?(j?purple:cyan):gold,.79*a);
+    }
+    bounce(q,heat,(abyss?24:12)*a);
+    for(let j=0;j<15;j++){
+      const f=(t*1.8+rng(j)*.98)%1;
+      const z=add(add(p,radial(j*2.4+t*.47),w*(1.04+1.81*rng(j+13))),up,f*7.53);
+      streak(shine,z,add(z,up,-s*(.36+1.15*rng(j+5))),s*.042,j%3?heat:core,a*sin(f*PI));
+    }
+  }
+  function singularity(e){
+    const t=e.t,k=sat(t/max(.001,e.life)),p=pos(e,.19);
+    const c=e.origin||e.hand||add(p,up,2.49);
+    const a=out(k*4),s=.21+.67*sin(PI*k);
+    frame.darkness=max(frame.darkness,.93*smooth(k*1.38));
+    const r=min(e.radius||11,10.9)*(1-.87*k*k);
+    decal(floor,p,r*1.04,0,ivory,.82*a,17,t*3,0,14);
+    dial(p,r,t*4,a,36);
+    light(glow,c,2.13*s,purple,.69*a);
+    sprite(solid,c,.78*s,.78*s,0,ivory,a,18,t*2);
+    bounce(c,purple,8*a);
+    for(let j=0;j<11;j++){
+      const d=radial(j*2.4+k*.41),v=cross(up,d),span=r*(.68+.37*rng(31+j));
+      const curve=u=>{
+        const f=u*10;
+        const seed=j*15+Math.floor(f+.001);
+        const delta=(rng(seed+114)-.5)*span*.16;
+        return add(add(add(c,d,span*u),v,delta*sqrt(u)),up,(rng(j+3)-.56)*3.5*u+.39*u*sin(u*21+j));
+      };
+      const color=j%3?orchid:gold;
+      thread(glow,10,curve,u=>.296*sin(PI*u),purple,.37*a);
+      thread(solid,10,curve,u=>.154*sin(PI*u),ink,a);
+      thread(shine,10,curve,u=>.057*sin(PI*u),color,.89*a);
+      for(let h=0;h<2;h++){
+        const root=curve(h?.6:.3),f=h?-1:1;
+        const branch=u=>add(add(add(root,v,f*span*(.21*u+.047*sin(PI*3*u))),d,span*.14*u),up,f*.63*u);
+        thread(shine,5,branch,u=>.039*(1-u),color,.88*a);
+      }
+      const tip=curve(1);
+      if(j%2)flare(tip,.24,color,a,k*4);
+    }
+  }
+  function rupture(e){
+    const t=e.t,k=sat(t/e.life),p=pos(e,.23),c=add(p,up,2.62);
+    const a=fade(k,.2,.89),flash=fade(k,.016,.203),r=e.radius;
+    frame.darkness=max(frame.darkness,.72*fade(t,.01,.17));
+    column(p,t,1.59,fade(k,.17,.59),true);
+    decal(floor,p,7.41,0,ink,a*.84,1,t,0,11);
+    decal(glow,p,9,0,purple,flash*.39,1,t,0,12);
+    flare(c,2.74,orchid,flash*.63,.04);
+    decal(floor,p,min(r,8.1),0,ivory,a*.61,17,t*3.11,0,12);
+    for(let j=0;j<3;j++){
+      const u=sat(k*1.81-j*.158);
+      if(!u||u===1)continue;
+      const d=r*(.02+.98*out(u)),power=fade(u,.42,1);
+      const at=v=>groundAt(add(p,radial(v*TAU),d),.47+j*.12);
+      thread(shine,78,at,.056,j?orchid:ivory,.69*power);
+      decal(glow,p,d*1.21,0,j?purple:cyan,.35*power,6,t,.026,16);
+    }
+    for(let j=0;j<13;j++){
+      const u=sat(k*(1.18+.41*rng(j+5)));
+      if(u===1)continue;
+      const d=unit(add(radial(j*2.4),up,rng(j+15)-.32)),D=min(r,10)*(.49+.57*rng(j+11));
+      const q=add(add(c,d,D*out(u)),up,-3.8*u*u);
+      const color=[purple,blue,orchid,gold][j%4];
+      const f=fade(u,.29,1),size=(.74+1.09*rng(j))*f;
+      models?.put("ice",q,size,size,size,Math.atan2(d[0],d[2]),1.14+u*3.18,j*1.37+u*1.12,t+j,.34*f);
+      streak(shine,q,add(q,d,-1.54*f),.094,color,.81*f);
+    }
+    spray(c,44,t,e.life*.91,6.41,3.39,orchid);
+  }
+
   // S04. Inward current under the feet, an empty eye and three separated
   // spirals. Screen-facing edges do not rotate with the camera.
   function vortex(e){
+    if(ric)return domain(e);
     const t=e.t,c=pos(e,.22),k=t/e.life;
     const a=out(t/.23)*fade(k,.82,1),r=e.radius*(.77+.23*a);
-    decal(floor,c,r*1.05,0,0xffffff,.82*a,12,t,0,10);
-    light(glow,c,1.25,0x54efff,.55*a);
-    bounce(add(c,up,1.24),0x37bfff,8*a);
+    decal(floor,c,r*1.05,0,0xffffff,.82*a,knibbs?16:12,t,0,10);
+    light(glow,c,1.25,knibbs?0xffc263:0x54efff,.55*a);
+    bounce(add(c,up,1.24),knibbs?0xffb246:0x37bfff,8*a);
     for(let j=0;j<4;j++){
       const path=(u,h=0)=>{
         const q=u*5.25+j*PI*.5-t*4.75, d=(.13+.85*u)*r;
         return add(add(c,radial(q),d),up,.13+(.35+.29*(j%2))*u+(.54+h)*sin(PI*u)+.2*sin(1.9*q+t));
       };
-      strip(mist,40,7,t+j,u=>[path(u,-.12),path(u,.59),j%2?0x3ebcee:0x82ffe7,.77*a]);
-      thread(solid,38,u=>path(u),u=>.068*sin(PI*u),0x0d86b9,a);
-      thread(shine,38,u=>path(u),u=>(.021+.053*u)*sin(PI*u),j%2?blue:0xb8ffec,a);
+      strip(mist,40,7,t+j,u=>[path(u,-.12),path(u,.59),knibbs?(j%2?0xe49d4a:0xffcf76):(j%2?0x3ebcee:0x82ffe7),.77*a]);
+      thread(solid,38,u=>path(u),u=>.068*sin(PI*u),knibbs?0xad6721:0x0d86b9,a);
+      thread(shine,38,u=>path(u),u=>(.021+.053*u)*sin(PI*u),j%2?(knibbs?gold:blue):0xb8ffec,a);
       thread(shine,35,u=>path(u,.24),u=>.023*sin(PI*u),ivory,a*.71);
-      for(let l=0;l<3;l++)flare(path(.2+.32*l),.25,0x99ffff,a,j);
+      for(let l=0;l<3;l++)flare(path(.2+.32*l),.18,knibbs?0xffdea6:0x99ffff,.71*a,j);
     }
     for(let j=0;j<52;j++){
       const u=(rng(j+4)+t*(.68+.4*rng(j+15)))%1;
       const q=j*2.4-u*5.4-t*1.68,dir=radial(q);
-      const d=r*(1-.93*u),height=.25+1.5*u*u+.27*sin(u*PI+j);
+      const d=r*(1-.93*u),height=knibbs?.13+(.76+.71*rng(j+24))*(1-u)+.25*sin(PI*u):.25+1.5*u*u+.27*sin(u*PI+j);
       const v=add(add(c,dir,d),up,height),f=radial(q-PI/2);
       const power=sin(PI*u)*a;
-      if(j%3===0)crystal(v,add(v,f,-.42*power),.068*power,q,power);
+      if(knibbs&&j%3===0){
+        const size=(.23+.14*rng(j+12))*power;
+        if(size>.01)sprite(solid,v,size*.62,size*.51,q+u*9,0xcf8844,power,26,u,.27);
+        if(j%2===0)sprite(mist,v,.83,.59,j+u*2,0xc38438,.53*power,11,t+j);
+      }
+      else if(j%3===0)crystal(v,add(v,f,-.42*power),.068*power,q,power);
       else if(j%3===1)leaf(v,f,.139*power,q*3,power,j);
       else streak(shine,v,add(v,f,-.82),.066,ivory,power);
     }
     for(let j=0;j<3;j++){
       const path=arc(c,r*.96,-t*3.7+j*2.094,1.71,.16);
-      thread(shine,23,path,u=>.061*sin(PI*u),0x68e8ff,a);
+      thread(shine,23,path,u=>.043*sin(PI*u),knibbs?0xffbd5d:0x68e8ff,a*.77);
     }
   }
   // S05. A sweeping fan has an immediate pressure front across the cone,
   // then a lower roll of fire catches up and disintegrates at the tips.
   function fan(e){
+    if(ric)return salvo(e);
+    if(knibbs)return fusillade(e);
     const t=e.t,f=heading(e),l=side(e),r=e.sk.range,k=sat(t/e.life);
     const edge=.5*e.sk.angle*PI/180;
     const ray=(v,d,h)=>groundAt(add(add([e.x,0,e.z],f,d*cos(v)),l,d*sin(v)),h);
@@ -339,30 +1089,88 @@ function makeCombatArt(api){
     }
     bounce(ray(0,r*out(k),1.68),0xff5514,34*(1-k));
   }
+  // One upward beacon, six independently timed orbital strikes. Position is
+  // the impact centre even for the first cue, so source it from the muzzle.
+  function bombard(e){
+    const d=e.t-e.delay;
+    if(!e.index){
+      const age=e.t-(e.releaseAt??.12);
+      if(age>=0&&age<.21){
+        const start=e.origin||e.origins?.[0]||e.hand||pos(frame.player||e,2.45);
+        const a=fade(age,.03,.21),h=.49+age*96;
+        muzzle(start,up,age,0xff9227,1.11);
+        const ray=u=>add(start,up,h*u);
+        thread(glow,6,ray,.23,0xff6022,a*.82);
+        thread(shine,6,ray,u=>.036+.076*u,ivory,a);
+        flare(ray(1),.58,gold,a,.85);
+      }
+    }
+    if(d<0)return;
+    const k=sat(d/(e.life-e.delay)),a=out((k-(e.index?0:.32))*4),p=pos(e,.19);
+    if(!a)return;
+    const s=2.03-1.29*out(k);
+    decal(floor,p,s*1.39,0,0xe45317,.77*a,6,d,.14,7);
+    const aim=add(p,up,.39);
+    for(let j=0;j<4;j++){
+      const f=radial(PI*.5*j+.78*k+.14*e.index);
+      streak(shine,add(aim,f,s*1.52),add(aim,f,.57*s),.054,gold,a);
+    }
+    const line=u=>add(p,up,12*u);
+    thread(shine,8,line,.04,gold,.59*a);
+    const last=sat((k-.71)/.29);
+    if(!last)return;
+    const q=add(p,up,9.8*(1-last*last));
+    column(q,d,.57,out(last*2.3));
+    flare(q,1.18,gold,last,.33);
+    light(glow,p,1.83,0xff5007,.77*last);
+  }
+  function impactColumn(e){
+    const t=e.t,k=t/e.life,p=pos(e,.19);
+    const a=fade(k,.12,.51),s=e.radius||2.6;
+    column(p,t,.79,a);
+    flare(add(p,up,.33),1.69,gold,a,.06);
+    const center=groundAt([e.centerX,0,e.centerZ],.19);
+    decal(mist,center,e.extent*1.19,.07,0xffb352,.57*fade(t,.052,.24),6,t,.11,9);
+    decal(shine,p,s*1.52*out(k*2.31),0,0xffaa38,fade(k,.21,.67),6,t,.093,8);
+    ringStrike(p,up,t,.314,s,gold);
+    for(let j=0;j<11;j++){
+      const f=radial(2.4*j),u=sat(k*(1.07+.46*rng(j+5)));
+      const q=add(add(p,f,s*(.42+.71*rng(j))*out(u)),up,.38+sin(PI*u)*(.76+1.94*rng(j+12)));
+      const w=(.45+.54*rng(j+8))*(.47+.53*out(u*5)),intensity=fade(u,.36,1);
+      if(j%2===0){
+        sprite(solid,q,w*.29,w*.25,j+u*6,ivory,intensity,13,u,0);
+        streak(shine,q,add(q,f,-w*.9),.061,0xffb221,intensity);
+      }
+      const root=add(add(p,f,s*.43*out(u*3)),up,.23+sin(PI*u)*.61);
+      sprite(mist,root,w*.91,w*1.25,j+u*.45,ivory,intensity,3,u,-.074);
+    }
+    spray(p,25,t,e.life*.92,s*1.19,2.37,0xffab22);
+  }
   function meteor(e){
+    if(knibbs)return bombard(e);
+    if(ric)return singularity(e);
     if(e.t<e.delay)return;
     const k=sat((e.t-e.delay)/(e.life-e.delay)),q=1-k*k;
-    const s=e.small?.56:1.09,dir=radial(2.4*e.index-.55),dest=pos(e,.3);
+    const s=e.small?.62:1.09,dir=radial(2.4*e.index-.55),dest=pos(e,.3);
     const axis=unit(add(mul(up,9.2),dir,-3.4));
-    const center=add(dest,axis,10.25*q);
+    const center=add(dest,axis,(e.small?6.76:10.25)*q);
+    const tail=add(add(center,axis,.93*s),frame.eye,-1.68*s);
     const a=out(k*6);
     decal(floor,dest,s*1.83,0,0xff600b,.86*a,6,k,.06,6);
     light(glow,center,3.4*s,0xff4505,.9*a);
     bounce(center,0xff4412,29*s*a);
     for(let j=0;j<5;j++){
       const theta=TAU*j/5+k*3;
-      const v=radial(theta),d=add(center,v,s*.45);
+      const v=radial(theta),d=add(tail,v,s*.39);
       const path=(u,w)=>add(add(d,axis,u*(4.41+s*2)),frame.right,w*s*(1.14-u*.79));
       strip(mist,22,5,k+j,u=>[path(u,-1),path(u,1),ivory,.9*a]);
-      thread(shine,22,u=>path(u,.4),u=>.14*s*(1-u),j%2?0xff6807:gold,a);
+      thread(shine,22,u=>path(u,.4),u=>.065*s*(1-u),j%2?0xff6807:gold,.7*a);
     }
     for(let j=0;j<13;j++){
-      const v=add(add(center,axis,s*rng(j)*3.04),radial(j*2.4+k*3),s*.68);
+      const v=add(add(tail,axis,s*rng(j)*3.04),radial(j*2.4+k*3),s*.68);
       const w=(.53+rng(j+1)*.53)*s;
       sprite(solid,v,w,w*1.17,j,ivory,.95*a,3,.085+.5*rng(j),-.086);
     }
-    // The dark crust breaks up the bright fire envelope, rotating lava
-    // channels come from the continuous flow texture rather than particles.
     sprite(solid,add(center,frame.eye,.49*s),s,s,k*4.3,ivory,a,13,k,0);
     for(let j=0;j<14;j++){
       const v=add(add(center,axis,rng(j+9)*4.9),radial(j*2.4+k),s*(1.28+rng(j+3)));
@@ -370,6 +1178,8 @@ function makeCombatArt(api){
     }
   }
   function blast(e){
+    if(ric)return rupture(e);
+    if(knibbs)return impactColumn(e);
     const p=pos(e,.2),t=e.t,u=t/e.life,r=e.radius,small=e.small;
     const a=fade(u,.18,.78),size=small?.57:1,front=out(u*2.4);
     const h=add(p,up,.65);
@@ -393,7 +1203,10 @@ function makeCombatArt(api){
       sprite(solid,plume,w*.72,w*1.13,j,ivory,fade(k,.28,.85),3,k,-.106);
       const rock=add(add(p,d,r*(.84+.62*rng(j+2))*out(k)),up,size*(.39+3.45*rng(j+9))*4*k*(1-k));
       const width=(.066+.19*rng(j+7))*size*(1-k*.63);
-      sprite(solid,rock,width,width*.88,j+k*6,ivory,fade(k,.69,1),13,k,0);
+      const chip=width*1.97*fade(k,.69,1);
+      if(chip>.01){
+        sprite(solid,rock,width,width*.88,j+k*6,ivory,fade(k,.69,1),13,k,0);
+      }
       streak(shine,rock,add(rock,d,-width*2),.047,0xffab12,a);
     }
     spray(p,small?32:73,t,e.life*.83,r*1.5,r*.91,0xff951a,null,1.1);
@@ -449,7 +1262,7 @@ function makeCombatArt(api){
 
   function scatter(e){
     if(e.kind==="ring"&&(e.color==="#ff8362"||e.color==="#ff8d48"))return groundStrike(e);
-    const t=e.t,k=t/e.life,c=RGB(e.color||(e.kind==="block"?"#7af1ff":"#ff4e23")),r=e.radius||1.6;
+    const t=e.t,k=t/e.life,c=RGB(e.color||(e.barrier?"#7af1ff":"#ff4e23")),r=e.radius||1.6;
     const ward=e.kind==="ward",breaking=e.kind==="break",release=e.kind==="release";
     const p=pos(e,.17),q=add(p,up,breaking?.66*r:1.13);
     const s=fade(k,.23,1);
@@ -527,22 +1340,61 @@ function makeCombatArt(api){
   const bell={ink:0x451920,edge:0xed5222,fire:0xffca5c,height:1.48,reach:.64};
   const dusk={ink:0x341439,edge:0xe93573,fire:0xff9fc7,height:2.39,reach:.45};
   const sail={ink:0x282453,edge:0xff593a,fire:0xffdb87,height:1.19,reach:1.01};
-  const salvos={ray:shoal,snail:pearl,brute:bell,keeper:bell,warden:dusk,skipper:sail};
-  const sourceKind=site=>site.isBoss?site.type:site.kind;
+  const rift={ink:0x240d41,edge:0xe332ab,fire:0x89faff,height:1.44,reach:1.38};
+  const clock={ink:0x341622,edge:0xff8126,fire:0xafffff,height:1.26,reach:.39};
+  const salvos={ray:shoal,snail:pearl,brute:bell,keeper:bell,warden:dusk,skipper:sail,rift,clock};
+  const sourceKind=site=>site.skin||(site.isBoss?site.type:site.kind);
+  const marks=new WeakMap(),landings=[];
 
   // Contact is already resolved. Follow the exact footprint left by the warning.
   function groundStrike(e){
     const p=pos(e,.09),r=e.radius,k=e.t/e.life,force=fade(k,.16,.95);
-    const crest=out(k*1.57),edge=RGB(e.color);
+    const mark=landings.find(w=>w.x===e.x&&w.z===e.z&&w.radius===r);
+    const abyss=mark?.skin==="rift",iron=mark?.skin==="guard";
+    const crest=out(k*1.57),edge=abyss?rift.edge:iron?0x3690bb:mark?0xb3319e:RGB(e.color);
+    const sparkColor=abyss?rift.fire:iron?0xffd375:mark?0xff995e:0xffc26a;
     decal(floor,p,r,.32,0x8d2d26,force*.94,4,e.t,1-k,8);
+    // Only a resolved stamp connects the last pose to the marked floor.
+    // This stays at the original target if the attacker immediately moves on.
+    if(mark?.origin&&e.t<.14){
+      const beat=fade(e.t,.015,.14),start=out(e.t/.135);
+      const source=mark.origin,transverse=unit(cross(up,sub(p,source)));
+      const edgeAt=u=>{
+        const v=start+(1-start)*u;
+        const sweep=sin(PI*v);
+        return add(add(blend(source,p,v),up,.16*sweep),transverse,(iron?.042:-.53)*sweep);
+      };
+      thread(solid,12,edgeAt,u=>.146*sin(PI*u),iron?0x20749a:0x871668,.86*beat);
+      thread(shine,12,edgeAt,u=>.064*sin(PI*u),iron?0xaaefff:0xffc176,beat);
+      flare(add(p,up,.112),.67*beat,sparkColor,beat,.16);
+    }
+    if(iron){
+      for(let j=0;j<4;j++){
+        const axis=radial(j*PI/2+.29),tip=add(p,axis,r*crest*.94);
+        const mid=add(p,axis,r*crest*.32);
+        const crossbar=mul(cross(up,axis),.22*force);
+        solid.face(p,add(mid,crossbar),tip,0x255c77,.85*force,0x51dfff,ivory);
+        solid.face(p,sub(mid,crossbar),tip,0x285170,.83*force,0xd18b35,ivory);
+        streak(shine,p,tip,.074,0xaaffff,force);
+      }
+    }
     for(let j=0;j<9;j++){
       const angle=j*TAU/9,tip=radial(angle);
       const wave=u=>groundAt(add(p,radial(angle+u*.675),r*(.94+.06*sin(PI*u))*crest),.07+.18*sin(k*PI)*sin(u*PI));
       thread(solid,8,wave,u=>.21*force*sin(PI*u),edge,force);
-      thread(shine,8,wave,u=>.086*force*sin(PI*u),0xffda83,force);
+      thread(shine,8,wave,u=>.086*force*sin(PI*u),mark?sparkColor:0xffda83,force);
       const spark=add(add(p,tip,r*(.4+.53*rng(j))*crest),up,sin(PI*k)*(.34+.67*rng(j+7)));
-      streak(shine,spark,add(spark,tip,-.38*force),.069,0xffc26a,force);
+      streak(shine,spark,add(spark,tip,-.38*force),.069,sparkColor,force);
+      if(mark){
+        const base=groundAt(add(p,tip,r*crest*(.65+.2*rng(j))),.06);
+        const axis=unit(add(tip,up,abyss?2.8:iron?1.12:.49));
+        const h=(.43+rng(j+9))*(abyss?1.63:iron?1.21:.9)*sin(PI*sqrt(k));
+        const point=add(base,axis,h);
+        if(h>.001&&!iron)shard(base,axis,h,h*.173,abyss?0xa763fa:0xc257ed,force);
+        streak(shine,point,base,.089,sparkColor,force);
+      }
     }
+    if(mark)spray(p,25,e.t,.21,r,.95,sparkColor);
     light(glow,p,2.2,edge,force);
     bounce(p,edge,force*12);
   }
@@ -574,6 +1426,157 @@ function makeCombatArt(api){
       flare(path(.09+.8*((wind*1.7+layer*.28)%1)),.34,lift,power,.24);
     }
     bounce(center,lift,power*8);
+  }
+
+  // Pose samples belong to the renderer. Keep the old footprint through the
+  // release even when a new light attack has already replaced the heavy one.
+  function guildCast(m,t){
+    const a=m.action,skin=m.site.skin;
+    if(!a||m.broken>0||m.dead){marks.delete(m);return;}
+    if(m.warn?.radius){
+      marks.set(m,{x:m.warn.x,z:m.warn.z,radius:m.warn.radius,skin,step:m.step,end:t+m.windup});
+    }else{
+      const w=marks.get(m);
+      if(w&&w.step+1===m.step&&abs(t-w.end)<.33){
+        if(!w.origin&&(skin==="thug"||skin==="guard")){
+          const pose=globalThis.GrandeFoes?.pose?.(m);
+          if(pose&&abs(t-pose.t)<.08)w.origin=pose.samples[0];
+        }
+        landings.push(w);
+      }else marks.delete(m);
+    }
+    const age=t-a.at-a.duration;
+    if(age< -a.duration||age>.25)return;
+    const pose=globalThis.GrandeFoes?.pose?.(m);
+    const live=pose?.action===a&&abs(pose.t-t)<.08?pose:null;
+    const d=[sin(m.dir),0,cos(m.dir)],side=[d[2],0,-d[0]],size=m.site.size;
+    const wind=m.warn?sat(1-m.windup/a.duration):sat(1+age/a.duration);
+    const release=out(age/.225),alpha=smooth(wind*1.58)*fade(age,.026,.243);
+    if(!alpha)return;
+    if(!m.site.ranged){
+      if(live)guildMelee(m,live,d,side,wind,age,alpha);
+      return;
+    }
+    const color=salvos[skin],abyss=skin==="rift";
+    if(!color)return;
+    const power=(a.name==="Barrage"?1:.61)*size,opacity=alpha*(.3+wind*.7);
+    const samples=live?.samples;
+    const muzzle=samples?.[0]||add(pos(m,color.height*size),d,color.reach*size);
+    const p=add(add(muzzle,d,.135*size),frame.eye,.19);
+    for(let j=1;j<(samples?.length||0);j++){
+      const start=add(samples[j],frame.eye,.11),sign=j===1?-1:1;
+      const path=u=>{
+        const v=u*(.41+.59*wind),bow=sin(PI*v);
+        const rise=abyss?.38+j*.112:j===3?-.087:.24;
+        const curl=sign*(abyss?.3+.12*j:.13)*bow;
+        return add(add(blend(start,p,v),up,size*rise*bow),side,size*curl);
+      };
+      const flow=(wind*1.85+j*.314)%1;
+      const tail=opacity*(1-release);
+      thread(solid,16,path,u=>.117*power*sin(u*PI),abyss?0x8942de:0xda5821,tail);
+      thread(shine,16,path,u=>.033*power*sin(u*PI),color.fire,tail*.84);
+      light(glow,start,.49*power,color.edge,tail*.56);
+      flare(path(flow),.193*power,color.fire,tail*.77,.33);
+    }
+    if(!abyss){
+      const r=power*(.89-.31*wind+.49*release);
+      const dial=(a,s)=>add(add(p,frame.right,r*s*cos(a)),frame.top,r*s*sin(a));
+      for(let j=0;j<12;j++){
+        const v=PI/2-TAU*j/12;
+        streak(shine,dial(v,1),dial(v,j%3?.83:.67),.05*power,j<12*wind?gold:color.fire,alpha,.6*alpha);
+      }
+      const hand=PI/2-TAU*wind;
+      streak(shine,p,dial(hand,.96),.068*power,ivory,alpha,alpha);
+      thread(shine,22,u=>dial(hand+u*PI*1.41,.96),u=>.039*power*(1-u),gold,alpha);
+    }else{
+      for(const sign of [-1,1]){
+        const path=u=>{
+          const v=(wind+release)*3.7+PI*u,r=power*sign*(1.05-.82*wind+.93*release);
+          return add(add(p,frame.right,r*cos(v)),frame.top,.84*r*sin(v));
+        };
+        thread(solid,16,path,u=>.135*power*sin(u*PI),0x8436cb,opacity);
+        thread(shine,16,path,u=>.046*power*sin(u*PI),0xffa6fc,opacity);
+      }
+    }
+    light(glow,p,1.28*power,color.edge,opacity*.68);
+    flare(p,(.12+.436*wind+.28*release)*power,color.fire,opacity*.89,.27);
+    if(age>0)spray(p,19,age,.22,power,.84,color.fire,d);
+    bounce(p,color.edge,opacity*power*2.7);
+  }
+
+  function guildSwing(m,pose,wind,age,alpha){
+    const court=m.site.skin==="guard",size=m.site.size,heavy=m.action.name==="Ground_Slam";
+    const {trace,samples}=pose,head=samples[0],off=samples[1];
+    const ink=court?0x104b74:0x56164b,tint=court?0x39caff:0xb538eb;
+    const hot=court?0xffdf81:0xff9c47,core=court?0xd1ffff:0xffbded;
+    const power=alpha*(heavy?1:.77),pop=age>=0?fade(age,.022,.14):0;
+    const point=add(head,frame.eye,(court?.045:.285)*size);
+    light(glow,point,(.36+.34*wind+.24*pop)*size,tint,power*.85);
+    flare(point,(.094+.144*wind+.225*pop)*size,core,power,.32);
+    if(court&&heavy){
+      const boss=add(off,frame.eye,.045*size);
+      flare(boss,(.088+.192*wind)*size,hot,power*(1-pop),.09);
+    }
+    if(trace.length<2)return;
+    // Catch the approach as well as contact. Let the glint die away
+    // before the guard draws the blade back across the same line.
+    const stroke=heavy?smooth((age+.169)/.056)*fade(age,.018,.17):
+      smooth((age+(court?.131:.119))/.087)*fade(age,.018,court?.122:.157);
+    if(!stroke)return;
+    const first=trace[0].t,span=pose.t-first;
+    if(span<=0)return;
+    // Sweep between timed grip and tip samples. Restore the radius through
+    // sparse samples so the ribbon follows the arc even at a low frame rate.
+    const sample=(u,offset=1)=>{
+      const at=first+span*u;
+      let i=1;
+      while(i<trace.length-1&&trace[i].t<at)i++;
+      const a=trace[i-1],b=trace[i],f=sat((at-a.t)/max(.00001,b.t-a.t));
+      const grip=blend(a.grip,b.grip,f),axis=unit(sub(blend(a.p,b.p,f),grip));
+      return add(grip,axis,hypot(...sub(a.p,a.grip))*offset);
+    };
+    const force=power*stroke;
+    const sweep=u=>sample(u);
+    strip(solid,18,0,age,u=>[sweep(u),sample(u,court?.28:.57),tint,force*u*.78,ink,0]);
+    thread(shine,18,sweep,u=>size*(court?.045:.071)*u,core,force);
+    thread(shine,15,u=>sample(u,court?.83:1.19),u=>size*.026*u,hot,force*.86);
+    if(!court)thread(mist,16,sweep,u=>size*.174*u,ink,force*.72,7,pose.t);
+    for(let j=0;j<6;j++){
+      const u=.17+rng(j+5)*.72;
+      const p=add(sample(u,.8+.39*rng(j)),up,(rng(j+12)-.5)*.34*size);
+      streak(shine,p,add(p,up,.12*size),.028*size,j%2?hot:core,force);
+    }
+    if(age>0)spray(head,court?8:14,age,.178,size*.8,.52,hot);
+  }
+  function guildMelee(m,pose,d,side,wind,age,alpha){
+    if(m.site.skin==="guard"||m.site.skin==="thug")return guildSwing(m,pose,wind,age,alpha);
+    const size=m.site.size,hound=m.site.skin==="hound";
+    const tint=hound?0xc94bff:0xff9d36,core=hound?0xe0c1ff:0xffdf88;
+    const width=size*.88,f=out((age+.069)/.144);
+    const force=alpha*fade(age,.048,.178);
+    const {trace,samples}=pose;
+    for(let j=1;j<trace.length;j++){
+      const tail=trace[j-1],head=trace[j];
+      const gain=force*fade(pose.t-head.t,.023,.123);
+      const from=add(tail.p,frame.eye,.062*size),to=add(head.p,frame.eye,.062*size);
+      streak(solid,to,from,.126*width,tint,.78*gain,.49*gain);
+      streak(shine,to,from,.047*width,core,gain,.83*gain);
+    }
+    const p=add(samples[0],frame.eye,.17*size);
+    const pop=age>=0?fade(age,.017,.101):0;
+    light(glow,p,width*(.41+wind*.26+.23*pop),tint,force);
+    flare(p,width*(.075+.208*wind+.163*pop),core,force,.62);
+    if(!f||!force)return;
+    for(const sign of [-1,1]){
+      const arc=u=>{
+        const v=u*f,bend=sin(v*PI);
+        const h=hound?sign*(.49-.47*v):.46-.51*v+sign*.142;
+        return add(add(add(p,d,v*(hound?1.11:1.08)),side,hound?sign*.31*bend:.57-1.07*v),up,h);
+      };
+      thread(solid,14,arc,u=>width*.141*sin(PI*u),tint,.84*force);
+      thread(shine,14,arc,u=>width*.055*sin(PI*u),core,force);
+      if(age>0)spray(arc(.82),6,age,.17,.84,.51,core,d,.69);
+    }
   }
 
   function enemyCast(m,t){
@@ -624,8 +1627,32 @@ function makeCombatArt(api){
       const spark=add(path(f),across,sign*.16*f);
       streak(shine,spark,add(spark,d,-.18),.038,ivory,1-f);
     }
-    light(glow,q,.93*size,color.edge,.82);
-    if(kind==="warden"){
+    const city=kind==="rift"||kind==="clock";
+    light(glow,q,(city?.796:.93)*size,color.edge,city?.59:.82);
+    if(kind==="rift"){
+      const point=at(.52,0),heel=at(-.41,0);
+      for(const sign of [-1,1]){
+        const ridge=at(-.07,.222*sign),spur=at(-.51,.345*sign);
+        solid.face(point,ridge,heel,ivory,1,sign<0?0x6336be:color.edge,color.ink);
+        solid.face(ridge,heel,spur,0xc385ff,1,color.ink,color.edge);
+        streak(shine,point,ridge,.066,0xacebff,1,.34);
+        const barb=u=>at(-.13-.59*u,sign*(.185+.14*sin(u*2.7)+.075*u));
+        thread(shine,6,barb,u=>.05*(1-u),0xfa87ff,.95);
+      }
+      streak(shine,point,heel,.093,color.fire,1,.24);
+    }else if(kind==="clock"){
+      // An escapement: the hand leads, two broken gilt crescents trail the pivot.
+      const needle=at(.59,0),pivot=at(-.105,0);
+      for(const sign of [-1,1]){
+        const flank=at(.166,sign*.124);
+        solid.face(needle,flank,pivot,ivory,1,sign<0?0xa74019:gold,color.edge);
+        const bow=u=>at(.276*cos(.42+u*2.59)-.105,sign*.276*sin(.42+u*2.59));
+        thread(solid,9,bow,.075,color.ink,1,0);
+        thread(shine,9,bow,u=>.064-.042*u,0xffd266,1);
+        streak(shine,flank,needle,.067,0xffe18c,1);
+      }
+      light(shine,pivot,.248,0x23fbff,.77);
+    }else if(kind==="warden"){
       // Four points of lantern glass around a white-hot spark.
       const star=(a,r)=>at(cos(a)*r,sin(a)*r);
       for(let j=0;j<4;j++){
@@ -673,14 +1700,16 @@ function makeCombatArt(api){
       thread(shine,12,edge,u=>.045*sin(PI*u),color.fire,1);
     }
     const heart=add(q,eye,.035);
-    light(shine,heart,.35,color.fire,.89);
-    streak(shine,heart,at(-.64,0),.12,ivory,.94);
+    light(shine,heart,city?.246:.35,color.fire,city?.65:.89);
+    streak(shine,heart,at(-.64,0),city?.085:.12,ivory,city?.8:.94);
     if(homing)flare(heart,.39,ivory,.94,phase*.24);
   }
 
   function enemyHit(e){
-    const k=e.t/e.life,guard=e.kind==="block";
-    const edge=guard?0x65dfff:0xff542d,core=guard?0xc0ffff:0xffcc76;
+    const k=e.t/e.life,guard=e.barrier;
+    const amber=guard&&knibbs;
+    const edge=amber?0xffb136:guard?0x65dfff:0xff542d;
+    const core=amber?0xffecad:guard?0xc0ffff:0xffcc76;
     const p=add(pos(e,1.11),frame.eye,.57);
     const f=out(k*1.58),a=fade(k,.13,.82);
     const r=(guard?1.08:.78)*(.22+f);
@@ -689,7 +1718,7 @@ function makeCombatArt(api){
         const v=j*PI*.5+.36*f+u*(guard?1.49:1.07);
         return add(add(p,frame.right,cos(v)*r),frame.top,sin(v)*r*.83);
       };
-      thread(solid,9,arc,u=>.115*(1-u)*a,guard?0x18395c:0x751528,.94*a);
+      thread(solid,9,arc,u=>.115*(1-u)*a,amber?0x572409:guard?0x18395c:0x751528,.94*a);
       thread(shine,9,arc,u=>.061*(1-u),core,a);
     }
     flare(p,1.11*(1-k),core,fade(k,.018,.44),-.47);
@@ -697,13 +1726,106 @@ function makeCombatArt(api){
     spray(p,guard?22:16,e.t,e.life,1.63,1.02,edge,null,.82);
   }
 
+  // Each drop owns one receipt, but travels as two to four clustered sparks.
+  // Recompute the tail from the same current destination to support dodging.
+  function essence(drop,player,c){
+    const split=.12,n=2+Math.floor(3*rng(drop.sx*3.71+drop.sz)),age=drop.age;
+    const from=pos({x:drop.sx,z:drop.sz},.65);
+    const chest=add(pos(player,1.31),frame.eye,.48);
+    for(let j=0;j<n;j++){
+      const d=radial(j*TAU/n+drop.sx),spread=.61+.62*rng(j+drop.sz);
+      const at=t=>{
+        const u=sat((t-split)/(drop.life-split)),b=out(t/split)*(1-u*u);
+        const h=(.47+.69*rng(j+drop.sx))*b+.91*sin(PI*u);
+        return add(add(blend(from,chest,u*u),d,spread*b),up,h);
+      };
+      const q=at(age),r=.142+.056*sin(age*9+j*3);
+      const trail=u=>at(max(0,age-u*.092));
+      thread(glow,9,trail,u=>.212*(1-u),c,.73);
+      thread(shine,9,trail,u=>.059*(1-u),c,.96);
+      light(mist,q,r*1.91,c,.94);
+      light(glow,q,r*4.43,c,.92);
+      light(shine,q,r*1.39,ivory,.97);
+      flare(q,r*1.81,c,.89,j-age*3);
+    }
+  }
+  function gain(e){
+    const c=RGB(e.color||"#ffdc71"),a=1-e.t/e.life,p=add(pos(e,1.31),frame.eye,.52);
+    light(glow,p,1.24,c,.81*a);
+    flare(p,.73,c,a,.18);
+  }
+
+  // Spell gestures leave short traces from the actual FK/IK hand samples.
+  // This pass adds no projectiles, target searches or combat timers.
+  function barrier(s){
+    const p=s.player;
+    if(!(p?.barrierTime>0))return;
+    const a=sat(p.barrierTime*3.18),t=s.time,c=ric?cyan:gold,at=pos(p,.06);
+    const blade=p.barrierBlade;
+    if(ric&&blade?.base&&blade.tip){
+      const edge=u=>blend(blade.base,blade.tip,u);
+      thread(glow,11,edge,.17,blue,.56*a);
+      thread(shine,11,edge,.049,cyan,.81*a);
+      flare(edge(.84+.16*sin(6*t)),.24,cyan,.69*a,t);
+    }
+    for(let j=0;j<(ric?9:5);j++){
+      const k=(rng(j)+t*(.77+.41*rng(j+3)))%1;
+      const yaw=j*2.4-2.83*t;
+      const q=add(add(at,radial(yaw),.52+.17*rng(j+14)),up,.18+.78*k);
+      const f=sin(PI*k)*a;
+      streak(shine,q,add(add(q,radial(yaw+PI*.5),.095),up,-.16),.033,c,f);
+      if(ric)flare(q,.089+.052*rng(j),ivory,f,t+j);
+    }
+  }
+  function handLight(s){
+    const g=s.player?.gesture,last=g?.trace?.at(-1),cue=g?.cue;
+    if(!cue||s.aim||g.spell==null)return;
+    const t=s.time-g.at,i=g.spell,dir=[sin(g.yaw),0,cos(g.yaw)];
+    const release=cue.releaseAt??cue.launchDelay??.12;
+    const tip=cue.gatherPoint||g.hand||cue.hand||last?.tip||last?.right;
+    if(t<0||t>max(.38,release+.16))return;
+    const c=tint(i),k=sat(t/max(.001,release));
+    if(ric&&i===6&&t<cue.sk.delay){
+      const at=cue.origin||tip||pos(s.player,1.36);
+      const f=sat((t-min(.105,release))/(max(.11,cue.sk.delay)-min(.105,release)));
+      const centre=blend(at,groundAt([cue.X,0,cue.Z],1.24),f);
+      const w=.18+.83*out(k)+3.37*f*f;
+      models?.put("wheel",centre,w,w,w,t*16,-.42-1.1*f,0,t,.47);
+      if(f>0)thread(shine,14,u=>blend(at,centre,u),u=>.128*u,purple,.69*fade(f,.56,1));
+    }
+    if(!tip)return;
+    gatherAt(tip,dir,k,c,!ric&&i===6?1.73:.94);
+    if(i===2||ric&&i===3){
+      const trail=cue.trace||g.trace;
+      if(!trail||trail.length<2||!last?.tip||!last.base)return;
+      const f=out(t*14)*fade(t,release+.052,release+.19);
+      const path=(u,s)=>{
+        const n=u*(trail.length-1),j=min(trail.length-2,Math.floor(n)),a=trail[j],b=trail[j+1];
+        return blend(blend(a.base||a.right,a.tip||a.right,s),blend(b.base||b.right,b.tip||b.right,s),n-j);
+      };
+      strip(solid,24,0,t,u=>[path(u,1),path(u,.43),ivory,f*u,c,.025]);
+      thread(shine,24,u=>path(u,1),u=>.072*u,c,f);
+    }
+    if(t>release+.12)return;
+    if(ric&&(i===4||i===7)){
+      const v=unit(cross(dir,up)),theta=6*t,r=.097+.23*k;
+      const ring=u=>add(add(tip,v,cos(theta+TAU*u)*r),up,sin(theta+TAU*u)*r);
+      const a=out(k*2.3)*fade(t,release,release+.12);
+      thread(shine,24,ring,.023,c,a);
+      for(let j=0;j<4;j++)streak(shine,ring(j*.25),ring(j*.25+.25),.021,gold,.76*a);
+    }
+  }
   const sources=new Map();
   function field(s){
     const t=s.time;
     sources.clear();
+    landings.length=0;
+    if(hero){handLight(s);barrier(s);}
     for(const m of s.mobs||[]){
       if(s.shots?.length&&m.site.ranged)sources.set(m.site.id,m.site);
-      enemyCast(m,t);
+      if(m.site.skin)guildCast(m,t);
+      else enemyCast(m,t);
+      if(ric&&m.rooted>0&&!m.dead)bind(m,t);
     }
     for(const o of s.shots||[]){
       const d=unit([o.dx,0,o.dz]);
@@ -715,6 +1837,7 @@ function makeCombatArt(api){
     }
     for(const drop of s.drops||[]){
       const c=RGB(Coast.resources[drop.loot].color),a=t-drop.spawnAt;
+      if(drop.life>.12&&s.player){essence(drop,s.player,c);continue;}
       const h=.84+.2*sin(t*6)+.6*sin(PI*sat(a/.29));
       const q=pos(drop,h),tip=add(q,up,.39),b=add(q,up,-.37);
       light(glow,q,1.02,c,.81);
@@ -733,12 +1856,12 @@ function makeCombatArt(api){
       }
     }
   }
-  const handlers={pulse,wandArc,blade,spear,contact,vortex,fan,meteor,blast,burn,thorns:spines,shatter:spines,evade,
-    break:scatter,ward:scatter,block:enemyHit,wound:enemyHit,release:scatter,ring:scatter,
+  const handlers={pulse,wandArc,blade,spear,contact,vortex,fan,meteor,blast,burn,residue,thorns:spines,shatter:spines,evade,
+    break:scatter,ward,gain,wound:enemyHit,release:scatter,ring:scatter,
     bolt(e){
       const p=pos(e,.57),q=groundAt([e.X,0,e.Z],.41),d=sub(q,p);
       const f=sat(e.t/e.life);
       enemy(blend(p,q,f),unit(d),"ray",false,e.t,min(1.79,hypot(...d)*f));
     }};
-  return {draw(e){handlers[e.kind]?.(e);},field};
+  return {draw(e){handlers[e.kind]?.(e);},field,ric,tint,charm,seal,compression,heavyShot,heavyImpact};
 }

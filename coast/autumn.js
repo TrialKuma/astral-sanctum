@@ -181,6 +181,7 @@ const AutumnCoast=(()=>{
         for(let j=0;j<28;j++){
           const X=x+(r()-.5)*2.16,Z=z+r()-.5,Y=Coast.height(port,X,Z)-.035;
           const height=h*(r()*.77+.54),bend=(.14+.55*r())*height,w=.023+r()*.037;
+          if(CoastArt.onPaving(X,Z,.08))continue;
           const i=vertex(X-w*.62,Y,Z,up,col,.29);
           vertex(X+w*.62,Y,Z+.01,up,col,.42);
           vertex(X+bend,Y+height,Z-.03,up,col,1.28);

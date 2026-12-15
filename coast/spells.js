@@ -2,12 +2,19 @@
 
 // The campaign has its own card catalogue. The historic arena prototypes are standalone.
 window.Rift = (() => {
+  const campaign=window.Grande;
   const elements = {fire:"火", ice:"冰", wind:"风"};
   const colors = {fire:"#ff914b", ice:"#74d8ff", wind:"#7de8bb"};
-  const types = {blunt:"打击", pierce:"穿刺", slash:"斩击",magic:"法术",guard:"防护"};
+  if(campaign){
+    Object.assign(elements,{earth:"土",dark:"暗"});
+    Object.assign(colors,{earth:"#f6b54c",dark:"#bd8aff"});
+  }
+  const palette=campaign?.palette||Object.keys(elements);
+  const types = {blunt:"打击", pierce:"穿刺", slash:"斩击",magic:"法术"};
   // Tags describe a hit, independently of which coloured orbs paid for it.
   const tagNames={basic:"普攻",skill:"技能",slash:"斩击",pierce:"穿刺",blunt:"打击",
-    magic:"法术",fire:"火",ice:"冰",wind:"风",guard:"护盾"};
+    magic:"法术",fire:"火",ice:"冰",wind:"风"};
+  Object.assign(tagNames,elements);
   const base = [
     {name:"爆裂炎弹",cost:["fire","fire"],elements:["fire"],type:"blunt",shape:"circle",range:11,radius:2.8,
       baseDamage:46,breakPower:32,delay:.32,tint:"#ff8a3d",role:"爆炸击退"},
@@ -15,7 +22,7 @@ window.Rift = (() => {
       baseDamage:38,breakPower:56,ignoreDefense:true,speed:37,tint:"#77dcff",role:"贯穿削韧"},
     {name:"新月风刃",cost:["wind","wind"],elements:["wind"],type:"slash",shape:"line",range:11,width:3.2,
       baseDamage:41,breakPower:22,speed:19,tint:"#76efbf",role:"宽幅贯穿"},
-    {name:"凝霜护盾",cost:["ice","ice"],elements:["ice"],type:"guard",shape:"self",range:0,radius:4,
+    {name:"凝霜障壁",cost:["ice","ice"],elements:["ice"],type:"blunt",barrier:true,shape:"self",range:0,radius:4,
       baseDamage:0,breakPower:0,tint:"#84e5ff",role:"护体震退"},
     {name:"凛风聚涡",cost:["wind","ice"],elements:["wind","ice"],type:"slash",shape:"circle",range:11,radius:3.6,
       baseDamage:8,breakPower:9,duration:2,tint:"#84f3ef",role:"聚怪减速"},
@@ -33,43 +40,51 @@ window.Rift = (() => {
     speed:["飞行速度","米/秒",1,200],angle:["扇形角度","°",1,179],
     delay:["首次命中","秒",.03,10],duration:["持续时间","秒",.05,60],interval:["命中间隔","秒",.05,10],
     hits:["陨星数量","次",1,24],burnPower:["灼烧伤害 / 首击","×",0,10],burnPoise:["灼烧击溃力 / 首击","×",0,10],
-    shieldRatio:["护盾 / 生命上限","×",.01,20],push:["击退距离","米",0,15],
+    push:["击退距离","米",0,15],
     slow:["减速持续","秒",0,30],slowSpeed:["减速后移速","米/秒",0,4.2],pull:["牵引速度","米/秒",0,35]
   };
   // A cast keeps its original card. Editing only changes the next cast.
   const overrides=[
-    {push:1.22},{slow:2.2,slowSpeed:1.8},{},{push:2.65,shieldRatio:.45,duration:8},
+    {push:1.22},{slow:2.2,slowSpeed:1.8},{},{push:2.65,duration:6},
     {slow:.38,slowSpeed:1.8,pull:6.2,interval:.4},{push:2.15},
     {interval:.5,burnPower:.09,burnPoise:.04},{}
   ];
+  const order=campaign?.order||base.map((_,i)=>i),starter=order[0];
+  const index=id=>base.findIndex(sk=>sk.id===id);
+  campaign?.cards(base,overrides);
+  if(campaign){
+    rules.brokenBonus=["本技能对击溃目标额外增伤","%",0,10000];
+    rules.critChanceBonus=["本技能额外暴击率","%",0,100];
+    rules.haste=["佩剑攻速","%",0,500];
+    rules.hits[0]="命中次数";rules.radius[3]=35;
+  }
   const fields=base.map((sk,i)=>{
-    Object.assign(sk,{id:"S0"+(i+1),recovery:.28},overrides[i]);
+    Object.assign(sk,{id:campaign?(order.includes(i)?campaign.cardId(i):"unused"+i):"S0"+(i+1),recovery:.28},overrides[i]);
     sk.heat=8;sk.ignoreDefense??=false;
-    return Object.keys(rules).filter(k=>sk[k]!=null&&!(k==="range"&&sk.shape==="self"));
+    return Object.keys(rules).filter(k=>sk[k]!=null&&!(k==="range"&&!sk.range));
   });
   const skills=[];
   function params(sk,i){
     const p={cost:[...sk.cost],ignoreDefense:sk.ignoreDefense};
-    if(sk.type!=="guard"){p.elements=[...sk.elements];p.type=sk.type;}
+    p.elements=[...sk.elements];p.type=sk.type;
     for(const k of fields[i])p[k]=sk[k];
     return [sk.id,p];
   }
-  const getConfig=(arr=skills)=>Object.fromEntries(arr.map(params));
+  const getConfig=(arr=skills)=>Object.fromEntries(order.map(i=>params(arr[i],i)));
   const defaults=()=>getConfig(base);
   const ticks=sk=>sk.hits??(sk.interval?1+Math.floor((sk.duration+1e-8)/sk.interval):1);
   function makeSkill(i,p){
     const src=base[i],sk={...src};
+    if(!order.includes(i))return {...sk,inactive:true};
     const check=(ok,msg)=>{if(!ok)throw Error(src.id+" · "+src.name+"　"+msg);};
-    const colorsOK=a=>Array.isArray(a)&&a.length>0&&a.every(k=>typeof k==="string"&&Object.hasOwn(elements,k));
+    const colorsOK=a=>Array.isArray(a)&&a.length>0&&a.every(k=>typeof k==="string"&&palette.includes(k));
     check(p&&typeof p==="object"&&colorsOK(p.cost)&&p.cost.length<=4,"耗珠应为 1–4 颗");
     sk.cost=[...p.cost];
     check(typeof p.ignoreDefense==="boolean","请指定是否无视防御");
     sk.ignoreDefense=p.ignoreDefense;
-    if(sk.type!=="guard"){
-      check(colorsOK(p.elements)&&new Set(p.elements).size===p.elements.length,"请选择伤害元素");
-      check(["blunt","pierce","slash"].includes(p.type),"请选择伤害类型");
-      sk.type=p.type;sk.elements=[...p.elements];
-    }
+    check(colorsOK(p.elements)&&new Set(p.elements).size===p.elements.length,"请选择伤害元素");
+    check(["blunt","pierce","slash"].includes(p.type),"请选择伤害类型");
+    sk.type=p.type;sk.elements=[...p.elements];
     for(const k of fields[i]){
       const v=p[k],[label,unit,min,max]=rules[k];
       check(Number.isFinite(v)&&v>=min&&v<=max&&(k!=="hits"||Number.isInteger(v)),label+"需在 "+min+"–"+max+" "+unit+" 内");
@@ -77,26 +92,69 @@ window.Rift = (() => {
     }
     if(sk.duration&&sk.interval)check(sk.duration>=sk.interval&&ticks(sk)<=121,"持续时间至少覆盖一次间隔，最多 120 次后续命中");
     sk.tags=["skill","magic",sk.type,...sk.elements];
-    const percent=n=>+((n||0)*100).toFixed(2)+"%";
     sk.desc=[
       `火球在 ${sk.delay} 秒后炸裂，震退半径 ${sk.radius} 米内的敌人。`,
       `冰枪贯穿直线上的猎物，${sk.slow?"使其减速 "+sk.slow+" 秒。":"削减韧性。"}`,
       `挥出宽 ${sk.width} 米的月牙风刃，切穿整列猎物。`,
-      `震退周身 ${sk.radius} 米内的敌人，获得最大生命 ${percent(sk.shieldRatio)} 的护盾，持续 ${sk.duration} 秒。`,
+      `震退周身 ${sk.radius} 米内的敌人，获得障壁，持续 ${sk.duration} 秒。`,
       `风眼持续 ${sk.duration} 秒，牵引圈内猎物，每 ${sk.interval} 秒造成伤害。`,
       `烈焰扫过前方 ${sk.angle}°，将敌人震退 ${sk.push} 米。`,
       `${sk.delay} 秒后陨石砸落，留下持续 ${sk.duration} 秒的灼烧区。`,
       `连续降下 ${sk.hits} 枚陨星，每次独立计算暴击与超暴击。`
     ][i];
+    if(campaign)sk.desc=({
+      N01:"选点聚爆，震退范围内目标。",
+      N02:"剑气横斩，贯穿整排目标并染色。",
+      N03:"震踏造成土伤，震退周身目标并获得障壁。",
+      N04:"向前方扇面连射 "+sk.hits+" 发火风弹。",
+      N05:"流沙持续牵引、减速范围内目标。",
+      N06:"直线贯穿，对已击溃目标额外增伤 "+sk.brokenBonus+"%。",
+      N07:"鸣枪标记目标区域，连续轰击 "+sk.hits+" 次。",
+      R01:"领域内持续暗蚀并减速。",
+      R02:"寒爆震退目标并获得障壁，佩剑攻速提高 "+sk.haste+"%。",
+      R03:"连发 "+sk.hits+" 道贯穿符，令目标"+(sk.slowSpeed?"减速":"定身")+" "+sk.slow+" 秒。",
+      R04:"向扇区内目标连射 "+sk.hits+" 发高暴击诡弹。",
+      R05:"剑轮旋切，持续牵引目标。",
+      R06:"在自身周围引爆深渊裂隙。"
+    })[sk.id];
     return sk;
   }
-  const storageKey="astral-coast-spells-v1";
+  const storageKey=campaign?campaign.storage+"spells":"astral-coast-spells-v1";
   function compile(config){return base.map((sk,i)=>makeSkill(i,config?.[sk.id]));}
   function encode(config){return JSON.stringify({version:1,skills:getConfig(compile(config))},null,2);}
+  // v0.7 stored a full snapshot, even for a single edited field. Upgrade only
+  // actual overrides and let untouched fields inherit the new skill designs.
+  const oldDefaults={
+    N02:{breakPower:40,speed:19},
+    N03:{baseDamage:0,breakPower:0,radius:4,duration:8},
+    N04:{type:"slash",baseDamage:74,breakPower:58},
+    N05:{type:"slash",radius:3.6},
+    N06:{type:"blunt",breakPower:78,range:11,delay:0.45},
+    R02:{baseDamage:0,breakPower:0,radius:4},
+    R03:{baseDamage:46,breakPower:60,range:12.5,speed:37,slow:1.8},
+    R05:{type:"blunt",radius:5},
+    R06:{radius:22,delay:0.42},
+    S04:{duration:8}
+  };
+  function migrateSkills(old){
+    if(!Object.hasOwn(old?.[base[3].id]||{},"shieldRatio"))return old;
+    const data=defaults();
+    for(const [id,card] of Object.entries(data)){
+      const saved=old[id];
+      if(!saved||typeof saved!=="object"||Array.isArray(saved))throw Error("缺少技能 "+id);
+      for(const key of Object.keys(card)){
+        if(!Object.hasOwn(saved,key)||oldDefaults[id]?.[key]===saved[key])continue;
+        // Single hits became salvos. Preserve total power before rounding.
+        const split=(id==="N04"||id==="R03")&&(key==="baseDamage"||key==="breakPower");
+        card[key]=split&&Number.isFinite(saved[key])?saved[key]/card.hits:saved[key];
+      }
+    }
+    return data;
+  }
   function decode(json){
     const file=JSON.parse(json);
     if(file?.version!==1)throw Error("请导入第 1 版技能配置");
-    return getConfig(compile(file.skills));
+    return getConfig(compile(migrateSkills(file.skills)));
   }
   function configure(config){
     const next=compile(config);
@@ -115,7 +173,7 @@ window.Rift = (() => {
   // applicable factor once, independently of their cost in orbs.
   function affinityKind(action,target){
     if(!target||target==="none"||!action?.elements||!action.baseDamage)return "normal";
-    const opposite={fire:"ice",ice:"fire"};
+    const opposite={fire:"ice",ice:"fire",earth:"wind",wind:"earth"};
     if(action.elements.includes(opposite[target]))return "weak";
     return action.elements.every(e=>e===target)?"resist":"normal";
   }
@@ -175,12 +233,16 @@ window.Rift = (() => {
     const n=method==="floor"?Math.floor(value):method==="ceil"?Math.ceil(value):Math.round(value);
     return Math.max(minimum,n);
   }
-  function incoming(power,tier,rules,shield=0,armorMult=rules.formula.armorMult){
+  function incoming(power,tier,rules,barrier=false,armorMult=rules.formula.armorMult){
     const {formula:f,world}=rules;
     const tierFactor=1+(tier-1)*world.powerRate/100;
-    const raw=power*tierFactor*armorMult;
-    const total=roundHit(raw,f.rounding,f.minIncoming),absorbed=Math.min(shield,total);
-    return {power,tierFactor,raw,total,absorbed,damage:total-absorbed};
+    const barrierFactor=barrier?(100-f.barrierReduction)/100:1;
+    const raw=power*tierFactor*armorMult*barrierFactor;
+    const damage=roundHit(raw,f.rounding,f.minIncoming);
+    return {power,tierFactor,armorMult,barrierFactor,raw,damage};
+  }
+  function critChance(st,action){
+    return Math.min(st.critCap??1,st.critRate+(action.critChanceBonus||0)/100);
   }
   // The red rate is dealt in points. Consume only the budget actually spent
   // clearing red before applying the yellow rate to the remainder.
@@ -195,17 +257,17 @@ window.Rift = (() => {
     const defenseFactor=broken||action.ignoreDefense?1:1-defense;
     const kind=affinityKind(action,target);
     const elementFactor=elementRate(st,kind),breakFactor=broken?st.breakMult:1;
+    const punishFactor=broken?1+(action.brokenBonus||0)/100:1;
     const critFactor=crit?st.critMult:1,superFactor=crit&&superCrit?st.sCritMult:1;
     const panel=base>0?(base+flat)*mult*attack:0;
-    const raw=panel*defenseFactor*elementFactor*breakFactor*critFactor*superFactor;
+    const raw=panel*defenseFactor*elementFactor*breakFactor*punishFactor*critFactor*superFactor;
     const bp=basic?st.baseBreakPower*action.breakScale:action.breakPower;
     const budget=poise*st.poiseEff*bp*(basic?1:st.skillMult*st.skillBreakMult);
     const spent=basic&&!broken?Math.min(red,budget*st.redRate):0;
     const left=red<=0?budget:st.redRate>0?Math.max(0,budget-spent/st.redRate):0;
     const toughness=broken?0:basic?spent+left*st.goldRate:budget;
-    const shield=action.type==="guard"?Math.round(st.maxHp*action.shieldRatio):0;
-    return {tags,matches,base,flat,percent,more,attack,mult,affinity:kind,defenseFactor,elementFactor,breakFactor,critFactor,superFactor,
-      panel,raw,bp,outgoing:st.atkMult,damage:roundHit(raw,st.rounding,st.minDamage),shield,poise:toughness,spent,budget};
+    return {tags,matches,base,flat,percent,more,attack,mult,affinity:kind,defenseFactor,elementFactor,breakFactor,punishFactor,critFactor,superFactor,
+      panel,raw,bp,outgoing:st.atkMult,damage:roundHit(raw,st.rounding,st.minDamage),poise:toughness,spent,budget};
   }
-  return {incoming,roundHit,elements,colors,types,skills,tagNames,affinity,summary,ticks,tuning,resolveDamage,aim,drag,contains,flick,flickRule};
+  return {palette,order,index,starter,incoming,critChance,roundHit,elements,colors,types,skills,tagNames,affinity,summary,ticks,tuning,resolveDamage,aim,drag,contains,flick,flickRule};
 })();

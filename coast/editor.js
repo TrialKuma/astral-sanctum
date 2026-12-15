@@ -2,27 +2,27 @@
 
 function createSpellEditor({dialog,game,pause,resume,apply}){
   const cfg=Rift.tuning,stock=cfg.defaults(),{portrait,crest}=TideMarks;
-  const targets={none:"sand-pack",ice:"harbor-bellcrab",fire:"dock-stag",wind:"chime"};
-  const list=Rift.skills.map(s=>s.id),colors=Object.keys(Rift.elements);
+  const targets={none:"sand-pack",ice:"harbor-bellcrab",fire:"dock-stag",wind:"west-pack",dark:"patrol-5",earth:"east-pack"};
+  const list=Rift.skills.map(s=>s.id),colors=Rift.palette;
   const by=sel=>dialog.querySelector(sel),all=sel=>Array.from(dialog.querySelectorAll(sel));
   const fmt=n=>Number(n.toFixed(2)).toLocaleString("zh-CN",{maximumFractionDigits:2});
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-  let draft,initial,pick=0,target="none",phase="guarded",session=0;
-  const B=CoastBalance,original=B.defaults(),arms=["blade","spear","wand"];
+  let draft,initial,pick=Rift.starter,target="none",phase="guarded",session=0;
+  const B=CoastBalance,original=B.defaults(),arms=Object.keys(B.weapons());
   const pages={hero:"角色",weapon:"武器",skill:"技能",formula:"公式",growth:"成长",mob:"怪物"};
   const groups={hero:["hero","motion","combat","tags"],weapon:arms,growth:["growth","extra","world"]};
-  const selected={hero:"hero",growth:"growth",weapon:"blade",mob:"site/dock-salt"};
+  const selected={hero:"hero",growth:"growth",weapon:Grande.primary,mob:"site/dock-salt"};
   const values={
     hero:"攻击力决定普攻伤害，击溃力决定普攻削槽。魔力同时强化卡片攻击力和击溃力。",
     motion:"滑动时限内移动达到指定距离触发翻滚，每次按住摇杆最多一次。瞄准拖距越大，拖到最远需要的距离越长。",
     combat:"技能将黄槽染红，普攻优先消耗红槽。击溃时防御清零并应用全局击溃增伤。暴击和超暴击仍按猎区阶段解锁。",
-    tags:"同一次命中会加算所有匹配的标签。法杖普攻同时匹配普攻与法术。",
+    tags:"同一次命中会加算所有匹配的标签。佩剑普攻同时匹配普攻与斩击。",
     growth:"每枚精华增加的属性，调整后按已拥有的数量重新计算。移速加成按数量递减。",
     extra:"每枚精华提供的伤害标签加成。概率上限只限制成长部分，保留更高的基础值。",
     world:"每次升阶，生命乘以设定倍率。其余增量按第一阶的数值累加。",
-    blade:"短刃交替快斩。攻击力影响扣血，击溃力影响削槽。",
-    spear:"长矛优先命中近处目标，攻击力和击溃力对所有贯穿目标分别生效。",
-    wand:"光弹离杖后保留原有伤害。施法时的魔力同时强化卡片攻击力和击溃力。"
+    blade:"佩剑交替快斩。攻击力影响扣血，击溃力影响削槽。",
+    spear:Grande.ric?"咒符普攻削韧后追加染色，切回佩剑可快速刮除。":"长矛优先命中近处目标，攻击力和击溃力对所有贯穿目标分别生效。",
+    wand:"弹丸离膛后保留原有伤害。施法时的魔力同时强化卡片攻击力和击溃力。"
   };
   let data,started,tab="hero",section,replaceProfile;
   const isArm=()=>tab==="weapon";
@@ -44,7 +44,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
         <div class="target-choice"><span>试算目标</span>${Object.keys(targets).map(k=>
           `<button data-dummy="${k}">${crest(k)}${Rift.elements[k]||"无"}</button>`).join("")}</div>
         <div class="target-choice tune-phase"><button data-phase="panel">面板</button><button data-phase="guarded">未击溃</button><button data-phase="broken">已击溃</button></div>
-        <div id="tune-rows" aria-label="八个技能的伤害对比"></div>
+        <div id="tune-rows" aria-label="角色技能的伤害对比"></div>
         <p class="tune-legend"></p></div>
       </div>
       <section class="tune-active">
@@ -85,7 +85,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
       <h3>普攻对比 <small>当前精华 · 不计暴击</small></h3>
       <div class="base-weapons"><div class="base-head"><span>武器</span><span>面板</span><span>未击溃</span><span>击溃后</span></div>
       ${arms.map(id=>`<button data-compare="${id}" aria-pressed="${id===selected.weapon}">
-        <img src="./art/tide-v07/${id}.png" alt=""><span>${B.sections[id].name}</span><b></b><b></b><b></b></button>`).join("")}</div>
+        ${GrandeInsignia.weapon(id)}<span>${B.sections[id].name}</span><b></b><b></b><b></b></button>`).join("")}</div>
       <button data-open-formula class="quick-formula"></button>
       <div class="base-summary"></div>
       <button class="formula-example orb-entry" data-open-formula="orbs">普攻产珠率<span>调整 ›</span></button>
@@ -171,8 +171,8 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
   function renderSkills(){
     const sk=Rift.skills[pick],p=draft[sk.id];
     rows.innerHTML=`<div class="tune-columns"><span>技能</span><span>攻击力 / 击溃力</span><span>全中</span><span>每珠</span></div>`+
-      list.map((id,i)=>`<button data-pick="${i}" aria-pressed="${i===pick}" aria-label="${id} ${Rift.skills[i].name}">
-        ${portrait(i)}<span><small>${id}</small>${Rift.skills[i].name}</span><span></span><span></span><span></span>
+      Rift.order.map(i=>`<button data-pick="${i}" aria-pressed="${i===pick}" aria-label="${list[i]} ${Rift.skills[i].name}">
+        ${portrait(i)}<span><small>${list[i]}</small>${Rift.skills[i].name}</span><span></span><span></span><span></span>
       </button>`).join("");
     params.innerHTML=infoBar(sk.id+"　"+sk.name)+`
       <button class="skill-formula" data-open-formula>查看伤害公式 ›</button>
@@ -199,25 +199,24 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     by(".skill-nav .tune-legend").textContent=`${st.weapon.name} · 魔力 ${fmt(st.magic*100)}% · ${sample?.name||"模拟目标"}　${phase==="panel"?"不计元素与防御":phase==="broken"?"防御清零 · 击溃伤害 ×"+fmt(st.breakMult):"防御 "+fmt(st.enemyDefense*100)+"%"}　全中不计暴击`;
     let error="";
     const rowNodes=all("[data-pick]");
-    for(const [i,id] of list.entries()){
-      const p=draft[id],row=rowNodes[i];
+    for(const [j,i] of Rift.order.entries()){
+      const id=list[i],p=draft[id],row=rowNodes[j];
       const edited=!same(p,initial[id]);
       row.classList.toggle("edited",edited);
       try{
-        const sk=cfg.makeSkill(i,p),guard=sk.type==="guard"&&!sk.baseDamage&&!sk.breakPower;
+        const sk=cfg.makeSkill(i,p);
         const {hit,total,n,pulse,poise}=Rift.summary(st,sk,options);
-        const value=guard?hit.shield:total;
+        const value=total;
         row.children[2].textContent=fmt(sk.baseDamage)+" / "+fmt(sk.breakPower);
-        row.children[3].textContent=(guard?"盾 ":"")+fmt(value);
+        row.children[3].textContent=fmt(value);
         row.children[4].textContent=fmt(value/sk.cost.length);
         if(i!==pick)continue;
-        const old=Rift.summary(game().stats(),Rift.skills[i],{...options,defense:phase==="panel"?0:game().stats().enemyDefense}),before=guard?old.hit.shield:old.total;
+        const old=Rift.summary(game().stats(),Rift.skills[i],{...options,defense:phase==="panel"?0:game().stats().enemyDefense}),before=old.total;
         const delta=value-before;
-        const expr=guard?`最大生命 ${st.maxHp} × ${fmt(sk.shieldRatio)}`:
-          sk.burnPower!=null?`${hit.damage} ＋ ${pulse.damage} × ${n-1} 次灼烧`:
+        const expr=sk.burnPower!=null?`${hit.damage} ＋ ${pulse.damage} × ${n-1} 次灼烧`:
           `${hit.damage} × ${n} 次命中`;
-        const factor=guard?`持续 ${sk.duration} 秒`:`${sk.ignoreDefense?"无视防御":"防御后 ×"+fmt(hit.defenseFactor)} · 元素 ×${fmt(hit.elementFactor)} · 染色 ${fmt(poise)}`;
-        by("#tune-readout").innerHTML=`<div><small>${guard?"护盾值":"全中伤害"}</small>
+        const factor=`${sk.ignoreDefense?"无视防御":"防御后 ×"+fmt(hit.defenseFactor)} · 元素 ×${fmt(hit.elementFactor)} · 染色 ${fmt(poise)}${sk.barrier?" · 障壁 "+sk.duration+" 秒":sk.brokenBonus?" · 技能击溃额外 ×"+fmt(hit.punishFactor):sk.critChanceBonus?" · 暴击率 "+fmt(Rift.critChance(st,sk)*100)+"%":""}`;
+        by("#tune-readout").innerHTML=`<div><small>全中伤害</small>
           <strong>${fmt(value)}</strong><span class="${delta<0?"adv-down":"adv-up"}">${delta?(delta>0?"+":"")+fmt(delta):"与当前相同"}</span></div>
           <div>${expr}<br>${factor}</div>`;
       }catch(err){
@@ -275,7 +274,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
       const found=siteOf(sim.target);
       if(!found)throw Error("没有该属性的猎物，换一个试算目标。");
       return {fromFormula:true,weapon:selected.weapon,id:found.id,broken:sim.phase==="broken",
-        critical:sim.crit,empty:sim.bag==="empty",index:sim.attack==="basic"?null:+sim.attack[2]-1};
+        critical:sim.crit,empty:sim.bag==="empty",index:sim.attack==="basic"?null:Rift.index(sim.attack)};
     }
     if(tab==="skill"){
       const found=siteOf(target);
@@ -296,7 +295,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     if(dialog.open)return;
     session++;
     if(i==="formula")tab="formula";
-    if(Number.isInteger(i)&&list[i]){pick=i;tab="skill";}
+    if(Number.isInteger(i)&&Rift.order.includes(i)){pick=i;tab="skill";}
     if(arms.includes(i)){selected.weapon=i;tab="weapon";}
     else if(tab!=="weapon"&&tab!=="formula"||i==="formula")selected.weapon=game().state.weapon;
     initial=cfg.read();draft=cfg.read();
@@ -355,8 +354,8 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     }
     if(b.hasAttribute("data-expand-math")){const more=by(".calc-sheet").classList.toggle("expanded");b.textContent=more?"收起明细":"展开全部明细";return;}
     if(b.hasAttribute("data-example")){
-      selected.weapon="blade";
-      Object.assign(formula.state,{group:"damage",attack:"S01",target:"ice",crit:"crit",phase:"broken",bag:"empty"});
+      selected.weapon=Grande.primary;
+      Object.assign(formula.state,{group:"damage",attack:Grande.ric?"R03":list[Rift.starter],target:"ice",crit:"crit",phase:"broken",bag:"empty"});
       navigate();return;
     }
     if(q.jump){
@@ -398,7 +397,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     try{
       if(cmd==="export"){
         const url=URL.createObjectURL(new Blob([exported()],{type:"application/json"}));
-        const a=document.createElement("a");a.href=url;a.download="长明渡-战斗配置.json";
+        const a=document.createElement("a");a.href=url;a.download="格朗德-"+Grande.hero+"-战斗配置.json";
         dialog.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
         tell("已导出当前草稿，可以在其他浏览器导入。");return;
       }

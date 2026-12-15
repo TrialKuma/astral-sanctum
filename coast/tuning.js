@@ -38,19 +38,17 @@ const CoastTuning = (() => {
     { name: "元素珠", fields: [
       field("orbChance","普攻产珠率","%",60,0,100,.1),
       field("orbCapacity","珠槽容量","格",10,10,10),
-      field("fire","初始火珠","颗",0,0,10),
-      field("ice","初始冰珠","颗",0,0,10),
-      field("wind","初始风珠","颗",0,0,10)
+      ...Rift.palette.map(e=>field(e,"初始"+Rift.elements[e]+"珠","颗",0,0,10))
     ]}
   ];
   const tier = field("worldTier","世界阶位","阶",1,1,20);
   const numbers = [...groups.flatMap(g => g.fields), tier];
-  const elements = ["fire","ice","wind"];
+  const elements = Rift.palette;
   const resourceMax = 100;
-  const storageKey = "astral-coast-gm-profile-v5";
+  const storageKey = window.Grande?Grande.storage+"gm":"astral-coast-gm-profile-v5";
   function defaults() {
-    return { ...Object.fromEntries(numbers.map(f => [f.key, f.value])), ...CoastBalance.profile(), zone:"port",
-      skills:Rift.skills.map((_,i)=>i===0), bag:Object.fromEntries(Object.keys(Coast.resources).map(k => [k,0])) };
+    return { ...Object.fromEntries(numbers.map(f => [f.key, f.value])), ...CoastBalance.profile(), zone:window.Grande?.home||"port",
+      skills:Rift.skills.map((_,i)=>i===Rift.starter), bag:Object.fromEntries(Object.keys(Coast.resources).map(k => [k,0])) };
   }
   function invalid(key, message) {
     const err = new Error(message);
@@ -71,11 +69,11 @@ const CoastTuning = (() => {
       result[f.key] = v;
     }
     if (elements.reduce((sum,e) => sum+result[e],0) > result.orbCapacity) {
-      invalid("orbCapacity", "初始火、冰、风珠总数超过珠槽容量。");
+      invalid("orbCapacity", "初始元素珠总数超过珠槽容量。");
     }
     if (!Coast.islands.some(i => i.id===raw.zone)) invalid("zone","请选择已有的出生区域。");
     if (!Array.isArray(raw.skills) || raw.skills.length!==Rift.skills.length || !Array.from(raw.skills).every(v => typeof v==="boolean")) {
-      invalid("skills","开局技能需要八个开关。");
+      invalid("skills","开局技能配置与当前角色不匹配。");
     }
     for (const k of Object.keys(result.bag)) {
       const n=raw.bag?.[k];
@@ -83,7 +81,7 @@ const CoastTuning = (() => {
       result.bag[k]=n;
     }
     result.zone=raw.zone;
-    result.skills=raw.skills.slice();
+    result.skills=raw.skills.map((v,i)=>v&&Rift.order.includes(i));
     return result;
   }
   function decode(text) {
@@ -114,9 +112,10 @@ const CoastTuning = (() => {
     try { localStorage.setItem(storageKey,text); return true; } catch { return false; }
   }
   function startingOrbs(profile) {
-    const stock={fire:profile.fire,ice:profile.ice,wind:profile.wind}, result=[];
-    const order=["fire","ice","ice","wind","fire","ice"];
-    while (result.length<profile.fire+profile.ice+profile.wind) {
+    const stock={...profile}, result=[];
+    const order=window.Grande?elements:["fire","ice","ice","wind","fire","ice"];
+    const total=elements.reduce((sum,k)=>sum+stock[k],0);
+    while (result.length<total) {
       for (const e of order) if (stock[e]>0) { stock[e]--; result.push(e); }
     }
     return result;
@@ -124,6 +123,7 @@ const CoastTuning = (() => {
   // Provisional, editable affinities. They do not change saved counters.
   const tagGrowth={slash:{loot:"salt",add:.005},pierce:{loot:"bud",add:.005},
     magic:{loot:"dew",add:.01},blunt:{loot:"bronze",add:.01}};
+  if(window.Grande)for(const key of ["slash","pierce","magic"])tagGrowth[key].add=0;
   return {groups,tagGrowth,tier,elements,resourceMax,defaults,validate,load,save,encode,decode,startingOrbs};
 })();
 
@@ -159,7 +159,7 @@ const CoastUnits=(()=>{
 // All mutable combat rules are numeric or whitelisted choices. Identity, map
 // coordinates, unlocks and art stay on the original site and item definitions.
 const CoastBalance = (() => {
-  const storeKey="astral-coast-balance-v1";
+  const storeKey=window.Grande?Grande.storage+"balance":"astral-coast-balance-v1";
   const sections={},defs=Object.create(null);
   const number=(key,label,unit,value,min=0,max=10000,step=0)=>({key,label,unit,value,min,max,step});
   const choice=(key,label,value,options)=>({key,label,value,options});
@@ -186,6 +186,10 @@ const CoastBalance = (() => {
     ...take("enemyDefense poiseEff breakMult"),
     number("breakTime","击溃持续","秒",6.5,.1,120),
     number("goldRate","黄槽削减效率","%",20,0,100),
+    number("chaseDistance","怪物与目标最远距离","米",21,1,500),
+    number("homeDistance","目标离出生点最远距离","米",24,1,500),
+    number("disengageTime","脱战等待","秒",6,0,180),
+    number("mobRegen","脱战每秒回复最大生命","%",10,0,100),
     ...take("weakMult resistMult critChance critMult breakExtra weakExtra critExtra superChance superMult")
   ]);
   group("tags","属性强化",profileFields.filter(f=>f.key.startsWith("bonus_")));
@@ -203,17 +207,17 @@ const CoastBalance = (() => {
     number("minInterval","最短普攻间隔","秒",.05,.02,10),
     number("windupCap","前摇占比上限","%",52,1,100),
     number("swapDelay","取消前摇冷却","秒",.1,0,10),
-    number("minFlight","光弹最短飞行","秒",.12,.01,3),
-    number("wardRate","每珠护盾","%",8,0,1000),
-    number("wardBase","基础护盾时长","秒",6,0,120),
-    number("wardExtra","每珠延长","秒",1,0,60),
+    number("minFlight","普攻最短飞行","秒",window.Grande ? .06 : .12,.01,3),
+    number("barrierReduction","障壁减伤","%",33,0,100),
+    number("wardBase","驱策障壁时长","秒",6,0,120),
+    number("wardExtra","驱策每珠延长","秒",1,0,60),
     number("suppressTime","滤球时长","秒",8,0,120),
     number("suppressWeight","被滤颜色权重","%",12,0,100)
   ]);
   const damageTags=Object.keys(Rift.tagNames).filter(k=>k!=="guard");
   group("flat","标签固定伤害",damageTags.map(k=>number(k,Rift.tagNames[k]+"固定值","点",0,0,1000000)));
   group("more","标签独立倍率",damageTags.map(k=>number(k,Rift.tagNames[k]+"独立倍率","倍",1,0,1000)));
-  const types={blade:["海猎短刃","slash",100,100,1,3.2,.135,1],spear:["潮汐长矛","pierce",130,55,1.2,5.2,.265,1],wand:["星芒短杖","magic",60,20,1.6,10.5,.38,1.5]};
+  const types=window.Grande?.weapons||{blade:["海猎短刃","slash",100,100,1,3.2,.135,1],spear:["潮汐长矛","pierce",130,55,1.2,5.2,.265,1],wand:["星芒短杖","magic",60,20,1.6,10.5,.38,1.5]};
   for(const [id,[name,type,mult,brk,tempo,range,windup,skill]] of Object.entries(types)){
     const fields=[
       number("mult","普攻倍率","%",mult,0,100000000),
@@ -226,9 +230,10 @@ const CoastBalance = (() => {
       number("critBonus","暴击率","%",0,0,100),
       number("defenseBonus","防御","%",0,0,100)
     ];
-    if(id==="spear")fields.push(number("pierceCount","贯穿目标","个",2,1,20,1),number("pierceWidth","贯穿宽度","米",1.3,.1,10));
-    if(id==="wand")fields.push(number("boltSpeed","光弹速度","米/秒",12.5,1,100));
-    else fields.push(number("hitStop","命中顿帧","ms",id==="blade"?45:63,0,500));
+    if(id==="spear"&&!window.Grande?.ric)fields.push(number("pierceCount","贯穿目标","个",2,1,20,1),number("pierceWidth","贯穿宽度","米",1.3,.1,10));
+    if(id==="wand"||id==="spear"&&window.Grande?.ric)fields.push(number("boltSpeed","弹道速度","米/秒",window.Grande?(id==="wand"?64:32):12.5,1,100));
+    if(id==="spear"&&window.Grande?.ric)fields.push(number("dye","符箓染色","点",9,0,1000));
+    if(id!=="wand"&&!(id==="spear"&&window.Grande?.ric))fields.push(number("hitStop","命中顿帧","ms",id==="blade"?45:63,0,500));
     group(id,name,fields);
   }
   group("growth","精华成长",[
@@ -260,19 +265,20 @@ const CoastBalance = (() => {
         number("power","攻击力","点",s.power,0,1e7,1),number("moveSpeed","追击移速","米/秒",4.2,0,50),
         number("reach","普攻距离","米",s.reach,.5,20),
         number("notice","警戒距离","米",s.ranged?s.reach:s.special?7.5:4.1,.5,21),
-        number("interval","普攻间隔","秒",s.isBoss?1.1:s.ranged?1.28:1.02,.05,60),
+        number("interval","普攻间隔","秒",s.interval??(s.isBoss?1.1:s.ranged?1.28:1.02),.05,60),
         number("windup","普攻前摇","秒",s.ranged?.16:.19,.01,5),
         choice("element","元素属性",s.element,{none:"无属性",...Rift.elements}));
       if(s.ranged)fields.push(number("shotSpeed","追踪弹速度","米/秒",16,1,60));
       if(s.special){
-        fields.push(number("heavyMult","重击倍率","倍",s.isBoss?3.5:3),
-          number("heavyCd","重击冷却","秒",s.isBoss?2.6:3.15,.1,120),
-          number("warning","重击预警","秒",s.special==="charge"?.55:.5,.05,10));
+        fields.push(number("heavyMult","重击倍率","倍",s.heavyMult??(s.isBoss?3.5:3)),
+          number("heavyCd","重击冷却","秒",s.heavyCd??(s.isBoss?2.6:3.15),.1,120),
+          number("warning","重击预警","秒",s.warning??(s.special==="charge"?.55:.5),.05,10));
         if(s.ranged)fields.push(number("barrageSpeed","弹幕速度","米/秒",14,1,60));
       }
     }
+    if(s.recharge)fields.push(number("recharge","补充下一波","秒",s.recharge,.1,3600));
     fields.push(number("respawn","重生时间","秒",s.respawn,.1,3600),choice("loot","精华种类",s.loot,lootNames),
-      number("amount","掉落数量","枚",s.amount,1,100000,1));
+      number("amount","掉落数量","枚",s.amount,0,100000,1));
     group(siteKey(s),s.name,fields);
   }
   const ids=Object.keys(sections);
@@ -307,7 +313,10 @@ const CoastBalance = (() => {
   function expand(data){
     if(!data||typeof data!=="object"||Array.isArray(data))throw Error("战斗配置格式不正确");
     const result=defaults();
-    for(const [id,record] of Object.entries(data)){
+    for(let [id,record] of Object.entries(data)){
+      if(id==="formula"&&record&&Object.hasOwn(record,"wardRate")){record={...record};delete record.wardRate;}
+      // v0.7 exports could also contain the retired third basic attack.
+      if(window.Grande&&id===(window.Grande.ric?"wand":"spear"))continue;
       if(!Object.hasOwn(defs,id)||!record||typeof record!=="object"||Array.isArray(record)||
         Object.keys(record).some(k=>!Object.hasOwn(defs[id],k)))throw Error("未知配置项 "+id);
       result[id]=validate(id,{...defs[id],...record});
@@ -370,7 +379,7 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
     st[key]=value;return value;
   }
   row("atkMult","进攻","全局伤害倍率","×",formula.atkMult);
-  row("defense","生存与行动","防御","%",1-formula.armorMult,{flat:[{name:weapon.name,value:weapon.defenseBonus/100}],max:1,note:"角色受到的伤害先按防御减免，再扣除护盾。"});
+  row("defense","生存与行动","防御","%",1-formula.armorMult,{flat:[{name:weapon.name,value:weapon.defenseBonus/100}],max:1,note:"防御与障壁分别减伤，相乘后统一取整。"});
   st.armorMult=1-st.defense;
   row("baseAtk","进攻","角色攻击力","",profile.baseAtk,{flat:[drop("salt",g.salt)],note:"只强化普攻，技能各有独立的基础伤害。"});
   st.baseBreakPower=profile.breakPower;
@@ -382,11 +391,11 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   st.skillMult=1+st.magic;
   st.enemyDefense=profile.enemyDefense/100;
   row("range","进攻","普攻射程","m",weapon.range,{note:weapon.name+"的有效半径"});
-  const atkRate=row("atkRate","进攻","攻速系数","×",1,{add:[drop("silk",g.silk/100),drop("gale",g.gale/100)]});
+  const atkRate=row("atkRate","进攻","攻速系数","×",1,{add:[drop("silk",g.silk/100),drop("gale",g.gale/100),{name:"寒渊同调",value:state.weapon==="blade"&&state.player?.hasteTime>0?state.player.haste/100:0}]});
   const interval=row("attackInterval","进攻","攻击间隔","秒",profile.attackInterval,
     {more:[{name:weapon.name,value:weapon.tempo},{name:"攻速倒数",value:1/atkRate}],min:formula.minInterval});
   row("maxHp","生存与行动","HP 上限","",profile.maxHp,{flat:[drop("bud",g.bud),{name:weapon.name,value:weapon.hpBonus}]});
-  row("regen","生存与行动","生命回复","/秒",profile.regen,{flat:[drop("dew",g.dew)],note:"在野外持续回复。踏入出生营地的星形罗盘可补满生命。"});
+  row("regen","生存与行动","生命回复","/秒",profile.regen,{flat:[drop("dew",g.dew)],note:"在野外持续回复。在营地内每秒持续恢复 14% 生命。"});
   row("moveSpeed","生存与行动","移动速度","m/s",profile.moveSpeed,
     {add:[item("silk",g.silkMove/100*bag.silk/(1+g.silkDecay/100*bag.silk))],note:"疾风羽加成 = "+g.silkMove+"% × 数量 ÷ (1 + "+g.silkDecay+"% × 数量)"});
   row("rollCooldown","生存与行动","翻滚冷却","秒",profile.rollCooldown);
@@ -407,6 +416,7 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   conditional("weak","元素与击溃","弱点","fault",g.fault,"冰火相互克制。多属性技能取最有利的一档。");
   st.resistMult=1-row("resistBonus","元素与击溃","同属性减伤","%",1-profile.resistMult,{note:"同属性伤害受到抵抗。无属性目标只受正常伤害。"});
   conditional("break","元素与击溃","击溃","echo",g.echo,"打空击溃槽后，接下来 "+combat.breakTime+" 秒所有攻击共用。");
+  st.critCap=Math.max(extra.critCap,profile.critChance)/100;
   chance("critRate","暴击","暴击率",profile.critChance,"pearl",g.pearl/100,extra.critCap/100,formula.critStage);
   conditional("crit","暴击","暴击","pearl",g.crit,"总伤害为 100% 加基础暴伤加成和暴击增伤，仅暴击时生效。");
   const superBase=profile.superChance/100;

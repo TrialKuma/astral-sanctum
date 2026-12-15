@@ -17,14 +17,20 @@ const TideFauna=(()=>{
   }
   // The field swaps skins on the next tick. A one-shot thumbnail render
   // can instead wait for the local script and all its textures.
-  const ready=new Promise(done=>{
-    if(typeof document==="undefined"||!document.currentScript)return done();
-    const script=document.createElement("script");
-    script.src=new URL("assets/sea-hide.js",document.currentScript.src).href;
-    script.onload=()=>done(Promise.all(decoding));
-    script.onerror=done;
-    document.head.appendChild(script);
-  });
+  const base=typeof document!=="undefined"&&document.currentScript?.src;
+  function load(file){
+    return new Promise(done=>{
+      if(!base)return done();
+      const script=document.createElement("script");
+      script.src=new URL(file,base).href;
+      script.onload=()=>done(Promise.all(decoding));
+      script.onerror=done;
+      document.head.appendChild(script);
+    });
+  }
+  let sea;
+  const preload=()=>sea??=load("assets/sea-hide.js");
+  if(!globalThis.Grande?.ric)preload();
   const {sin,cos,PI,abs,min,max,sqrt,pow,hypot}=Math, TAU=2*PI;
   const clamp=(v,a=0,b=1)=>max(a,min(v,b));
   const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
@@ -69,15 +75,57 @@ const TideFauna=(()=>{
       s.uniforms.leafAlpha=feedback.leaves;
       s.uniforms.livery={value:feedback.livery};
       s.uniforms.beacon=feedback.beacon;
+      s.uniforms.city=feedback.city;
       const data="varying vec3 hidePoint; varying vec2 finish;\n";
       s.vertexShader=data+"attribute vec2 surface;\n"+s.vertexShader.replace("#include <begin_vertex>",
         "#include <begin_vertex>\n hidePoint=position; finish=surface;");
-      s.fragmentShader=data+"uniform sampler2D fleck; uniform vec4 impact, rim; uniform float leafAlpha,livery,beacon;\n"+s.fragmentShader
+      s.fragmentShader=data+"uniform sampler2D fleck; uniform vec4 impact, rim; uniform vec2 city; uniform float leafAlpha,livery,beacon;\n"+s.fragmentShader
         .replace("#include <map_fragment>",`
           #ifdef USE_MAP
           vec3 paint=texture2D(map,vMapUv).rgb;
+          bool outfitted=city.x==3.||city.x==4.;
+          bool prop=outfitted&&vMapUv.x>.674;
+          // A front projection would repeat the buckle, chain and shirt on the
+          // back. Continue the tabard or waistcoat in the actor's rest space.
+          if(outfitted&&!prop&&hidePoint.z<0.){
+            bool watch=city.x==3.;
+            float x=hidePoint.x,y=hidePoint.y,w=abs(x);
+            float waist=watch?1.23:1.13;
+            float shoulder=watch?1.8:1.71;
+            float back=smoothstep(.015,.142,-hidePoint.z)*(1.-smoothstep(.24,.361,w))*
+              smoothstep(watch?.55:.925,watch?.68:.99,y)*(1.-smoothstep(shoulder-.045,shoulder+.064,y));
+            vec3 cloth=watch?vec3(.011,.084,.109):vec3(.168,.038,.025);
+            float seam=abs(w-.154+.045*(y-waist));
+            cloth*=.74+.33*smoothstep(.001,.039,seam);
+            vec3 brass=vec3(.405,.196,.047);
+            float trim=watch?abs(y-(1.448+.53*w)):abs(y-1.54-.36*x);
+            vec3 panel=watch?vec3(.059,.071,.096):cloth*.71;
+            panel=mix(panel,vec3(.041,.015,.012),1.-smoothstep(.029,.043,trim));
+            panel=mix(panel,brass,1.-smoothstep(.004,.013,watch?trim:abs(trim-.025)));
+            cloth=mix(cloth,panel,smoothstep(.016,.046,y-waist));
+            float strap=abs(y-waist-.064*w);
+            vec3 belt=mix(vec3(.063,.023,.014),brass,1.-smoothstep(.006,.014,abs(w-.188)));
+            cloth=mix(cloth,belt,1.-smoothstep(.042,.067,strap));
+            paint=mix(paint,cloth,back);
+            if(!watch){
+              float hair=smoothstep(0.,.072,-hidePoint.z)*(1.-smoothstep(.092,.17,w))*
+                smoothstep(1.633,1.744,y)*(1.-smoothstep(1.818,1.896,y));
+              paint=mix(paint,vec3(.053,.018,.011),hair);
+            }
+          }
           float value=dot(paint,vec3(.23,.64,.13));
-          if(livery==1.)paint=mix(paint*vec3(1.13,.88,.82),vec3(1.,.59,.21),smoothstep(.22,.62,value)*.57);
+          if(livery==1.){
+            if(city.x==0.)paint=mix(paint*vec3(1.13,.88,.82),vec3(1.,.59,.21),smoothstep(.22,.62,value)*.57);
+            if(city.x==2.||city.x==3.){
+              float enamel=smoothstep(.006,.07,min(paint.g,paint.b)-paint.r);
+              paint=mix(paint,vec3(.35,.96,1.13)*value*1.57,enamel);
+              paint+=vec3(.28,.15,.027)*smoothstep(.09,.38,paint.r-paint.b);
+            }
+            if(city.x==4.&&!prop){
+              float band=smoothstep(.011,.046,paint.r-paint.g)*(1.-smoothstep(.038,.055,vMapUv.y));
+              paint=mix(paint,vec3(.22,.75,1.29)*value,band);
+            }
+          }
           if(livery==3.)paint*=vec3(.86,.88,.98);
           if(livery==4.||livery==6.){
             float sash=smoothstep(.025,.14,paint.r-paint.g*2.1)*(1.-smoothstep(.12,.23,paint.g));
@@ -121,6 +169,41 @@ const TideFauna=(()=>{
             float center=1.-smoothstep(.115,.27,abs(hidePoint.x));
             totalEmissiveRadiance+=lightColor*center*glass*beacon*smoothstep(.04,.21,hidePoint.z);
           }
+          if(city.x>0.){
+            totalEmissiveRadiance+=paint*.13;
+            vec2 uv=outfitted?vMapUv*vec2(1.5,1.):vMapUv;
+            vec3 lightInk=vec3(0.);
+            if(prop){
+              float azure=smoothstep(.115,.64,paint.b-paint.r);
+              float crack=smoothstep(.101,.46,paint.b-max(paint.r,paint.g));
+              lightInk=city.x==3.?vec3(.023,.25,.48)*azure:vec3(.65,.062,.94)*crack;
+            }else if(city.x==1.){
+              float crystal=smoothstep(.06,.37,paint.b-paint.r);
+              float fissure=smoothstep(.083,.27,paint.g-paint.r);
+              lightInk=vec3(.27,.05,.72)*crystal+vec3(.11,.93,1.)*fissure;
+              lightInk+=vec3(.3,.92,1.)*(1.-smoothstep(.002,.009,length(uv-vec2(.931,.256))));
+            }else if(city.x==2.){
+              vec2 dial=uv-vec2(.5,.429);
+              float range=length(dial);
+              lightInk=vec3(.05,.84,1.)*smoothstep(.11,.45,paint.g-paint.r);
+              // The second hand sweeps on the actual painted dial, even at a steep angle.
+              vec2 hand=vec2(sin(city.y),cos(city.y));
+              float needle=(1.-smoothstep(.002,.006,abs(dot(dial,hand))))*
+                smoothstep(.043,.065,range)*(1.-smoothstep(.132,.153,range))*
+                step(0.,dot(dial,vec2(hand.y,-hand.x)))*step(.13,hidePoint.z);
+              lightInk+=vec3(1.,.67,.22)*needle;
+            }else if(city.x==3.){
+              vec2 slit=(uv-vec2(.5,.11))*vec2(1.,5.);
+              lightInk=vec3(.06,.86,1.)*smoothstep(0.,.117,hidePoint.z)*((1.-smoothstep(.006,.054,length(slit)))+
+                smoothstep(.11,.38,paint.g-paint.r));
+            }else if(city.x==5.||city.x==6.){
+              bool rat=city.x==6.;
+              vec2 eye=rat?vec2(.893,.431):vec2(.911,.177);
+              lightInk=(rat?vec3(1.,.32,.04):vec3(.86,.25,1.))*
+                (1.-smoothstep(.001,.012,length((uv-eye)*vec2(1.38,1.))));
+            }
+            totalEmissiveRadiance+=lightInk*(.46+.73*beacon);
+          }
           #endif
         `)
         .replace("#include <opaque_fragment>",`
@@ -130,6 +213,12 @@ const TideFauna=(()=>{
           // A coloured edge across the entry side of the body. Never flash the whole pack.
           float wave=dot(hidePoint.xz,rim.xy)+.16*hidePoint.y+tooth*.17;
           float mark=.19+.66*(1.-smoothstep(-.9,.85,wave))+.55*edge;
+          // Preserve the dark side of a city enemy at contact. The near
+          // edge catches the flash, leaving the silhouette and gait legible.
+          if(city.x>0.&&impact.w>0.){
+            float nearSide=1.-smoothstep(-.26,.27,wave-.16*hidePoint.y);
+            mark=.055+nearSide*(.52+1.41*edge);
+          }
           outgoingLight+=impact.xyz*mark*impact.w+vec3(.36,.52,.64)*scaleMark*edge;
           if(rim.w>0.)outgoingLight+=vec3(3.,1.35,.31)*(1.-smoothstep(0.,.13,ash-rim.w*1.45));
           if(finish.x<-.5)diffuseColor.a*=leafAlpha;
@@ -294,6 +383,7 @@ const TideFauna=(()=>{
     const flashes=[0xff852a,0x48caff,0x39ffc1,0x89bbff,0x55f6fb,0xffb239,0xff6415,0xff9b43];
     function spawn(site){
       const key=site.isBoss?site.type:site.kind, rank=site.resource?+(site.loot==='dew'):["reef","bonus","mine","echo"].includes(site.role)?1:0;
+      if(!site.skin)preload();
       const id=key+"-"+rank;
       if(!shared.has(id)){
         const rig=sculpt(T,kinds.get(key),rank,hides.has(key));
@@ -304,7 +394,8 @@ const TideFauna=(()=>{
       const {geo,joints,animate}=shared.get(id);
       const livery=key==="keeper"?(site.home==="wood"?4:site.home==="bell"?6:2):
         key==="skipper"?3:key==="warden"?5:rank;
-      const feedback={livery,beacon:{value:0},leaves:{value:1},impact:new T.Vector4(0,0,0,0),rim:new T.Vector4(0,0,0,0)};
+      const cityType={rift:1,clock:2,guard:3,thug:4,hound:5,rat:6}[site.skin]||0;
+      const feedback={livery,city:{value:new T.Vector2(cityType,0)},beacon:{value:0},leaves:{value:1},impact:new T.Vector4(0,0,0,0),rim:new T.Vector4(0,0,0,0)};
       const mesh=new T.SkinnedMesh(geo,enamel(T,map,feedback)), chain=[];
       for(const {p,parent} of joints){
         const bone=new T.Bone();
@@ -312,6 +403,8 @@ const TideFauna=(()=>{
         if(parent>=0)bone.position.sub(new T.Vector3().fromArray(joints[parent].p));
         (chain[parent]||mesh).add(bone);chain.push(bone);
       }
+      // An already decoded hide is part of the shader variant we pre-link.
+      if(shared.get(id).texture)mesh.material.map=shared.get(id).texture;
       mesh.bind(new T.Skeleton(chain));
       mesh.name=site.id;mesh.castShadow=mesh.receiveShadow=true;
       mesh.boundingSphere=geo.boundingSphere.clone();mesh.boundingSphere.radius+=.75;
@@ -329,6 +422,16 @@ const TideFauna=(()=>{
       const small=pixelsPerMetre*m.site.size<(mesh.geometry===rig.low?41:37);
       mesh.geometry=small?rig.low:rig.geo;
       const delta=fresh?0:max(0,t-a.last);
+      // When a guard break cancels a loaded blow the combat state changes
+      // immediately. Carry the previous pose into the stagger for a few frames.
+      if(m.site.skin){
+        const interrupted=m.broken>0||m.dead;
+        if(fresh||!interrupted)a.release=null;
+        else if(!a.interrupted){
+          a.release={at:t,pose:a.chain.map(o=>[o.position.clone(),o.quaternion.clone()])};
+        }
+        a.interrupted=interrupted;
+      }
       if(fresh){
         a.motion=0;a.yaw=m.dir;a.impact=-1;a.travel=0;a.x=m.x;a.z=m.z;
       }
@@ -363,11 +466,20 @@ const TideFauna=(()=>{
       const lightPrep=short?smooth(0,action.duration*.73,sec)*(1-smooth(action.duration*.74,action.duration+.03,sec)):0;
       const snap=short?smooth(action.duration-.067,action.duration,sec)*(1-smooth(action.duration+.032,action.duration+.21,sec)):0;
       const cue=m.reaction,age=cue?t-cue.at:10;
+      const fighter=m.site.skin==="guard"||m.site.skin==="thug";
+      // A new warning can replace the combat action on the very next tick.
+      // Keep the arm's return on its original clock while the warning starts.
+      if(fighter){
+        if(m.dead||m.broken>0)a.sweep=null;
+        else if(action?.name==="Heavy_Sweep"||(short&&!action.name))a.sweep=action;
+        else if(fresh||!m.warn)a.sweep=null;
+      }
       const death=m.dead&&m.fall!=null?clamp((t-m.fall)/.38):0;
       const stagger=smooth(0,.4,m.broken);
       // The old flash channel remains useful to the bestiary pose inspector.
       const hit=cue?0:sin(clamp(m.flash/.16)*PI);
       const {impact,rim}=a.feedback;
+      if(a.feedback.city.value.x===2)a.feedback.city.value.y=t*1.59+ready*2.84+.8*strike;
       a.feedback.beacon.value=(.62+.16*sin(3.2*t+m.phase)+1.65*ready+1.1*lightPrep+2*strike)*(1-stagger);
       impact.w=0;rim.set(0,0,m.heat>0?.55+.28*sin(6*t):0,smooth(.19,1,death));
       if(m.warn){
@@ -382,24 +494,33 @@ const TideFauna=(()=>{
         localZ=ux*sin(a.yaw)+uz*cos(a.yaw);
         rim.x=localX;rim.y=localZ;
         const color=rgb(cue.superCrit?0xff8b36:point?0x84f3fd:flashes[i]??0xffcd74);
-        impact.set(...color,(1-smooth(.012,melee?.107:.148,age))*(melee?.23+.18*weight:.29+weight*.56));
-        const dur=cue.shatter?.41:melee?(cut<0?.30:.263):i<0?.225:i===1?.35:.39;
+        // A salvo needs a dark interval between contacts. Stacking the normal
+        // 148 ms flash over every shot washes out all of the shell detail.
+        const volley=cue.sk?.hits>1&&cue.sk.interval>0&&cue.sk.interval<.16;
+        const flashEnd=volley?min(.076,cue.sk.interval*.76):melee?.107:.148;
+        const strength=volley?.13+.18*weight:melee?.23+.18*weight:.29+weight*.56;
+        impact.set(...color,(1-smooth(min(.012,flashEnd*.2),flashEnd,age))*strength);
+        if(m.site.skin)impact.w*=1.35-.88*smooth(.017,.079,age);
+        const dur=cue.shatter?.41:volley?cue.sk.interval:melee?(cut<0?.30:.263):i<0?.225:i===1?.35:.39;
         // Pose the hit before stop time. The leading joint is caught in the
         // impact while the more distant joints still retain their prior pose.
-        const u=age/dur+(melee?.057:0);
+        // Catch the colliding shoulder on the very first frame. The feet
+        // stay planted on ordinary hits, with a shorter recoil in plate.
+        const u=age/dur+(fighter&&!cue.dot?.073:melee?.057:0);
         const mass=(m.site.isBoss?.54:1)/sqrt(max(.87,m.site.size));
-        const power=min(1.35,weight*mass*(cue.shatter?1.55:1));
+        const power=min(1.35,weight*mass*(cue.shatter?1.55:volley?.38:1));
         const impulse=x=>smooth(-.041,.132,x)*(1-smooth(.245,.78,x))
           -.183*smooth(.53,.77,x)*(1-smooth(.77,1,x));
         kick=impulse(u)*power;
         lag=impulse(u-(melee?.147:.118))*power;
         twist=side*(cut?.86:point?.10:i===2?1.28:i===5?.81:i===1?.21:.39);
         hold=power*(1-smooth(.036,.125,age));
-        const dx=(m.site.resource?0:cut?.235:point?.32:i===1?.41:i===2?.22:.17)*kick;
-        const dz=(m.site.resource?0:melee?.035:.18)*twist*kick;
+        const brace=fighter?(m.site.skin==="guard"?.36:.56):1;
+        const dx=(m.site.resource?0:cut?.235:point?.32:i===1?.41:i===2?.22:.17)*kick*brace;
+        const dz=(m.site.resource?0:melee?.035:.18)*twist*kick*brace;
         mesh.position.x+=ux*dx-uz*dz;
         mesh.position.z+=uz*dx+ux*dz;
-        if(!m.site.resource)mesh.position.y+=max(0,kick)*(cut>0?.015:cut<0?.093:point?.026:.076);
+        if(!m.site.resource&&!fighter)mesh.position.y+=max(0,kick)*(cut>0?.015:cut<0?.093:point?.026:.076);
       }
       if(m.slide && t>=m.slide.at){
         const k=(1-clamp((t-m.slide.at)/.18))**3;
@@ -410,12 +531,23 @@ const TideFauna=(()=>{
       a.animate(a.chain,{time:t+m.phase-Math.min(.042,Math.max(0,age))*hold,travel:a.travel/m.site.size,move:a.motion,
         ready:Math.min(1,a.prepared+lightPrep*.46+(m.dash?.89:0)),wind:!m.warn&&elapsed<.4?1:wind,
         strike:Math.max(strike,snap*.82),hit,snap,lightPrep,action:action?.name,stagger,
+        charging:!!m.warn,elapsed,contactAge:age,
+        sweepTime:a.sweep?t-a.sweep.at:0,sweepDuration:a.sweep?.duration??0,
         kick,lag,twist,localX,localZ,cut,point,fall:smooth(.06,.91,death)});
-      if(snap)a.chain[0].position.z+=snap*(m.site.ranged?.1:.245);
+      if(snap&&!fighter)a.chain[0].position.z+=snap*(m.site.ranged?.1:.245);
       mesh.castShadow=death<.49;
       if(death>0){
         a.chain[0].position.y-=.54*smooth(.28,1,death);
         a.chain[0].rotation.z+=.54*smooth(.18,.93,death)*(cue?.side||1);
+      }
+      if(a.release){
+        const remain=1-smooth(-.018,.091,t-a.release.at);
+        if(!remain)a.release=null;
+        else for(let i=0;i<a.chain.length;i++){
+          const [position,rotation]=a.release.pose[i];
+          a.chain[i].position.lerp(position,remain);
+          a.chain[i].quaternion.slerp(rotation,remain);
+        }
       }
     }
     // A depth-only pass on the same animated skeleton gives even overlapping
@@ -440,5 +572,5 @@ const TideFauna=(()=>{
     }
     return {spawn,update,canopy};
   }
-  return {create,install,ready,register:(kind,fn)=>kinds.set(kind,fn),rgb,tint,blend,mix,clamp,smooth,TAU};
+  return {create,install,load,get ready(){return preload();},register:(kind,fn)=>kinds.set(kind,fn),rgb,tint,blend,mix,clamp,smooth,TAU};
 })();

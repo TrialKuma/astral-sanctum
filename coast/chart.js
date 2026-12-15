@@ -1,5 +1,5 @@
 "use strict";
-const Coast = (() => {
+function buildCoastChart(){
   const tau = Math.PI * 2;
   // Shore radii run clockwise from east. Each district has its own headlands,
   // sheltered inlet, high ground and foot trail in local metre coordinates.
@@ -12,7 +12,7 @@ const Coast = (() => {
         [[-52,21],[-62,5],[-49,-10],[-27,-4],[5,-9],[29,-6],[47,2],[71,12],[76,-14]],
         [[-49,-10],[-62,-26],[-45,-38],[-27,-47],[2,-50],[29,-47],[46,-31],[76,-14]],
         [[-27,-4],[-19,-23],[-27,-47]],[[5,-9],[-1,-25],[2,-50]],[[29,-6],[46,-31]]],
-      text:"南码头伐木采晶，西湾学风刃，东湾学护盾。击败北崖的鸣钟巨像，沿运木古道前往鹿角林。" },
+      text:"南码头伐木采晶，西湾学风刃，东湾学岩铠。击败北崖的鸣钟巨像，沿运木古道前往鹿角林。" },
     { id:"reed", name:"苇舟汊", icon:"苇", x:46,z:106,rx:36,rz:25,color:"#9aa75d",rock:"#a39773",
       shore:[1.19,1.16,.99,.78,.66,.75,1.01,1.18,1.20,1.0,.78,.68,.78,1.08,.86,.94],
       hill:[-10,-7,1.2,13],camp:[1,1],trails:[[[-23,5],[-15,2],[-9,5],"camp",[8,2],[15,-3],[24,-5]],[[-9,5],[-13,-6],[-5,-14]],["camp",[10,8],[18,8]]],
@@ -46,12 +46,15 @@ const Coast = (() => {
       hill:[0,-9,7.1,22],camp:[-15,8],trails:[[[-29,12],"camp",[-11,0],[-15,-9],[-9,-17],[2,-20],[12,-14],[12,-5],[5,0],[0,-4]],["camp",[-2,13],[12,12],[23,4],[22,-7],[12,-14]]],
       text:"沿观星石阶上至主环，讨伐守夜灯皇可提升群岛阶位。山脊小径可绕到守卫后方。" }
   ];
+  const campaign=globalThis.Grande;
+  campaign?.islands(islands);
   const byId = new Map(islands.map((island, index) => {
     island.seed = index * 7 + 3;
     island.label = [island.x, island.z + 3];
     return [island.id, island];
   }));
   function radius(i, a) {
+    if(i.id==="guild")return 1;
     const n = i.shore.length, u = ((a / tau + 1) % 1) * n;
     const j = Math.floor(u) % n, f = u - Math.floor(u), t = f*f*(3-2*f);
     return i.shore[j] * (1-t) + i.shore[(j+1)%n] * t + .025*Math.sin(7*a+i.seed) + .017*Math.sin(13*a+i.seed);
@@ -73,6 +76,7 @@ const Coast = (() => {
     tide:[[12,17,7.3,3.7,.25],[-3,-23,6.1,3.2,-.31]],
     salt:[[-17,12,4.5,2.1,-.12],[-17,18.1,4.1,2.1,-.12],[10,-3,3.8,1.9,-.12]]
   };
+  if(campaign)pools.port=pools.port.map(([x,z,w,d,a])=>[...campaign.portPoint([x,z]),w*2,d*2,a]);
   function basin(i,p,x,z){
     const dx=x-i.x-p[0],dz=z-i.z-p[1],c=Math.cos(p[4]),s=Math.sin(p[4]);
     const a=(dx*c+dz*s)/p[2],b=(dz*c-dx*s)/p[3];
@@ -81,6 +85,7 @@ const Coast = (() => {
   function smooth(a,b,x) {const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
   function quarry(x,z){const i=byId.get("bell");return Math.hypot((x-i.x+12)/16,(z-i.z-2)/10);}
   function height(i,x,z) {
+    if(i.id==="guild")return globalThis.GrandeCity?.height(x-i.x,z-i.z)??1.54;
     const dx=x-i.x, dz=z-i.z, [hx,hz,peak,spread]=i.hill;
     const inland=Math.min(1,Math.max(0,(1-norm(i,x,z))*3.4));
     const ridge=peak*Math.exp(-((dx-hx)**2+(dz-hz)**2)/(spread*spread));
@@ -104,7 +109,7 @@ const Coast = (() => {
   const world = (i,pt) => [i.x+pt[0],i.z+pt[1]];
   // Shore sockets and lateral bends define the actual walkable decks.
   const routes = [
-    ["port","reed","苇灯栈道","timber",5.6,-15,172,3],
+    ["port","reed","苇灯栈道","timber",5.6,campaign?-36:-15,172,3],
     ["reed","salt","晒盐浅堤","shoal",7.2,-29,141,-4],
     ["salt","sail","风口石梯","stone",6.2,-73,104,5],
     ["sail","tide","牵索桥","rope",4.8,153,-23,5],
@@ -116,6 +121,7 @@ const Coast = (() => {
     ["tide","kiln","玄武岩脊","shoal",6.4,-132,44,6],
     ["kiln","star","双印潮闸","gate",7.0,-29,154,-5]
   ];
+  if(campaign)routes.push(["port","guild","联合工会关道","stone",6.2,-136,25,2]);
   function makeDeck(from,to,name,style,width,points,startY,endY){
     const a=points[0],b=points.at(-1);
     const segments=[];let distance=0;
@@ -185,7 +191,7 @@ const Coast = (() => {
     if(d?.b.gate&&!open&&Math.abs(d.t-.5)*d.b.length<1.6)return false;
     if(!d){
       const i=land(x,z);
-      if(!i || (pools[i.id]||[]).some(p=>basin(i,p,x,z)<1.02))return false;
+      if(!i || i.id==="guild"&&globalThis.GrandeCity?.blocked(x-i.x,z-i.z) || (pools[i.id]||[]).some(p=>basin(i,p,x,z)<1.02))return false;
     }
     return !(cells.get(cellKey(x,z))||[]).some(o=>(x-o[0])**2+(z-o[1])**2<o[2]**2);
   }
@@ -267,7 +273,8 @@ const Coast = (() => {
   }
   const monsterDefense=.5;
   const zones={port:1,wood:2,bell:3,reed:4,salt:4,tide:4,sail:4,kiln:5,star:5};
-  const gates=["chime","grove-gate","keeper-23","skipper-29"];
+  if(campaign)zones.guild=1;
+  const gates=[campaign?.gate||"chime","grove-gate","keeper-23","skipper-29"];
   const sites=placements.map(([type,dx,dz,home],i)=>siteAt(type,type+"-"+i,dx,dz,home));
   const harborSite={...siteAt("dockCrab","harbor-bellcrab",5,-9),name:"浅滩巨蟹",role:"shoal",
     hp:360,amount:4,power:11,size:1.68,respawn:16};
@@ -362,6 +369,7 @@ const Coast = (() => {
       plant(home,home+"-harvest-"+i,x,z,hp,loot,qty);
     });
   }
+  campaign?.populate(sites,byId,place,plant);
   for(const site of sites){
     site.zone=zones[site.home];site.stage=site.zone;
     site.gate=gates.indexOf(site.id)+1;
@@ -370,7 +378,7 @@ const Coast = (() => {
     site.defense??=monsterDefense;
     // One opening cast heats the first pair. Following through in melee
     // shatters their stance. Elites take a longer sustained attack.
-    if(site.zone===1)site.poise=site.isBoss?106:site.role==="reef"?66:site.hp<110?32:46;
+    if(site.zone===1&&(!campaign||!site.leader&&!site.isBoss&&site.home!=="guild"))site.poise=site.isBoss?106:site.role==="reef"?66:site.hp<110?32:46;
     if(site.zone>=3&&!site.isBoss){
       // Specialists are identified in the charts and over their individual
       // health bars. Common bodies continue to pay out flat attack or HP.
@@ -382,14 +390,16 @@ const Coast = (() => {
         site.amount=site.zone+1;
       }
     }
-    site.ranged=!!site.isBoss||site.kind==="snail"||site.kind==="ray";
-    site.reach=site.ranged?(site.isBoss?12.5:9.6):site.kind==="brute"?3.6:3.35;
-    site.special=site.ranged?site.pattern:site.role==="dock"?null:
+    site.ranged??=!!site.isBoss||site.kind==="snail"||site.kind==="ray";
+    site.reach??=site.ranged?(site.isBoss?12.5:9.6):site.kind==="brute"?3.6:3.35;
+    site.special??=site.ranged?site.pattern:site.role==="dock"?null:
       (site.role!=="supply"||site.kind==="brute"||site.zone>1)?site.pattern:null;
   }
   const warps=Object.fromEntries(islands.map(i=>[i.id,world(i,i.camp)]));
-  const spawn={x:warps.port[0],z:warps.port[1]};
+  const [x,z]=warps[campaign?.home||"port"];
+  const spawn={x,z};
   const spring={...spawn,radius:2.32};
   return {spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
     radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,walkable,district,paths,approach,pools,basin,quarry};
-})();
+}
+const Coast=buildCoastChart();

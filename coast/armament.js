@@ -98,59 +98,136 @@ const TidePoses=(()=>{
 // aim. Angles drive the pelvis and shoulders, followed by the two IK goals.
 // The same keys work on a running lower body and on a planted stance.
 const TideCasting=[
-  // S01: one high gather, a step through the throw, then a cross-body catch.
-  [[0, -.32,-.81,-.115,-.18,.153,-.052, -.52,2.49,-.27, .07,1.87,.89],
-   [.063, .085,.26,.13,-.085,.167,.173, -.41,2.37,.77, .54,1.66,.41],
-   [.117, .38,.85,.39,.073,.228,.325, .13,1.59,1.38, .62,1.32,-.27],
-   [.202, .39,1.03,.432,.15,.254,.318, .45,1.07,.72, .52,1.46,-.37],
-   [.421, .02,.19,.126,.025,.084,.045, -.39,1.52,.33, .38,1.44,.13]],
+  // N01 Cast from beside the ear. The palm leads the
+  // shoulder at departure, then falls across the body under its momentum.
+  [[0,-.227,-.566,-.074,-.113,.173,-.082,-.654,2.168,.298,.184,1.768,.617],
+   [.028,.043,-.018,.107,-.072,.193,.094,-.469,2.189,.789,.434,1.696,.402],
+   [.06,.262,.582,.234,-.023,.226,.283,-.215,1.962,1.242,.643,1.482,-.014],
+   [.114,.423,.913,.364,.064,.249,.403,.102,1.595,1.46,.691,1.365,-.336],
+   [.19,.461,1.031,.387,.117,.244,.358,.388,1.266,.934,.59,1.379,-.402],
+   [.264,.411,.973,.313,.131,.223,.239,.357,1.221,.72,.533,1.455,-.268],
+   [.423,.257,.586,.187,.086,.167,.123,-.089,1.273,.479,.517,1.518,.015],
+   [.618,.115,.217,.065,-.022,.095,.032,-.472,1.355,.331,.377,1.556,.338]],
   // S02: two hands bracket the ice point, the left peels away on release.
   [[0,-.19,-.39,.074,-.09,.215,-.066, -.29,1.86,.19, -.065,1.95,.71],
    [.078,.236,.495,.239,-.064,.174,.321, -.01,1.86,1.38, .63,1.68,-.32],
    [.163,.204,.371,.221,-.053,.153,.237, -.081,1.85,1.18, .68,1.67,-.15],
    [.355,0,.07,.085,0,.063,.02, -.476,1.71,.34, .44,1.43,.174]],
-  // S03: level, sweeping release across the body.
-  [[0,-.41,-.94,.175,-.175,.244,-.124,-1.037,1.56,-.067,.074,1.94,.69],
-   [.069,.085,.26,.272,-.103,.228,.15,-.26,1.75,1.19,.67,1.71,.225],
-   [.151,.506,1.183,.221,.17,.171,.193,.755,1.99,.64,.36,1.42,-.6],
-   [.23,.409,.99,.167,.14,.115,.13,.68,1.91,.36,.34,1.57,-.37],
-   [.426,.03,.174,.153,.04,.085,.056,-.316,1.37,.35,.465,1.72,.29]],
-  // S04: crossed wrists open out from a low brace.
-  [[0,-.028,.038,.24,.015,.287,-.06,.15,1.62,.666,-.161,1.87,.627],
-   [.082,.014,-.055,-.15,-.022,.144,.01,-.985,2.09,.24,.985,2.09,.24],
-   [.191,-.04,-.08,-.188,0,.081,.044,-.901,2.279,.16,.967,2.21,.115],
-   [.397,0,-.021,.062,0,.108,0,-.578,1.49,.301,.58,1.47,.338]],
-  // S05: a broad, counter-rotating pull towards the sternum.
-  [[0,-.226,-.53,.28,-.094,.267,.15,-.955,1.307,.596,.472,2.298,.564],
-   [.113,.12,.27,.31,.037,.234,.187,-.066,1.378,1.063,.234,2.193,.926],
-   [.218,.225,.58,-.144,.12,.118,-.131,.109,2.149,.341,.15,1.412,.374],
-   [.309,.066,.23,-.144,.046,.166,-.069,-.251,2.078,.364,.401,1.363,.383],
-   [.45,-.018,.043,.077,0,.08,.014,-.5,1.562,.264,.454,1.444,.231]],
-  // S06: lift a low wave on both palms and fan it out.
-  [[0,-.124,-.308,.425,.08,.365,-.079,-.492,.874,.305,.158,1.045,.47],
-   [.088,.011,.194,.241,0,.21,.266,-.165,1.45,1.14,.166,1.45,1.14],
-   [.184,.13,.239,-.065,-.043,.098,.136,-.93,2.113,.663,.989,2.014,.49],
-   [.377,.015,.042,.073,0,.076,.022,-.61,1.573,.33,.666,1.507,.317]],
-  // S07: heave overhead, drive both hands low, stay with the landing.
-  [[0,-.16,-.22,-.236,-.074,.089,-.078,-.288,2.752,.016,.127,2.708,.072],
-   [.126,-.025,.064,.21,.051,.221,.096,-.263,2.114,.9,.133,2.078,.936],
-   [.222,.198,.35,.633,.095,.41,.31,-.184,.645,.976,.016,.757,.984],
-   [.307,.189,.282,.572,.121,.379,.27,-.23,.706,.85,.202,.797,.89],
-   [.504,-.02,.031,.113,.027,.113,.035,-.392,1.39,.34,.426,1.52,.39]],
-  // S08: open skyward, lead with the high hand, then pull down in two beats.
-  [[0,.123,.255,-.055,.101,.194,-.066,-.82,2.027,.4,.956,1.714,.183],
-   [.103,-.156,-.42,-.199,-.147,.064,-.06,-.513,2.778,.027,.616,2.343,.486],
-   [.227,.181,.474,.05,.11,.135,.105,.047,1.924,.931,.749,2.613,.037],
-   [.363,-.16,-.39,.292,-.078,.243,.261,-.649,1.613,-.24,-.053,1.428,1.185],
-   [.562,-.055,-.088,.094,0,.091,.052,-.429,1.53,.31,.487,1.667,.384]]
+  // N02 A wide level sweep. Extend before the sternum turns, carry the
+  // arm round rather than cutting through the opposite shoulder.
+  [[0,-.321,-.772,.152,-.138,.225,-.095,-1.028,1.413,.215,.138,1.883,.65],
+   [.044,-.128,-.517,.198,-.122,.229,-.018,-.911,1.581,.661,.388,1.813,.458],
+   [.104,.219,.399,.283,-.016,.241,.235,-.171,1.696,1.391,.682,1.585,-.054],
+   [.173,.44,1.124,.257,.127,.199,.292,.68,1.909,.975,.463,1.381,-.463],
+   [.25,.429,1.206,.187,.15,.148,.22,.839,2.033,.539,.302,1.448,-.574],
+   [.322,.361,.996,.146,.121,.131,.15,.661,1.964,.511,.361,1.497,-.362],
+   [.495,.204,.551,.105,.071,.099,.067,-.051,1.522,.615,.447,1.491,.069],
+   [.69,.124,.242,.056,-.012,.097,.038,-.47,1.363,.319,.342,1.526,.34]],
+  // N03 Counter-brace. Uncross, drive the heels down and brace the wall
+  // at uneven heights. Keep the hands forward of the shoulders.
+  [[0,-.124,-.245,.219,-.046,.263,-.057,.123,1.485,.672,-.109,1.896,.591],
+   [.035,-.118,-.186,.279,-.052,.324,-.031,-.244,1.484,.857,.251,1.899,.787],
+   [.089,-.091,-.177,.131,-.059,.289,.112,-.992,1.636,.611,.984,2.023,.562],
+   [.182,-.067,-.158,.051,-.053,.269,.167,-1.04,1.751,.599,1.013,2.064,.64],
+   [.282,-.039,-.099,.12,-.043,.298,.093,-.953,1.666,.63,.92,1.91,.694],
+   [.412,-.035,-.126,.127,-.048,.247,.075,-.873,1.655,.584,.914,1.899,.614],
+   [.69,.13,.241,.069,-.016,.107,.045,-.499,1.34,.341,.411,1.573,.309]],
+  // N05 Two hands wind the vortex on opposite sides of its axis. Pull
+  // back against the weight, then let the elbows settle.
+  [[0,-.215,-.487,.241,-.118,.26,.103,-.927,1.237,.58,.385,2.194,.601],
+   [.075,-.136,-.244,.323,-.021,.284,.235,-.595,1.103,.941,.454,2.168,.844],
+   [.143,.132,.359,.286,.066,.244,.295,-.107,1.362,1.321,.379,2.045,.947],
+   [.226,.327,.795,.129,.131,.173,.164,.416,1.804,.841,.41,1.255,.531],
+   [.305,.342,.877,-.074,.145,.131,-.041,.107,2.172,.491,.671,1.172,.19],
+   [.422,.254,.66,-.116,.093,.109,-.088,-.173,2.111,.374,.612,1.298,.187],
+   [.542,.165,.375,.028,-.035,.133,.013,-.422,1.748,.251,.415,1.412,.242],
+   [.749,.116,.26,.071,-.03,.102,.039,-.454,1.349,.314,.386,1.576,.342]],
+  // N04 A low scoop into a travelling wave. The near palm presents the
+  // wave while the other continues out sideways.
+  [[0,-.158,-.321,.387,-.089,.355,-.092,-.535,.992,.341,.196,1.167,.473],
+   [.071,.04,.074,.372,-.049,.307,.124,-.313,1.142,.894,.251,1.208,.963],
+   [.125,.165,.382,.216,-.054,.234,.303,-.219,1.639,1.337,.365,1.448,1.047],
+   [.232,.218,.507,.073,-.087,.151,.239,-.502,2.355,.984,.973,1.711,.307],
+   [.335,.177,.463,.031,-.087,.122,.155,-.828,2.303,.699,1.063,1.86,.209],
+   [.529,.101,.234,.083,-.045,.133,.071,-.727,1.711,.397,.779,1.586,.354],
+   [.72,.097,.241,.064,-.024,.106,.031,-.471,1.352,.341,.372,1.529,.316]],
+  // N06 Lift close together. Lag behind the descending hips, carry the
+  // load into the ground and stay there before standing back up.
+  [[0,-.184,-.357,-.074,-.083,.125,-.067,-.463,2.491,.347,.118,2.451,.371],
+   [.073,-.195,-.347,-.226,-.097,.087,-.118,-.339,2.786,.113,.091,2.721,.168],
+   [.157,-.128,-.223,-.202,-.053,.116,-.048,-.286,2.727,.288,.136,2.699,.316],
+   [.233,.059,.169,.23,.046,.269,.146,-.26,1.981,1.113,.143,2.017,1.142],
+   [.302,.266,.495,.636,.096,.463,.371,-.241,.627,1.15,.121,.671,1.071],
+   [.358,.245,.482,.664,.108,.488,.374,-.26,.542,1.057,.128,.566,.969],
+   [.475,.182,.368,.551,.097,.406,.285,-.33,.728,.816,.205,.809,.847],
+   [.632,.138,.304,.318,.049,.262,.179,-.473,1.09,.447,.386,1.221,.53],
+   [.851,.104,.264,.079,-.037,.106,.041,-.47,1.341,.336,.377,1.536,.347]],
+  // N07 One hand calls the sky. The other commands the impact line.
+  [[0,.131,.318,.176,.119,.227,-.081,-.818,1.754,.574,.941,1.37,.061],
+   [.073,-.083,-.213,.017,-.051,.12,-.077,-.821,2.241,.442,.916,1.786,.406],
+   [.129,-.214,-.548,-.183,-.182,.081,-.051,-.461,2.784,.189,.659,2.199,.591],
+   [.196,-.178,-.409,-.153,-.134,.114,-.039,-.318,2.669,.457,.764,2.32,.435],
+   [.295,.172,.489,.111,.129,.191,.197,-.132,1.925,1.283,.923,2.267,.133],
+   [.441,.106,.358,.236,.058,.235,.26,-.142,1.577,1.294,.677,2.037,.491],
+   [.554,-.24,-.563,.339,-.114,.301,.319,-.806,1.306,-.041,.132,1.391,1.448],
+   [.638,-.271,-.665,.296,-.105,.269,.232,-.873,1.224,-.195,-.027,1.339,1.359],
+   [.756,-.118,-.253,.197,-.073,.183,.091,-.698,1.252,.146,.116,1.518,.819],
+   [.977,.115,.239,.069,-.047,.106,.024,-.458,1.368,.325,.369,1.542,.362]]
 ];
 
-async function makeArmament(T,model,actor,decode){
+// All pose timing is in simulation seconds except the gather. An aimed
+// cast can finish gathering on the thumb's clock even during slow motion.
+const GrandeRhythm=(()=>{
+  // Indices follow the animation channels shared by both campaigns.
+  // Aiming can finish the gather. It never changes the combat clock.
+  const n=[.091,0,.057,.061,.082,.081,.129,.106];
+  const r=[0,.047,0,.058,.067,.071,.094,.121];
+  function get(ric,i){return (ric?r:n)[i]||0;}
+  function skill(i,g){
+    return g?.cue?.sk||(typeof Rift!=="undefined"?Rift.skills[i]:null);
+  }
+  function launch(ric,i,sk,held=0){
+    if(i===5){
+      const delay=sk?.delay??(ric?.12:.13);
+      return ric?Math.min(delay*.65,(sk?.interval??.135)*.79,Math.max(0,.084-held)):
+        Math.min(.09,delay*.7);
+    }
+    if(!ric&&i===0)return Math.min(.10,(sk?.delay??.32)*.5);
+    if(!ric&&i===7)return Math.min(.12,(sk?.delay??.34)*.61);
+    return sk?.delay??(i===4||i===1?.10:i===2?.11:i===3?.12:i===6?ric?.2:.15:.35);
+  }
+  function gun(ric,i){return i===5||!ric&&(i===0||i===6||i===7);}
+  function contact(ric,i){
+    if(ric)return i===1?.06:i===3?.114:i===4?.071:i===6?.117:.245;
+    return i===2?.104:i===3?.089:.075;
+  }
+  function duration(ric,cast){
+    const i=cast?.spell;
+    if(i==null)return 0;
+    const sk=skill(i,cast);
+    const start=launch(ric,i,sk,cast.poseTime??cast.held??0);
+    if(i===5)return (ric?0:start)+(sk?.interval??(ric?.135:.095))*((sk?.hits??(ric?4:5))-1)+(ric?.23:.274);
+    if(gun(ric,i))return start+(i===7?.516:i===6?.432:.377);
+    const keys=(ric&&UnionMotion.magic[i])||TideCasting[i];
+    const last=ric&&i===1?(sk?.interval??.06)*((sk?.hits??3)-1):0;
+    return (keys?.at(-1)[0]||0)+start+last-contact(ric,i);
+  }
+  // The sword used to cover its entire extension in the last 25% of the
+  // wind-up. Move the preparation earlier; still reach key 0 at contact.
+  function advance(u,blade){
+    const q=Math.max(0,Math.min(u,1));
+    return q-1+(blade?.64:.35)*q*(1-q);
+  }
+  return {get,skill,launch,gun,contact,duration,advance};
+})();
+
+async function makeArmament(T,model,actor,decode,ric=false){
   const bone=k=>model.getObjectByName(k),hand=bone("handR");
-  const mount=await makeTideRelics(T,hand,decode);
-  // Mesh-local centre of the crystal, shared by the ribbon and the projectile.
-  const crystal=new T.Vector3(-.011,.828,0);
+  const grande=typeof makeGrandeGear==="function";
+  const mount=grande?await makeGrandeGear(T,hand,decode,ric):await makeTideRelics(T,hand,decode);
+  const focus=new T.Vector3(-.011,.828,0);
   const equipment=Object.fromEntries(mount.children.map(o=>[o.name.slice(5),o]));
+  const grip=grande?await makeGrandeHands(T,model,hand,mount,decode,ric):null;
   const V=(...a)=>new T.Vector3(...a),Q=()=>new T.Quaternion();
   const {sin,cos,PI,max,min,abs,atan2}=Math;
   const clamp=(x,a,b)=>max(a,min(b,x));
@@ -161,7 +238,7 @@ async function makeArmament(T,model,actor,decode){
   const collar=bone("clavicleR"),collarL=bone("clavicleL");
   const up=V(0,1,0),axis=V(),q=Q(),parent=Q(),dir=V(),to=V(),euler=new T.Euler();
   const base=Q(),inv=Q(),work=V(),tmp=Q(),mat=new T.Matrix4();
-  const data=new Float32Array(16);
+  const data=new Float32Array(16),hips=new Float32Array(12),handLag=new Float32Array(12);
   const stance=["L","R"].map((s,i)=>({
     sign:i?-1:1,a:bone("thigh"+s),b:bone("shin"+s),foot:bone("foot"+s),
     toe:V(),orientation:Q(),cloth:bone("coat_front"+s),tail:bone("coat_back"+s)
@@ -185,11 +262,13 @@ async function makeArmament(T,model,actor,decode){
     b.quaternion.premultiply(q.multiply(inv).premultiply(inv.invert()));
   }
   const start=V(),ray=V(),bendAxis=V(),joint=V(),end=V();
-  function solve(a,b,c,goal,pole,w=1){
+  function solve(a,b,c,goal,pole,w=1,extend=0){
     local(a,start);
     const ab=local(b,joint).distanceTo(start),bc=local(c,end).distanceTo(joint);
     ray.subVectors(goal,start);
-    const d=clamp(ray.length(),abs(ab-bc)+.001,ab+bc-.006);
+    // Keep a soft elbow through the draw. Approach the full measured reach
+    // at launch without crossing the IK singularity on either skeleton.
+    const d=mix(clamp(ray.length(),abs(ab-bc)+.001,ab+bc-.006),ab+bc-.00014,extend);
     ray.normalize();
     const h=(ab*ab-bc*bc+d*d)/(2*d);
     bendAxis.copy(pole).addScaledVector(ray,-pole.dot(ray)).normalize();
@@ -199,7 +278,7 @@ async function makeArmament(T,model,actor,decode){
     direct(b,end.x,end.y,end.z,w);
   }
   const wrist=V(),other=V(),pole=V(),rootOffset=V(),anchor=V(),goal=V();
-  function plant(hip,pitch,roll,sink,advance,shift,post,w,stamp,forwardLeft=false){
+  function plant(hip,pitch,roll,sink,advance,shift,post,w,stamp,forwardLeft=false,relaxed=0){
     if(w<.001)return;
     for(const leg of stance){
       local(leg.foot,leg.toe);
@@ -214,7 +293,9 @@ async function makeArmament(T,model,actor,decode){
     for(const leg of stance){
       const {sign,a,b,foot,toe,orientation,cloth,tail}=leg,lead=forwardLeft?sign>0:sign<0;
       const lift=lead?stamp*.094:.045*ease(advance/.35);
-      goal.set(sign*(lead?.338:.316),.165+lift,lead?(forwardLeft?.592:.447):-.287).lerp(toe,1-w);
+      const reach=lead?(forwardLeft?.592:.447):-.287;
+      goal.set(sign*((lead?.338:.316)-.053*relaxed),.165+lift-.009*relaxed,
+        mix(reach,lead?.292:-.184,relaxed)).lerp(toe,1-w);
       solve(a,b,foot,goal,pole.set(.36*sign,-.08,1));
       foot.parent.getWorldQuaternion(parent);
       foot.quaternion.copy(parent.invert().multiply(orientation));
@@ -252,38 +333,171 @@ async function makeArmament(T,model,actor,decode){
     solve(left,off,support,other,pole.set(.82,-.91,-.42).applyAxisAngle(up,delta));
     direct(support,dir.x,dir.y+.18,dir.z,.97);
   }
+  // Capture the last rendered pose only when control passes between a
+  // spell and a different action. Do this before binding the prop / trail.
+  const joints=[];
+  if(grande)model.traverse(j=>{
+    if(j.isBone&&!/finger|grip|wrist|thumb/i.test(j.name))
+      joints.push({j,q:j.quaternion.clone(),p:j.position.clone(),startQ:j.quaternion.clone(),startP:j.position.clone()});
+  });
+  let lastOwner=null,lastSpell=null,previousTime=-1,blendAt=-1,blendLength=0,crossed=false,sampleTime=0;
+  function transition(s,swing,spell,roll){
+    crossed=false;sampleTime=s.time;
+    const reset=s.player!==lastOwner||s.time<previousTime||s.time-previousTime>.21||roll>.01;
+    if(reset)blendLength=0;
+    else if(lastSpell!==spell&&(lastSpell||spell)){
+      for(const part of joints){part.startQ.copy(part.q);part.startP.copy(part.p);}
+      const remaining=swing?.pending?swing.delay-(s.time-swing.at):null;
+      const prepare=spell?(GrandeRhythm.get(ric,spell-1)||.071):.154;
+      blendLength=remaining==null?prepare:clamp(remaining*.81,.019,.157);
+      blendAt=s.time;
+    }
+    lastOwner=s.player;lastSpell=spell;previousTime=s.time;
+  }
+  function crossfade(){
+    if(!grande||crossed||!blendLength)return;
+    crossed=true;
+    const f=ease((sampleTime-blendAt)/blendLength);
+    if(f>=1){blendLength=0;return;}
+    for(const a of joints){
+      a.j.quaternion.slerp(a.startQ,1-f);a.j.position.lerp(a.startP,1-f);
+    }
+  }
   function castPose(s,aimed,cast,phase,run){
-    const i=aimed?s.aim.i:cast.spell,keys=TideCasting[i];
-    const held=aimed?s.time-s.aim.since:cast.held;
-    const age=aimed?0:phase,duration=keys.at(-1)[0];
-    const w=ease((held+age)/.052)*ease((duration-age)/(.42*duration));
+    const i=aimed?s.aim.i:cast.spell,keys=(ric&&UnionMotion.magic[i])||TideCasting[i];
+    const held=aimed?s.aim.poseTime??s.time-s.aim.since:cast.poseTime??cast.held??0;
+    const rhythm=grande?GrandeRhythm.get(ric,i):0;
+    const duration=keys.at(-1)[0],elapsed=aimed?0:phase;
+    const sk=grande?GrandeRhythm.skill(i,aimed?null:cast):null;
+    const release=grande?GrandeRhythm.launch(ric,i,sk,held):0;
+    const contact=grande?GrandeRhythm.contact(ric,i):0;
+    const prep=grande?Math.min(release*.73,max(0,rhythm-held)):0;
+    const post=max(0,elapsed-prep),after=elapsed-release;
+    const slips=grande&&ric&&i===1,interval=sk?.interval??.06;
+    const spread=slips?interval*((sk?.hits??3)-1):0;
+    // Meet the timed release exactly. Holding aim removes the preparation
+    // blend but does not run the attack clock ahead of the projectile.
+    let age=elapsed;
+    if(grande){
+      age=after<0?contact*post/max(.001,release-prep):contact+max(0,after-spread);
+      if(!aimed&&blendLength)blendLength=min(blendLength,release*.83);
+    }
+    const gather=rhythm||.052;
+    const envelope=ease((held+elapsed)/gather)*ease((duration-age)/(.31*duration));
+    // Blend just once, from the actual last pose. Blending the IK against
+    // an unarmed idle clip as well bends the elbow twice during a tap.
+    const w=rhythm?1:envelope;
     if(!w)return;
-    const [hip,turn,bow,lean,sink,step,rx,ry,rz,lx,ly,lz]=TidePoses.sample(keys,age,data);
+    const [,turn,bow,lean,,,rx,ry,rz,,ly]=TidePoses.sample(keys,age,data);
+    // Hips lead the shoulders, and the free wrist finishes later. A light
+    // wind-up dip makes the transfer readable even at the field camera.
+    const anticipates=rhythm?sin(PI*clamp((held+elapsed)/gather,0,1)):0;
+    const lead=rhythm?TidePoses.sample(keys,age+.017*ease(post/.063),hips):data;
+    const follow=rhythm?TidePoses.sample(keys,max(0,age-(i===3||i===6?.009:.023)),handLag):data;
     actor.updateWorldMatrix(true,false);fromWorld.copy(actor.matrixWorld).invert();
     const feet=(1-run)*w;
     const target=aimed?atan2(s.aim.x-s.player.x,s.aim.z-s.player.z):cast.yaw;
     const offset=i===3?0:clamp(atan2(sin(target-actor.rotation.y),cos(target-actor.rotation.y)),-1.18,1.18);
-    const twistY=(turn+offset)*w-hip*feet;
+    const twistY=(turn+offset)*w-lead[0]*feet;
     const fold=bow*(w-.31*feet);
-    plant(hip,bow,lean,sink,step,turn*.076,age,feet,aimed?0:sin(PI*ease(age/.089)),i===1||i===6);
+    // Keep the existing leading foot. Reversing it during a fast cast
+    // would move both ankles through each other at the release.
+    const weightShift=ric?.063:.092;
+    const land=i===3?0:i===6&&!ric?.214:ric&&i===7?.295:.114;
+    const stamp=grande&&!ric&&i===3?(aimed?1.74:2.53*ease(1-elapsed/release)):
+      aimed||!land?0:sin(PI*ease(post/land));
+    plant(lead[0],bow,lean,lead[4]+.074*anticipates,lead[5]-.057*anticipates,turn*weightShift,age,feet,
+      stamp,!grande&&(i===1||i===6),ease((age-duration+.216)/.216));
     twist(spine,twistY*.43,fold*.61,lean*w*.43);
     twist(chest,twistY*.57,fold*.39,lean*w*.57);
     twist(head,(-.77*turn-.24*offset)*w,-bow*w*.65,-lean*.74*w);
     twist(collar,w*.082,w*(ry-1.65)*.22);
     twist(collarL,-w*.082,w*(ly-1.65)*.22);
-    const high=ry>2.29;
     wrist.set(rx,ry,rz).applyAxisAngle(up,offset);
-    other.set(lx,ly,lz).applyAxisAngle(up,offset);
-    solve(right,fore,hand,wrist,pole.set(-.99,high?.12:-.88,-.68).applyAxisAngle(up,offset),w);
-    solve(left,off,support,other,pole.set(.99,ly>2.29?.18:-.81,-.66).applyAxisAngle(up,offset),w);
-    direct(hand,rx*.46+sin(offset),clamp(ry-1.6,-.87,.96),rz+.21,.75*w);
-    direct(support,lx*.46+sin(offset),clamp(ly-1.61,-.87,.96),lz+.21,.75*w);
-    if(aimed){
-      local(hand,work);
-      if(i===3||i===4||i===5||i===6)work.lerp(local(support,other),.5);
-      s.aim.hand=work.applyMatrix4(actor.matrixWorld).toArray();
-    }else if(i===0&&cast.cue&&!cast.cue.hand&&phase>=.06){
-      cast.cue.hand=hand.getWorldPosition(work).toArray();
+    other.set(follow[9],follow[10],follow[11]).applyAxisAngle(up,offset);
+    // Interpolate the elbow pole across high and low poses. A binary
+    // threshold here used to snap it as the hand passed eye height.
+    const high=ease((ry-1.86)/.79),highL=ease((follow[10]-1.86)/.79);
+    const extend=(i===0||i===1)?.91*ease((age-.006)/.058)*ease((.214-age)/.088):0;
+    solve(right,fore,hand,wrist,pole.set(-.99,mix(-.88,.097,high),-.68).applyAxisAngle(up,offset),w,extend);
+    solve(left,off,support,other,pole.set(.99,mix(-.81,.126,highL),-.66).applyAxisAngle(up,offset),w);
+    // Shape the palm with the gesture. A ward uses an upright stop while
+    // the summoning gesture turns over and presses the point downward.
+    const ward=i===3?envelope:0;
+    const press=ric&&i===4?ease((age-.053)/.067)*envelope:0;
+    if(grande&&ric&&i===4)grip.snap((.29+.62*ease((after+.018)/.036))*ease((duration-age)/.305));
+    const lift=!ric&&i===5?ease((.226-age)/.163):0;
+    dir.set(rx*.49,clamp(ry-1.6+ward*.64-press*.37+lift*.31,-.87,.96),rz+.21).applyAxisAngle(up,offset);
+    direct(hand,dir.x,dir.y,dir.z,.83*w);
+    dir.set(follow[9]*.49,clamp(follow[10]-1.61+ward*.57+lift*.42,-.87,.96),follow[11]+.21).applyAxisAngle(up,offset);
+    direct(support,dir.x,dir.y,dir.z,.82*w);
+    crossfade();
+    if(!grande){
+      if(aimed)s.aim.hand=hand.getWorldPosition(work).toArray();
+      else if(i===0&&cast.cue&&!cast.cue.hand&&phase>=.06)cast.cue.hand=hand.getWorldPosition(work).toArray();
+      return;
+    }
+    const draw=aimed?0:clamp((elapsed-prep)/max(.001,release-prep),0,1);
+    const wave=!ric&&i===2,wardBlade=ric&&i===3;
+    const gear=wave||wardBlade?equipment.blade:slips?equipment.spear:null;
+    const fade=ease((duration-age)/.276);
+    mount.visible=!!gear;
+    let shot=0;
+    if(wave){
+      // Broad horizontal cut, then carry the trailing edge into low guard.
+      const lead=ease(draw*.93+.07);
+      const through=ease(after/.154);
+      const az=mix(-1.618,.037,lead)+1.807*through;
+      orient(offset+mix(-.32,az,fade),mix(.58,.197-.219*lead+.168*through,fade),1.395-.23*through);
+    }else if(wardBlade){
+      const open=ease(draw)+.69*ease(after/.132);
+      orient(offset+mix(-.228,1.064-1.39*open,fade),mix(.823,.373+.426*open,fade),-.723-.211*open);
+    }else if(slips){
+      shot=clamp(Math.floor((after+1e-7)/interval),0,(sk?.hits??3)-1);
+      const snap=sin(PI*ease((after-shot*interval)/interval));
+      orient(offset+mix(-.587,.157,ease(draw))-.51*ease(after/.126),
+        mix(.971,.088,ease(draw))-.092*snap,-1.327-.171*snap);
+    }
+    const pivotHand=ric&&i===7?support:hand;
+    // Unarmed releases come from the fingertips, not the root of the wrist.
+    pivotHand.updateWorldMatrix(true,false);
+    p2.set(0,ric?.109:.144,0).applyMatrix4(pivotHand.matrixWorld);
+    if(gear){
+      gear.updateWorldMatrix(true,false);
+      const socket=slips?gear.children[clamp(2-shot,0,2)]:gear;
+      if(slips)socket.updateWorldMatrix(true,false);
+      p1.set(0,slips?.014:.13,0).applyMatrix4(gear.matrixWorld);
+      p2.fromArray(gear.userData.tip).applyMatrix4(socket.matrixWorld);
+    }
+    if(aimed)s.aim.hand=p2.toArray();
+    else recordCast(s,cast,p2,gear?p1:null,release,shot,elapsed,post,envelope);
+    if(slips&&!aimed&&after>=-1e-7){
+      const shown=after+1e-7>=spread?0:2-shot;
+      gear.children.forEach((card,k)=>{card.visible=k<shown;});
+      mount.visible=shown>0;
+    }
+    if(ric&&i===7)grip.curl(ease((after+.073)/.079)*ease((duration-age)/.357));
+  }
+
+  // Emit world-space sockets only after the arm and fitted prop are solved.
+  // A repeated render at a stopped clock reuses the same trace and origins.
+  function recordCast(s,g,point,base,release,shot,elapsed,post,weight){
+    const cue=g.cue;
+    const tip=g.hand=point.toArray();
+    const trace=g.trace??=[];
+    if(trace.at(-1)?.t!==s.time){
+      trace.push({t:s.time,weight,post,right:hand.getWorldPosition(work).toArray(),
+        left:support.getWorldPosition(work).toArray(),tip,base:base?.toArray()});
+      while(trace.length>1&&trace[0].t<s.time-.12)trace.shift();
+    }
+    if(!cue)return;
+    cue.releaseAt=release;cue.trace=trace;cue.gatherPoint=tip;
+    if(elapsed+1e-7<release)return;
+    cue.origin??=tip;cue.hand??=tip;
+    const origins=cue.origins??=[],axes=cue.axes??=[];
+    while(origins.length<=shot){
+      origins.push(tip);
+      if(base)axes.push(work.subVectors(point,base).normalize().toArray());
     }
   }
   // The simulation supplies horizontal movement. Rotate the articulated
@@ -356,6 +570,241 @@ async function makeArmament(T,model,actor,decode){
       .sub(tuckPoint);
   }
   const bladeSide=V(),bladeNormal=V(),p1=V(),p2=V(),curve=Q();
+  function orient(yaw,tilt,bank){
+    crossfade();
+    dir.set(sin(yaw)*cos(tilt),sin(tilt),cos(yaw)*cos(tilt));
+    bladeSide.set(cos(yaw),0,-sin(yaw)).applyAxisAngle(dir,bank);
+    bladeNormal.crossVectors(bladeSide,dir);
+    curve.setFromRotationMatrix(mat.makeBasis(bladeSide,dir,bladeNormal));
+    hand.getWorldQuaternion(inv);
+    mount.quaternion.copy(inv.invert()).multiply(actor.quaternion).multiply(curve);
+    grip?.fit();
+  }
+  function select(id){
+    for(const gear of mount.children)gear.visible=gear===equipment[id];
+    grip?.select(id);
+  }
+  function unionPose(s,roll,run,elevation,aimed,casting,active,phase){
+    const p=s.player,g=p.gesture,t=s.time,swing=p.swing;
+    const spell=aimed?s.aim.i:g?.spell;
+    const burst=casting&&GrandeRhythm.gun(ric,spell);
+    const fan=burst&&!ric&&spell===5,braced=burst&&!ric&&spell===6,sky=burst&&!ric&&spell===7;
+    const two=fan||braced;
+    const redSeal=ric&&casting&&spell===1;
+    const drawn=casting&&(ric?spell===3:spell===2);
+    // This mount belongs to the pose alone. Never write to s.weapon or
+    // progression when a newly learned card borrows a secondary prop.
+    const id=burst?"wand":redSeal?"spear":drawn?"blade":s.weapon||"blade";
+    const blade=id==="blade",gun=id==="wand",seal=id==="spear";
+    const gear=equipment[id],M=UnionMotion;
+    const guard=gun?M.lowered:seal?M.cards:ric?M.relaxed:M.high;
+    mount.visible=roll<.6;
+    if(!mount.visible)return;
+    select(id);
+    if(seal)for(const card of gear.children)card.visible=true;
+    if(casting&&!burst){
+      castPose(s,aimed,g,phase,run);
+      return;
+    }
+    actor.updateWorldMatrix(true,false);fromWorld.copy(actor.matrixWorld).invert();
+    const sk=burst?GrandeRhythm.skill(spell,aimed?null:g):null;
+    const span=burst?0:max(.022,swing?.delay||.16);
+    const elapsed=burst?(aimed?0:phase):active?t-swing.at:0;
+    const released=active&&swing.impactAt!=null;
+    const interval=max(.001,sk?.interval??(ric?.135:.095));
+    const count=burst&&spell===5?max(1,sk?.hits??(ric?4:5)):1;
+    const hold=burst?(aimed?s.aim.poseTime??t-s.aim.since:g.poseTime??g.held??0):0;
+    const drawLead=burst?GrandeRhythm.launch(ric,spell,sk,hold):0;
+    // R04's first shot draws during the first flight. N04 starts its clock
+    // at the actual first flash, then sweeps through all five directions.
+    const shotTime=burst?elapsed-(ric?0:drawLead):0;
+    const shot=burst?clamp(Math.floor((shotTime+1e-7)/interval),0,count-1):0;
+    const drawLimit=ric?min((sk?.delay??.12)*.65,interval*.79):drawLead;
+    if(burst&&!aimed&&blendLength)blendLength=min(blendLength,drawLimit);
+    const post=burst?shotTime-interval*shot:released?max(0,t-swing.impactAt):0;
+    const recovery=burst?(shot===count-1?.28:interval):active?max(.035,swing.period-span):1;
+    let beat=burst||released?post/recovery:GrandeRhythm.advance(elapsed/span,blade);
+    if(active&&!blade&&swing.pulse){
+      if(!swing.pulse.origin)swing.launchFrame=t;
+      if(swing.launchFrame===t)beat=0;
+    }
+    const firing=active||burst;
+    const rest=sky?.516:braced?.432:fan?.274:ric?.23:.377;
+    const hits=burst?(shot===count-1?ease((rest-post)/(rest*.61)):1):0;
+    const drawTime=hold+elapsed;
+    const enter=burst?ease(drawTime/max(.001,min(GrandeRhythm.get(ric,spell),drawLimit)))
+      :active?(released||swing.chain?1:ease(elapsed/(span*.47))):0;
+    const exit=active&&(swing.to?.dead||swing.connected===false)?min(swing.period,.42):swing?.period;
+    const strength=burst?enter*hits:active?enter*ease((exit+.17-elapsed)/.17):0;
+    const wait=ric&&!shot?drawLead:0;
+    const beatLength=shot===count-1?(braced?.229:sky?.234:.178):interval;
+    const kick=burst&&!aimed?sin(PI*ease((post-wait-.011)/max(.024,beatLength-wait-.011))):0;
+    const advance=fan&&count>1&&shot<count-1?ease((post/interval-.18)/.77):0;
+    const pan=fan&&count>1?((shot+advance)/(count-1)-.5)*(sk?.angle??90)*PI/180:0;
+    // Do not solve against the idle target during recoil from an enemy hit.
+    const hurt=g?.name==="Hit"?ease((t-g.at)/.057)*ease((.54-t+g.at)/.22):0;
+    const idle=(1-strength)*(1-run)*(1-roll)*(1-hurt);
+    const w=strength+idle,feet=w*(1-run);
+    const breath=sin(t*2.28),fidget=(.5+.5*cos(t*.81))**11;
+    const keys=gun?M.draw:seal?M.flick:
+      ric?(swing?.side<0?M.cut:M.thrust):(swing?.side<0?M.returnCut:M.chop);
+    if(firing){
+      // Four distinct kicks on the drawn pose. Never holster between shots.
+      const cycle=burst?(enter<1?-.81*(1-enter):.067*kick):beat;
+      TidePoses.sample(keys,cycle,data);
+      if(gun&&!ric&&!burst){
+        // Knibbs leads with his weight and lets the recoil run back to the
+        // shoulder. Ric stays upright for his four-shot card.
+        const brace=beat<0?ease(beat+1):1-ease(beat/.62);
+        const kickback=beat>0?sin(PI*ease(beat/.19)):0;
+        data[0]+=.092*brace;
+        data[1]+=.114*brace-.14*kickback;
+        data[2]+=.078*brace-.087*kickback;
+        data[4]+=.041*brace;
+        data[5]+=.128*brace-.074*kickback;
+        data[8]-=.092*brace;
+        data[9]+=.056*brace;
+        data[13]+=.138*brace;
+        data[14]-=.235*brace;
+        data[15]-=.147*brace;
+      }
+      if(burst&&ric){
+        // Ric stays upright, with a small pulse at the shoulder.
+        data[1]+=.079*enter-.047*kick;
+        data[2]-=.102*enter;
+        data[4]-=.051*enter;
+        data[5]-=.062*enter;
+        data[12]-=.091*kick;
+        data[13]+=.148*enter;
+        data[14]-=.187*enter;
+        data[15]-=.195*enter;
+      }else if(burst&&sky){
+        // The flare reads against open sky. Lower the balancing hand and
+        // look past the weapon without hyperextending the neck.
+        data[0]=.061;
+        data[1]=.126;
+        data[2]=-.115-.066*kick;
+        data[3]=-.106;
+        data[4]=.136+.074*kick;
+        data[5]=-.067;
+        data[12]=-.166;
+        data[13]=.743;data[14]=1.285;data[15]=.178;
+      }else if(burst&&two){
+        // Square both shoulder sockets to the target before bringing the
+        // hands together. For N04 the feet stay put as the torso sweeps.
+        data[0]=.067+.39*pan;
+        data[1]=.082-.059*kick;
+        data[2]=(braced?.237:.182)-(braced?.183:.066)*kick;
+        data[3]=-.032;
+        data[4]=(braced?.253:.196)+.025*kick;
+        data[5]=(braced?.251:.179)-(braced?.188:.066)*kick;
+        data[6]=.019+.049*pan;
+        data[11]+=(braced?.162:.017)*kick;
+        data[12]=fan?-.61-.082*kick:-.091;
+      }else if(burst){
+        data[1]+=.129-.119*kick;
+        data[2]+=.062-.159*kick;
+        data[4]+=.061;
+        data[5]+=.125-.114*kick;
+        data[11]+=.119*kick;
+        data[13]+=.158;
+        data[14]-=.219;
+        data[15]-=.198;
+      }
+    }
+    const blend=w>.0001?strength/w:0;
+    for(let j=0;j<16;j++)data[j]=mix(guard[j],data[j],blend);
+    const [hip,shoulders,pitch,lean,sink,step,shift,x,y,z,az,el,bank,ox,oy,oz]=data;
+    const aim=burst?(aimed?atan2(s.aim.x-p.x,s.aim.z-p.z):g.yaw):swing?.yaw??actor.rotation.y;
+    const delta=(clamp(atan2(sin(aim-actor.rotation.y),cos(aim-actor.rotation.y)),-1.49,1.49)+pan)*strength;
+    const strike=burst?1:beat<0?ease(1+beat/.372):1-ease(beat/(blade?.139:gun?.344:.093));
+    const distance=active?max(.65,swing.distance||3):8;
+    const h=active?clamp((swing.height??1.24)+elevation,.48,2.38):1.4;
+    const low=blade?clamp(1.23-h,-.57,.78)*strike*strength:0;
+    const fold=pitch+.164*low;
+    const stamp=active&&!swing.chain&&blade?sin(PI*ease(elapsed/span)):0;
+    plant(hip,fold,lean,sink+.138*low,step,shift,beat,feet,stamp,false,idle);
+    const turn=shoulders*w+delta-hip*feet;
+    twist(spine,turn*.41,fold*.57*(w-.31*feet),lean*w*.4);
+    twist(chest,turn*.59,fold*.43*(w-.31*feet)+breath*.011*idle,lean*w*.5);
+    twist(head,-shoulders*.85*w-delta*.14+sin(.8*t)*.073*idle,-fold*.69*w-.023*idle,-lean*.42*w);
+    twist(collar,strike*.137*strength,.02*idle,-.074*strength);
+    twist(collarL,-strike*.116*strength);
+    const pull=blade?strike*strength*clamp(2.26-distance,0,.59):0;
+    wrist.set(x-.225*pull,y-low*.543+breath*.023*idle,z-pull).applyAxisAngle(up,delta);
+    // Draw the line from the animated shoulder after the hip and clavicle
+    // transforms. A fixed point in actor space shortens a braced arm.
+    const reach=!firing?0:burst?strength:strength*(beat<0?ease(1+beat/(gun?.52:.32)):
+      gun?ease((.49-beat)/.22):seal?ease((.261-beat)/.18):ease((.128-beat)/.12));
+    if(gun&&reach>0){
+      const origin=local(right,nearShoulder);
+      if(sky){
+        goal.set(-.159,1,.299-.221*kick).applyAxisAngle(up,delta);
+      }else if(two){
+        // Bring the firing hand to the centre plane shared by the arms.
+        // The actual arm span, measured in solve(), determines the depth.
+        local(left,farShoulder);
+        goal.subVectors(farShoulder,origin).multiplyScalar(.458);
+        goal.addScaledVector(work.set(sin(delta),0,cos(delta)),.63);
+        goal.y+=(braced?.069:-.044)+(braced?.152:.048)*kick;
+      }else{
+        goal.set(distance*sin(delta),h-.16,distance*cos(delta)).sub(origin);
+        goal.y=clamp(goal.y,-.24*distance,.23*distance);
+        goal.normalize().multiplyScalar(.82);
+        goal.y+=burst?max(0,el)*.45:beat>0?.081*sin(PI*ease(beat/.224)):0;
+      }
+      wrist.lerp(goal.add(origin),reach);
+    }
+    other.set(ox-.235*fidget*idle,oy+(.374*fidget+.012*breath)*idle,oz+.025*fidget*idle)
+      .applyAxisAngle(up,delta*.77);
+    const extension=blade?reach*(ric&&swing?.side>0?.94:.47):reach;
+    solve(right,fore,hand,wrist,pole.set(-.846,-.716,-.527).applyAxisAngle(up,delta),
+      mix(w,1,extension),extension);
+    if(two){
+      // Anchor to the solved wrist, not to an arbitrary point in the air.
+      local(hand,goal);
+      work.set(fan?.148:.113,fan?.159-.122*kick:-.109,fan?-.101:-.085).applyAxisAngle(up,delta);
+      other.lerp(goal.add(work),strength);
+    }
+    solve(left,off,support,other,pole.set(.96,-.87,-.59).applyAxisAngle(up,delta*(two?1:.77)),w);
+    if(two){
+      work.set(fan?-.771:-.46,fan?-.046-.57*kick:.237,.743).normalize().applyAxisAngle(up,delta);
+      direct(support,work.x,work.y,work.z,strength);
+      grip.curl((braced?.68:.24)*strength);
+    }else direct(support,-.72,.12+.45*fidget,.145,.76*idle);
+    const at=local(hand,work),zTo=max(.51,distance-at.x*sin(delta)-at.z*cos(delta));
+    const corr=clamp(atan2(-at.x*cos(delta)+at.z*sin(delta),zTo),-.37,.56);
+    const slope=clamp(atan2(h-at.y-(gun?.16:0),zTo),-.84,.49);
+    const yaw=sky?delta-.32:az+delta+strike*strength*(corr-(gun?.04:.055));
+    const tilt=sky?mix(-.773,1.36+.133*kick,strength):el+strike*strength*(slope+(blade?.125:0))+idle*.033*breath;
+    dir.set(sin(yaw)*cos(tilt),sin(tilt),cos(yaw)*cos(tilt));
+    direct(hand,dir.x*.61,(gun?-.145:-.26)+dir.y*.61,dir.z,.85*w);
+    orient(yaw,tilt,bank);
+    if(burst){
+      gear.updateWorldMatrix(true,false);
+      p2.fromArray(gear.userData.tip).applyMatrix4(gear.matrixWorld);
+      // Follow the bore's local +Y axis. The wrist socket is offset below
+      // that line, which would point upward if used as the trail origin.
+      p1.copy(p2).addScaledVector(work.set(0,1,0).transformDirection(gear.matrixWorld),-.4);
+      if(aimed)s.aim.hand=p2.toArray();
+      else{
+        if(g.cue)g.cue.drawLead=drawLead;
+        recordCast(s,g,p2,p1,drawLead,shot,elapsed,max(0,elapsed-drawLead),strength);
+      }
+      return;
+    }
+    if(!active)return;
+    gear.updateWorldMatrix(true,false);
+    const tip=p2.fromArray(gear.userData.tip).applyMatrix4(gear.matrixWorld);
+    if(swing.pending&&swing.gather)swing.gather.origin=tip.toArray();
+    if(swing.pulse&&!swing.pulse.origin)swing.pulse.origin=tip.toArray();
+    if(seal&&released)mount.visible=post>min(.36,recovery*.51);
+    if(swing.trail&&strength>.35&&beat>=-.53&&beat<.19&&swing.trail.at(-1)?.t!==t){
+      p1.set(0,blade?.132:.023,0).applyMatrix4(gear.matrixWorld);
+      swing.trail.push({t,base:p1.toArray(),tip:tip.toArray()});
+      if(swing.trail.length>40)swing.trail.shift();
+    }
+  }
   function update(s,roll,run=0,elevation=0){
     const p=s.player,t=s.time,id=s.weapon||"blade",a=p.swing,cast=p.gesture;
     const phase=cast?.spell!=null?t-cast.at:99;
@@ -366,9 +815,20 @@ async function makeArmament(T,model,actor,decode){
       if(rollAge<.29){mount.visible=false;return;}
     }
     const aimed=s.aim&&!s.aim.cancel;
-    const casting=aimed||(!a&&phase<(TideCasting[cast?.spell]?.at(-1)[0]||0));
+    const end=grande?GrandeRhythm.duration(ric,cast):TideCasting[cast?.spell]?.at(-1)[0]||0;
+    const casting=aimed||(!a&&phase<end);
+    if(grande){
+      const spell=aimed?s.aim.i:casting?cast.spell:null;
+      transition(s,a,spell==null?null:spell+1,roll);
+      if(aimed&&s.aim.poseTime!=null)sampleTime=max(sampleTime,blendAt+s.aim.poseTime);
+      if(!aimed&&casting){
+        const hold=cast.poseTime??cast.held??0;
+        sampleTime=max(sampleTime,blendAt+hold+phase);
+      }
+    }
     const lance=id==="spear",wand=id==="wand";
     const active=a&&a.weapon===id&&!casting&&t-a.at<a.period+.22&&roll<.998;
+    if(grande)return unionPose(s,roll,run,elevation,aimed,casting,active,phase);
     // Keep the blade ahead of the grip, tip up on both sides of a turn.
     let yaw=lance?.37:wand?-.52:-.21;
     let tilt=lance?.35:wand?1.07-.21*run:.78-.07*run;
@@ -444,21 +904,16 @@ async function makeArmament(T,model,actor,decode){
       castPose(s,aimed,cast,phase,run);
     }
     mount.visible=roll<.6&&!casting;
-    for(const gear of mount.children)gear.visible=gear.name==="gear_"+id;
+    select(id);
     if(!mount.visible)return;
-    dir.set(sin(yaw)*cos(tilt),sin(tilt),cos(yaw)*cos(tilt));
-    bladeSide.set(cos(yaw),0,-sin(yaw)).applyAxisAngle(dir,bank);
-    bladeNormal.crossVectors(bladeSide,dir);
-    curve.setFromRotationMatrix(mat.makeBasis(bladeSide,dir,bladeNormal));
-    hand.getWorldQuaternion(inv);
-    mount.quaternion.copy(inv.invert()).multiply(actor.quaternion).multiply(curve);
+    orient(yaw,tilt,bank);
     if(active&&wand&&a.pending&&a.gather){
       equipment.wand.updateWorldMatrix(true,false);
-      a.gather.origin=p2.copy(crystal).applyMatrix4(equipment.wand.matrixWorld).toArray();
+      a.gather.origin=p2.copy(focus).applyMatrix4(equipment.wand.matrixWorld).toArray();
     }
     if(active&&wand&&a.pulse&&!a.pulse.origin){
       equipment.wand.updateWorldMatrix(true,false);
-      a.pulse.origin=p2.copy(crystal).applyMatrix4(equipment.wand.matrixWorld).toArray();
+      a.pulse.origin=p2.copy(focus).applyMatrix4(equipment.wand.matrixWorld).toArray();
     }
     if(active&&a.trail&&strength>.35&&beat>=-.53&&beat<.19&&a.trail.at(-1)?.t!==t){
       // Sample the rendered tip, in world space, only once per animation tick.
@@ -466,7 +921,7 @@ async function makeArmament(T,model,actor,decode){
       mount.updateWorldMatrix(true,true);
       const bladeTransform=equipment[id].matrixWorld;
       p1.set(0,lance?.12:.37,0).applyMatrix4(bladeTransform);
-      if(wand)p2.copy(crystal);
+      if(wand)p2.copy(focus);
       else p2.fromArray(equipment[id].userData.tip);
       p2.applyMatrix4(bladeTransform);
       const trail=a.trail;
@@ -474,5 +929,20 @@ async function makeArmament(T,model,actor,decode){
       if(trail.length>40)trail.shift();
     }
   }
-  return update;
+  if(!grip)return update;
+  return (s,roll,run,elevation)=>{
+    grip.curl(0);grip.snap?.(0);
+    update(s,roll,run,elevation);
+    crossfade();
+    grip.finish();
+    const p=s.player;
+    if(ric&&p.barrierTime>0&&mount.visible&&equipment.blade.visible){
+      const gear=equipment.blade;
+      gear.updateWorldMatrix(true,false);
+      const anchor=p.barrierBlade??={base:[],tip:[]};
+      p1.set(0,.13,0).applyMatrix4(gear.matrixWorld).toArray(anchor.base);
+      p2.fromArray(gear.userData.tip).applyMatrix4(gear.matrixWorld).toArray(anchor.tip);
+    }else p.barrierBlade=null;
+    for(const a of joints){a.q.copy(a.j.quaternion);a.p.copy(a.j.position);}
+  };
 }

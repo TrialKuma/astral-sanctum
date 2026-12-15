@@ -1,8 +1,14 @@
 "use strict";
 // Terrain and roads use the same metre coordinates as movement and the atlas.
-const CoastArt = (() => {
+function makeCoastArt(){
   const TAU=Math.PI*2;
   const palette=new Map();
+  // Course widths measured from the compass rose. Shared by the worker,
+  // static stonework and foliage so grass never grows through the plaza.
+  const courses=[.176,.31,.19,.427,.458,.44,.42,.45,.44,.24,.176,.43];
+  const pavedWidth=courses.reduce((sum,w)=>sum+w,0)+.022;
+  const onPaving=(x,z,margin=0)=>globalThis.Grande&&
+    Math.hypot(x-Coast.warps.port[0],z-Coast.warps.port[1])<Coast.spring.radius+pavedWidth+margin;
   function color(hex){
     if(!palette.has(hex)){
       const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
@@ -50,6 +56,7 @@ const CoastArt = (() => {
     for(let i=0;i<n;i++)tri(g,rows[3][i], [x,y+h*1.04,z],rows[3][(i+1)%n],col);
   }
   const terrainColors = {
+    guild:["#93796c","#8c786f","#564657"],
     port:["#83A979","#B6BC82","#648D69"], reed:["#8FA970","#BCBD7F","#67936D"],
     wood:["#628861","#95A16D","#396F60"], salt:["#D6A98F","#E8BC9F","#AF837A"],
     sail:["#ACB275","#D6C388","#82A27C"], tide:["#7AB1A3","#AAC1A2","#58978D"],
@@ -76,7 +83,7 @@ const CoastArt = (() => {
     quad(sea,[x0,-1.58,z0],[x0,-1.58,z1],[x1,-1.58,z1],[x1,-1.58,z0],"#275762");
     // A single bathymetry mesh blends adjacent island shelves in the channels.
     const depths=[[.99,"#CCD6B6"],[1.045,"#B9D9C0"],[1.10,"#91CABA"],[1.17,"#6EB4A9"],[1.30,"#448E93"],[1.55,"#306E79"],[1.74,"#275762"]].map(([r,c])=>[r,color(c)]);
-    const cell=3,cols=Math.ceil((bounds.maxX-bounds.minX+112)/cell)+1,rows=Math.ceil((bounds.maxZ-bounds.minZ+112)/cell)+1;
+    const cell=globalThis.Grande?5:3,cols=Math.ceil((bounds.maxX-bounds.minX+112)/cell)+1,rows=Math.ceil((bounds.maxZ-bounds.minZ+112)/cell)+1;
     const shelfColors=[];
     for(let iz=0;iz<rows;iz++)for(let ix=0;ix<cols;ix++){
       const x=bounds.minX-56+ix*cell,z=bounds.minZ-56+iz*cell;
@@ -87,7 +94,8 @@ const CoastArt = (() => {
       const j=depths.findIndex(([r])=>d<=r);
       let c=j<0?depths.at(-1)[1]:depths[0][1];
       if(j>0){const [a,lo]=depths[j-1],[b,hi]=depths[j];c=mix(lo,hi,(d-a)/(b-a));}
-      shelfColors.push(c);
+      const edge=Math.min(ix,iz,cols-1-ix,rows-1-iz);
+      shelfColors.push(edge<8?mix(depths.at(-1)[1],c,edge/8):c);
     }
     for(let iz=0;iz<rows-1;iz+=18)for(let ix=0;ix<cols-1;ix+=18){
       const shelf=take(null,"water","Tidal shelf"),w=Math.min(19,cols-ix),h=Math.min(19,rows-iz);
@@ -111,7 +119,7 @@ const CoastArt = (() => {
           const patch=.5+.24*Math.sin(x*.16+z*.075)+.21*Math.cos(z*.23-x*.08)+.10*Math.sin(x*.51+z*.34);
           let hue=mix(tones[2],tones[1],Math.min(1,Math.max(0,patch)));
           if(i.id==="port"){
-            const u=x-i.x,v=z-i.z;
+            const s=globalThis.Grande ? .5 : 1,u=(x-i.x)*s,v=(z-i.z)*s;
             const wash=(cx,cz,w,h)=>Math.max(0,1-((u-cx)/w)**2-((v-cz)/h)**2);
             hue=mix(hue,color("#DCCD98"),Math.min(.95,1.55*wash(7,4,81,29)));
             hue=mix(hue,color("#99846C"),Math.min(.95,1.6*wash(-45,-23,48,36)));
@@ -149,7 +157,7 @@ const CoastArt = (() => {
     function harbourSquare(i,ground,props,place,nearRoad,nearSite) {
       const random=CoastArt.rng(1375);
       const buildings=props.filter(p=>p.zone===i.id&&p.model);
-      const {x:cx,z:cz}=Coast.spawn;
+      const [cx,cz]=Coast.warps.port;
       const polar=(r,a,h)=>{
         const x=cx+r*Math.cos(a),z=cz+r*Math.sin(a);
         return [x,Coast.height(i,x,z)+h,z];
@@ -170,7 +178,7 @@ const CoastArt = (() => {
       // Keep the two prey silhouettes and the middle of the road clear.
       for(let j=0;j<178;j++){
         const x=cx+(random()-.5)*49,z=cz+(random()-.6)*30;
-        if(Math.hypot(x-cx,z-cz)<3.4||nearRoad(x,z,1.59)||nearSite(x,z,2.63))continue;
+        if(Math.hypot(x-cx,z-cz)<3.4||onPaving(x,z,.83)||nearRoad(x,z,1.73)||nearSite(x,z,2.63))continue;
         if(buildings.some(p=>Math.hypot(p.x-x,p.z-z)<2.82))continue;
         const h=Coast.height(i,x,z);
         if(j%4===0)stone(ground,x,h-.089,z,.20+random()*.28,.17+random()*.21,.24+random()*.14,stoneCols[j%5],j+54);
@@ -187,7 +195,7 @@ const CoastArt = (() => {
     }
 
     function insetPavers(g,i,x,z,ux,uz,lift,j) {
-      const dist=Math.hypot(x-Coast.spawn.x,z-Coast.spawn.z);
+      const dist=Math.hypot(x-Coast.warps.port[0],z-Coast.warps.port[1]);
       if(dist<3.06||dist>22)return;
       const random=CoastArt.rng(j*971+183);
       const p=(along,across)=>{
@@ -233,7 +241,13 @@ const CoastArt = (() => {
         });
         const paint=row.map(([x,,z],k)=>{
           if(k!==0&&k!==row.length-1)return bed;
-          const dist=junctions.reduce((d,[a,b])=>Math.min(d,distanceToSegment(x,z,a,b)),2.0);
+          let dist=2;
+          for(const [a,b] of junctions){
+            if(x<Math.min(a[0],b[0])-2||x>Math.max(a[0],b[0])+2||
+               z<Math.min(a[1],b[1])-2||z>Math.max(a[1],b[1])+2)continue;
+            dist=Math.min(dist,distanceToSegment(x,z,a,b));
+            if(dist<=1.13)break;
+          }
           return mix(bed,outer,Math.min(1,Math.max(0,(dist-1.13)/.48)));
         });
         if(old)for(let k=0;k<offsets.length-1;k++){
@@ -242,7 +256,7 @@ const CoastArt = (() => {
         }
         if(j%3===0) {
           const s=(rng()-.5)*2.7,xx=x-dz/l*s,zz=z+dx/l*s,sz=.10+rng()*.15;
-          if(i.id!=="port"||Math.hypot(xx-Coast.spawn.x,zz-Coast.spawn.z)>2.6)
+          if(i.id!=="port"||Math.hypot(xx-Coast.warps.port[0],zz-Coast.warps.port[1])>2.6)
             stone(g,xx,Coast.height(i,xx,zz)+lift+.008,zz,sz*.92,.042,sz*.57,j%2?"#BAAC8B":"#D2BFA1",j+1);
         }
         if(i.id==="port")insetPavers(g,i,x,z,dx/l,dz/l,lift,j);
@@ -270,7 +284,34 @@ const CoastArt = (() => {
       kiln:[["kiln",-7,-5,-.24,1.3],["kiln",-16,-4,.32,.82],["crane",10,-4,-.50,1.1],["cargo",7,-1,.46,1],["minecart",9,2,.41,1]],
       star:[["orrery",0,-5,-.30,1.69],["belfry",-19,4,.63,.7],["crystal",10,-5,.7,2.1],["crystal",-8,-9,.2,1.65]]
     };
+    // Model sizes stay fixed. Keep the quay together around the new spawn,
+    // then group the windmills, drying pans and bell towers along the longer routes.
+    if(globalThis.Grande){
+      dressing.port=dressing.port.map(([key,x,z,...rest],j)=>{
+        const [u,v]=j<9?[x+8,z+52]:Grande.portPoint([x,z]);
+        return [key,u,v,...rest];
+      });
+      dressing.port.push(
+        ["mill",-109,49,-.41,1.13],["cottage",-123,55,.4,1.1,"chartHouse"],
+        ["cottage",-128,44,-.16,.9,"chartHouse"],["logpile",-131,47,0,1.1],
+        ["crane",-163,14,.85,1.32],["nets",-156,18,.31,1.14],["cargo",-160,19,.12,1.06],
+        ["market",-39,111,.25,1.23,"sailShop"],["cottage",-55,98,.78,1,"chartHouse"],
+        ["cottage",-57,61,-.2,.97,"chartHouse"],["cargo",-83,49,0,1.25],
+        ["crane",-75,8,.24,1.2],["logpile",-66,7,0,1.47],["minecart",-71,3,.5,1.35],
+        ["mill",-48,-31,.16,.86],["market",-28,-23,.54,1.03,"sailShop"],
+        ["crane",-133,-63,.11,1.28],["kiln",-123,-67,.22,.98],["minecart",-136,-73,1.05,1.17],
+        ["crystal",-115,-66,-1,1.61],["belfry",-119,-90,.63,1.1],
+        ["beacon",150,32,-.21,.98,"tideLight"],["nets",135,22,.43,1.14],
+        ["crane",142,8,-.34,1.19],["cargo",139,12,.7,1.32],["saltpan",127,57,.15,1.7],
+        ["cottage",94,61,.19,.93,"chartHouse"],["market",109,42,.28,.9,"sailShop"],
+        ["cottage",64,84,-.55,1.13,"chartHouse"],["cottage",41,93,.16,.92,"chartHouse"],
+        ["mill",39,42,-.13,1.05],["mill",86,-32,0,1.28],
+        ["beacon",129,-84,.39,.92,"tideLight"],["crane",126,-67,.08,1.1],["crystal",125,-60,.51,1.77],
+        ["belfry",34,-108,-.57,1.05],["belfry",-17,-106,.59,.9],
+        ["mill",-9,-46,.14,.86],["mill",-23,-51,.54,.73],["cargo",21,-69,.74,1.13]);
+    }
     for(const i of Coast.islands) {
+      if(i.id==="guild")continue;
       ground(i);
       const details=take(i.id,"trail",i.name+" / paths"), roads=Coast.paths(i),rng=CoastArt.rng(i.seed*9239);
       const foundations=take(i.id,"structure",i.name+" / foundations");
@@ -281,8 +322,8 @@ const CoastArt = (() => {
         b.points.slice(1).some((pt,j)=>distanceToSegment(x,z,b.points[j],pt)<b.width*.5+r));
       const hunts=Coast.sites.filter(s=>s.home===i.id), buildings=[];
       const nearRoad=(x,z,d)=>corridors.some(([a,b])=>distanceToSegment(x,z,a,b)<d);
-      const nearSite=(x,z,d)=>hunts.some(s=>Math.hypot(x-s.x,z-s.z)<d)||Math.hypot(x-Coast.warps[i.id][0],z-Coast.warps[i.id][1])<d;
-      const occupied=(x,z,r)=>buildings.some(p=>Math.hypot(x-p.x,z-p.z)<r+p.r);
+      const nearSite=(x,z,d)=>hunts.some(s=>(x-s.x)**2+(z-s.z)**2<d*d)||Math.hypot(x-Coast.warps[i.id][0],z-Coast.warps[i.id][1])<d;
+      const occupied=(x,z,r)=>buildings.some(p=>(x-p.x)**2+(z-p.z)**2<(r+p.r)**2);
       const inBasin=(x,z,margin=1.1)=>(Coast.pools[i.id]||[]).some(p=>Coast.basin(i,p,x,z)<margin);
       function place(key,x,z,yaw,scale,y=Coast.floor(x,z),detail=false) {
         props.push({key,x,z,y,yaw,scale,zone:i.id,detail});
@@ -386,9 +427,9 @@ const CoastArt = (() => {
         const t=b.from===i.id?.035:.965,p=Coast.crossing(b,t),offset=b.width*.5+.43;
         place("lantern",p.x-p.dz*offset,p.z+p.dx*offset,Math.atan2(p.dz,p.dx),.95,p.y-.18);
       }
-      const count={port:220,wood:87,reed:17,salt:8,tide:18,sail:25,bell:13,kiln:14,star:8}[i.id];
+      const count={port:globalThis.Grande?620:220,wood:87,reed:17,salt:8,tide:18,sail:25,bell:13,kiln:14,star:8}[i.id];
       let trees=0;
-      for(let k=0;k<(i.id==="port"?1250:550);k++){
+      for(let k=0;k<(i.id==="port"?(globalThis.Grande?3400:1250):550);k++){
         const a=rng()*TAU,rr=.12+.84*Math.sqrt(rng()),[x,z]=Coast.outline(i,a,rr);
         if(inBasin(x,z,1.42)||nearDeck(x,z,1.2)||nearRoad(x,z,2.8)||nearSite(x,z,3.35)||occupied(x,z,1.1))continue;
         if(trees<count && rng()<.57 && rr<.90){
@@ -397,7 +438,7 @@ const CoastArt = (() => {
           if(i.id==="port"&&[z,z-3.5*s].some(v=>distanceToSegment(x,v,Coast.warps.port,[Coast.harborSite.x,Coast.harborSite.z])<6))continue;
           const yaw=rng()*TAU;
           // Keep the playable apron south of the bell open for the three waves.
-          if(i.id==="port" && Math.hypot(x-(i.x+6),z-(i.z-45))<10)continue;
+          if(i.id==="port" && Math.hypot(x-i.x-(globalThis.Grande?8:6),z-i.z+(globalThis.Grande?105:45))<11)continue;
           // Inside the hunting ground every standing tree is a resource site.
           // Low shoreline plants do not leave an invisible trunk collider.
           if(Coast.walkable(x,z,true))place("thrift",x,z,yaw,.76*s,Coast.height(i,x,z),true);
@@ -537,5 +578,6 @@ const CoastArt = (() => {
       }
     }
   }
-  return {landscape,rng,color};
-})();
+  return {landscape,rng,color,courses,onPaving};
+}
+const CoastArt=makeCoastArt();

@@ -1,0 +1,183 @@
+/* Fixed skill centres. Weapon art scales around two stationary touch targets. */
+#play-hud .action-dock{
+  --arc:calc(2.48 * var(--key));
+  --arm:calc(.91 * var(--key));
+}
+#play-hud #weapon{
+  --slide:0;
+  display:flex;align-items:center;justify-content:center;
+  position:absolute;left:50%;top:50%;
+  width:calc(2.20 * var(--key));height:max(48px,1.05 * var(--key));
+  transform:translate(-66%,-65%);
+  border:0;padding:0;border-radius:0;box-shadow:none;background:none;
+  filter:none;overflow:visible;touch-action:none;cursor:ew-resize;
+}
+#weapon .switch-arm{
+  --weight:var(--slide);
+  width:var(--arm);height:var(--arm);
+  display:grid;place-items:center;position:absolute;right:0;
+  pointer-events:none;isolation:isolate;
+  border-radius:50%;
+  background:radial-gradient(ellipse at 42% 38%,#2f434997,#0a1e29ce 66%,#0c1522e0 82%);
+  box-shadow:0 2px 4px #060e14a1,inset 0 0 0 1px #060f17dc,inset 0 0 0 2px #ddd2b0aa;
+  transform:scale(calc(.66 + .34 * var(--weight)));
+  transition:transform .17s cubic-bezier(.22,.75,.25,1.15);
+}
+#weapon #primary-arm{--weight:calc(1 - var(--slide));left:0;right:auto}
+#weapon .switch-arm::before{
+  content:"";position:absolute;inset:-1px;
+  border:2px solid #efcb8a;border-top-color:#fff4c2;border-bottom-color:#cea15d;
+  border-radius:50%;box-shadow:0 0 0 1px #27211b,inset 0 0 0 1.5px #24180e,inset 0 0 10px #ffba4059;
+  opacity:var(--weight);transition:opacity .15s ease;
+}
+#weapon .weapon-icon{
+  width:94%;height:94%;
+  filter:drop-shadow(0 1px 1px #02060b) brightness(calc(.89 + .26 * var(--weight))) saturate(calc(.62 + .5 * var(--weight)));
+  transition:filter .15s ease;
+}
+#weapon.dragging .switch-arm,#weapon.dragging .switch-arm::before,#weapon.dragging .weapon-icon,#weapon.dragging .switch-mark{transition:none}
+#weapon .switch-mark{
+  pointer-events:none;font-size:0;position:absolute;
+  width:calc(.26 * var(--key));height:calc(.20 * var(--key));
+  transform:translateX(calc(var(--key) * (.077 - var(--slide) * .154)));
+  transition:transform .17s ease;
+  filter:drop-shadow(0 1px 1px #090d0f) drop-shadow(0 0 2px #151a1fc2);
+}
+#weapon .switch-mark::before,#weapon .switch-mark::after{
+  content:"";position:absolute;left:0;top:0;width:100%;height:46%;background:#ffe4a1;
+  clip-path:polygon(0 70%,64% 62%,54% 0,100% 85%,100% 100%,0 100%);
+}
+#weapon .switch-mark::after{top:auto;bottom:0;transform:rotate(180deg)}
+#skillbar button.skill .tide-art{
+  box-shadow:inset 0 0 0 1px #251e17,inset 0 0 0 2px #ead4a1,inset 0 0 0 3px #3b2e22,inset 0 0 10px #061321;
+}
+#skillbar button.skill:not(.locked){
+  border-color:#ffebae;
+  box-shadow:0 0 0 1px #10161c,0 0 0 3px var(--ink),0 0 0 4px #171716ba,0 3px 7px #07131eaa;
+}
+#skillbar button.skill.locked{
+  border-color:#dfc99a;box-shadow:0 0 0 1.5px #101b21,0 3px 5px #030b1575;
+}
+#skillbar button.skill.locked .tide-art{filter:saturate(.58) brightness(.8)}
+#skillbar button.skill .sk-name{
+  padding:2px 3px;bottom:-9%;border-radius:3px;
+  font-size:clamp(9px,var(--key) * .173,11px);letter-spacing:0;max-width:none;
+  border:1px solid #a88652;background:linear-gradient(#273644,#101b28 82%);
+  box-shadow:0 1px 2px #000c;
+}
+#skillbar button.skill .sk-cost{top:-13%;gap:1px}
+#skillbar button.skill .sk-cost .pip{box-shadow:0 1px 2px #030e18,inset 0 -1px 2px #04101e7f}
+#skillbar button.skill .sk-cost .pip.filled{box-shadow:0 0 0 1px #30221e,0 1px 3px #070d13,inset 0 0 3px var(--core)}
+
+/* One row for numbers and rewards, two flat rails for combat. Keep all
+   projected anchors and the CSS transform used by shore.js untouched. */
+#field-labels{
+  --label-shadow:0 1px 2px #08141b,0 0 3px #0b161bc7;
+  --readout:700 12px/15px "Segoe UI",Arial,"Microsoft YaHei",sans-serif;
+}
+.vessel{
+  --hp:#ff6368;--bar:8px;--break:5px;--base:#111d28;
+  position:absolute;top:0;left:0;width:82px;
+  font:var(--readout);font-variant-numeric:tabular-nums;
+  pointer-events:none;white-space:nowrap;color:#fff;transition:opacity .14s;
+}
+.vessel.focused{z-index:2}
+.vessel.pilot{z-index:3;width:92px;--bar:9px;--hp:#54efaf}
+.vessel.pilot.low{--hp:#ff975c}
+.vessel.boss{width:94px;--bar:10px;--break:6px;--hp:#ff495d}
+.vessel.resource{width:66px;--bar:5px;--hp:#dfebe5;--base:#1a252be0}
+.vessel.crowded{opacity:.56}
+.vessel.compact strong{visibility:hidden}
+.vessel>div,.vessel>em{
+  position:relative;display:block;height:var(--bar);
+  background:var(--base);border:1px solid var(--base);border-radius:2px;
+  box-shadow:0 1px 2px #05111b66;
+}
+.vessel>div i,.vessel .echo,.vessel>em i{
+  position:absolute;inset:0;transform-origin:left center;
+  border-radius:1px; background:var(--hp);
+}
+.vessel .echo{background:#fff5d7;transition:transform .25s cubic-bezier(.22,.48,.47,1)}
+.vessel>div b{
+  position:absolute;left:0;bottom:calc(100% + 3px);
+  font:var(--readout);letter-spacing:.1px;
+  font-variant-numeric:tabular-nums;color:#fff;text-shadow:var(--label-shadow);
+}
+.vessel.pilot>div b{
+  width:100%;text-align:center;font-size:13px;font-weight:750;letter-spacing:.3px;
+}
+.vessel.boss>div b{font-size:13px}
+.vessel.resource>div b{font-size:11px;color:#f5f7f5}
+.vessel:is(.pilot,.boss)>div::after{
+  content:"";position:absolute;width:1px;left:50%;top:0;bottom:0;
+  background:#091b2c6b;box-shadow:calc(-.25 * var(--ticks)) 0 #091b2c6b,calc(.25 * var(--ticks)) 0 #091b2c6b;
+}
+.vessel.pilot{--ticks:90px}
+.vessel.boss{--ticks:92px}
+.vessel.pilot.barrier>div{box-shadow:0 0 0 1px #8ae5ff,0 0 5px #46acf9}
+.vessel>em{
+  height:var(--break);margin-top:-1px;overflow:hidden;
+  border-radius:0 0 2px 2px;
+}
+.vessel>em i{background:#ffd065}
+.vessel[data-phase=heat]>em i::after{
+  content:"";position:absolute;inset:0 0 0 var(--clean,0%);
+  background:#ff503d;
+}
+.vessel[data-phase=break]>em i{background:#f9e998}
+.vessel>small{
+  position:absolute;top:100%;left:50%;transform:translate(-50%,2px);
+  font-size:11px;line-height:13px;font-weight:750;letter-spacing:.3px;
+  color:#ffe975;text-shadow:var(--label-shadow);
+}
+.vessel.danger>small{color:#ffe9db;background:#a62927ed;border-radius:2px;padding:1px 5px}
+.vessel .crest-anchor .sigil{
+  top:-3px;right:calc(100% - 1px);width:19px;
+  background:#152330;border:1px solid #0f1922;
+  box-shadow:0 1px 2px #08131d6b;z-index:1;
+}
+.vessel.boss .crest-anchor .sigil{width:22px}
+.vessel .sigil>svg:first-child{filter:none}
+.vessel>strong{
+  display:flex;align-items:center;gap:2px;width:max-content;margin:0 0 2px auto;
+  font-weight:700;line-height:15px;
+  padding:0 3px;border-radius:3px;background:#0c1b28b5;
+  text-shadow:0 1px 1px #07151f;
+}
+.vessel>strong svg{width:12px;height:12px;fill:currentColor}
+.vessel>strong .uses{font:7px/1 "Segoe UI Symbol",sans-serif;color:#dce9f2;letter-spacing:.85px;margin-right:1px}
+.vessel>strong u{color:#ffe98e;font-size:11px;text-decoration:none}
+.vessel>strong:has(u){
+  position:relative;left:50%;transform:translateX(-50%);
+  margin:0 0 17px;max-width:124px;
+}
+.vessel>strong:has(u) u{overflow:hidden;text-overflow:ellipsis}
+.vessel:has(>strong u)>div b,.vessel.compact>div b{width:100%;text-align:center}
+.vessel.focused>div{box-shadow:0 0 0 1px #fff9,0 1px 2px #05111b66}
+.recharge{
+  position:absolute;top:0;left:0;
+  width:38px;height:22px;display:grid;place-items:center;
+  font:var(--readout);font-size:11px;letter-spacing:.15px;font-variant-numeric:tabular-nums;
+  color:#fafcfe;text-shadow:var(--label-shadow);transition:opacity .15s;
+}
+.recharge::before{
+  content:"";position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(from 90deg,#fbfffb calc(var(--progress,0deg) / 2),#12242d75 0);
+  clip-path:inset(50% 0 0);
+  mask:radial-gradient(ellipse closest-side,transparent 84%,#000 90%);
+}
+.recharge.covered{opacity:.34}
+@container sea (height<296px){
+  .vessel{width:66px;--bar:7px;--break:4px}
+  .vessel.pilot{width:78px;--ticks:76px}
+  .vessel.boss{width:82px;--ticks:80px}
+  .vessel .crest-anchor .sigil{width:16px;top:-2px}
+  .vessel b,.vessel strong{font-size:10px;line-height:13px}
+}
+@container sea (height<355px){
+  #play-hud .action-dock{right:max(42px,env(safe-area-inset-right));bottom:max(9px,env(safe-area-inset-bottom))}
+  #skillbar button.skill .sk-name{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  #weapon .switch-arm,#weapon .switch-arm::before,#weapon .weapon-icon,#weapon .switch-mark{transition:none}
+}

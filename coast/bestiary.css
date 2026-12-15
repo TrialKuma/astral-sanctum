@@ -1,0 +1,44 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#e6bc78;--paper:#fff3d9;--hair:rgba(233,211,164,.25)}
+body{margin:0;color:var(--paper);font:14px/1.45 "Microsoft YaHei","PingFang SC",sans-serif;background:#08161b;user-select:none}
+main{display:grid;grid-template-rows:minmax(0,1fr) auto auto;width:100%;height:100vh;height:100dvh;overflow:hidden;background:radial-gradient(ellipse 62% 71% at 50% 34%,#3e5955,#173137 51%,#0a1b20 82%,#07161b)}
+button,a{color:inherit;font:inherit;cursor:pointer;white-space:nowrap;background:none;border:none;padding:0;text-decoration:none}
+button:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+button:hover,a:hover{color:#ffda9c}
+.stage{position:relative;min-height:0;background:linear-gradient(115deg,#fff6b10b,transparent 51%)}
+canvas{position:absolute;width:100%;height:100%;outline:none;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+header,aside{position:absolute;display:flex;align-items:flex-start;pointer-events:none}
+header{inset:clamp(20px,4vh,48px) clamp(20px,3.4vw,64px) auto;justify-content:space-between}
+header button,header a,aside button{pointer-events:auto}
+.eyebrow{display:flex;align-items:center;gap:12px;color:var(--gold);letter-spacing:3px;font-size:13px}
+.eyebrow i{width:11px;height:11px;transform:rotate(45deg);box-shadow:inset 0 0 0 2px #263839;border:1px solid var(--gold);background:var(--gold)}
+.eyebrow span{color:#dfddd0;padding-left:14px;border-left:1px solid var(--hair);line-height:1}
+.eyebrow b{font:13px Georgia,serif;letter-spacing:1px}
+h1{margin:14px 0 17px;font:600 clamp(32px,3.55vw,52px)/1.22 "STKaiti","KaiTi","Songti SC",serif;letter-spacing:.11em;text-shadow:0 2px 14px #0008}
+header a,aside button,#pause,#variant{padding:8px 15px;border-radius:6px;border:1px solid var(--hair);background:#0b2024aa;color:#ece4ce}
+header a span{font-size:16px;margin-left:8px;color:var(--gold)}
+#variant{font-size:13px;padding:6px 11px;color:var(--gold)}
+#variant:hover,header a:hover,aside button:hover,#pause:hover{border-color:var(--gold)}
+aside{align-items:center;bottom:10px;right:3.4vw;gap:12px;font-size:12px;color:#c4cdc3}
+aside button{padding:5px 10px}
+.poses,#mode{display:flex;align-items:center;justify-content:center}
+.poses{gap:14px;padding:10px 0 16px;background:linear-gradient(transparent,#08171bb0)}
+#mode{border:1px solid var(--hair);border-radius:8px;background:#091a20;padding:4px;gap:2px}
+#mode button{padding:7px clamp(10px,1.9vw,26px);border-radius:5px;letter-spacing:2px}
+#mode button[aria-pressed=true]{background:#efce91;color:#261f1a;font-weight:700}
+#pause{font-size:13px;min-width:68px}
+nav{display:flex;align-items:center;justify-content:center;justify-content:safe center;gap:clamp(4px,.95vw,15px);overflow-x:auto;padding:14px 15px max(16px,env(safe-area-inset-bottom));background:#071519be;border-top:1px solid var(--hair);scrollbar-color:#8b7956 transparent;scrollbar-width:thin}
+nav button{flex-shrink:0;width:clamp(86px,9.25vw,123px);display:grid;justify-items:center;gap:4px;padding:6px 0 10px;background:radial-gradient(ellipse 75% 95% at 50% 62%,#213a3d,#11282c);border:1px solid #9db09426;border-radius:7px;color:#dae1d7;letter-spacing:1px;font-size:13px}
+nav button:hover{border-color:#d4c59588}
+nav button[aria-pressed=true]{border-color:var(--gold);color:#ffe5af;background:radial-gradient(ellipse 75% 95% at 50% 62%,#625038,#2c302a);box-shadow:inset 0 -3px var(--gold)}
+nav img{height:clamp(47px,9.7vh,88px);max-width:96%;object-fit:contain;filter:drop-shadow(0 3px 3px #0006);pointer-events:none}
+@media(max-width:760px),(max-height:600px){
+  header{inset:15px 14px auto}.eyebrow{font-size:11px;gap:8px;letter-spacing:1px}.eyebrow span{padding-left:9px}
+  h1{font-size:26px;margin:7px 0}header a,#variant{font-size:12px;padding:5px 8px}
+  aside{right:14px;bottom:4px}aside span{display:none}
+  .poses{gap:6px;padding:6px 0 9px}#mode{padding:3px}#mode button{padding:6px clamp(6px,2vw,15px);font-size:13px;letter-spacing:0}
+  #pause{min-width:0;padding:7px 9px}nav{gap:6px;padding:8px 10px max(9px,env(safe-area-inset-bottom))}
+  nav button{width:79px;font-size:12px;padding:3px 0 6px;letter-spacing:0}nav img{height:47px}
+}
+@media(max-height:460px){nav img{display:none}nav button{padding:6px 0}.eyebrow{display:none}}

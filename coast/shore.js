@@ -1,28 +1,32 @@
 "use strict";
 
-// The same four enamel emblems on enemy bars and in the spellbook.
-const TideMarks=(()=>{
-  const art={
-    fire:["火","#ff8144","#86222a",'<path fill="#ff762b" d="M12 2C14 7 6 8 9 14L5 11C2 19 10 24 16 22S24 13 18 7L17 12Q17 6 12 2Z"/><path fill="#fff0a1" d="M12 22C7 19 13 15 13 11Q21 20 12 22Z"/>'],
-    ice:["冰","#86e5ff","#145594",'<g stroke="#c3f5ff" fill="none" stroke-linejoin="round" stroke-width="2.1">'+[0,60,120].map(a=>'<path transform="rotate('+a+' 12 12)" d="M12 2V22M8.7 4L12 7l3.3-3M8.7 20L12 17l3.3 3"/>').join("")+'</g><path fill="white" d="m12 7 4 5-4 5-4-5z"/>'],
-    wind:["风","#7cf3bd","#116556",'<path fill="none" stroke="#b0ffdc" stroke-width="2.6" stroke-linecap="round" d="M4 9h9a2.65 2.65 0 1 0-2.5-3.7M3 13h15a2.5 2.5 0 1 0-.5-5M6 17h7a2.1 2.1 0 1 1-2 2.5"/>'],
-    none:["无属性","#c9d4e1","#465061",'<circle cx="12" cy="12" r="7" fill="none" stroke="#bbc3cd" stroke-width="1.5"/><path fill="#fffdf3" d="m12 1 2.7 8.3L23 12l-8.3 2.7L12 23l-2.7-8.3L1 12l8.3-2.7Z"/>']
-  };
-  function crest(element){
-    const [name,edge,glaze,path]=art[element];
-    return `<span role="img" aria-label="${name}" class="sigil" data-element="${element}" style="--edge:${edge};--glaze:${glaze}">
-      <svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>
-      <svg class="affinity-arrow" viewBox="0 0 18 17" aria-hidden="true"><path d="M9 1 17 9H13V16H5V9H1Z" stroke="#0b1520" stroke-width="1.6" stroke-linejoin="round"/></svg></span>`;
-  }
-  function portrait(i){return `<span class="tide-art" style="--sx:${(i%4)*100/3}%;--sy:${Math.floor(i/4)*100}%" aria-hidden="true"></span>`;}
-  return {crest,portrait};
-})();
+const TideMarks=window.GrandeInsignia;
 
 // All labels and numbers use CSS pixels in the canvas' own coordinate system.
 function makeShoreHUD(view){
   const by=id=>document.getElementById(id),layer=by("field-labels"),pins=new Map();
   const project=(m,h)=>view.screenPoint(m.x,view.ground(m.x,m.z)+h,m.z);
-  const head={stag:3.02,crab:1.88,bellcrab:2.15,ray:2.1,brute:2.87,snail:2.03,keeper:3.5,skipper:2.7,warden:3.97,tree:3.77,crystal:2.35};
+  const timers=new Map();
+  // Cache actual button bounds in field coordinates. A single equipped skill
+  // leaves the rest of the arc available to reward labels and damage numbers.
+  let lastDock="",zones=[];
+  function dockBounds(w,h){
+    const bar=by("skillbar"),arm=by("weapon");
+    const key=[w,h,bar.dataset.equipped,arm.hidden].join("/");
+    if(key===lastDock)return zones;
+    const frame=layer.getBoundingClientRect();
+    const controls=[...bar.querySelectorAll("button:not([hidden])")];
+    if(!arm.hidden)controls.push(arm);
+    zones=[];
+    for(const el of controls){
+      const box=el.getBoundingClientRect();
+      if(box.width)zones.push([box.left-frame.left+box.width/2,box.top-frame.top+box.height/2,
+        box.width/2+3,box.height/2+(el===arm?0:10)]);
+    }
+    if(controls.length===zones.length)lastDock=key;
+    return zones;
+  }
+  const head={rat:1.1,thug:2.15,hound:1.72,clock:2.25,guard:2.48,rift:2.47,crate:1.73,barrel:1.6,amethyst:1.74,lamp:3.14,canister:1.85,stag:3.02,crab:1.88,bellcrab:2.15,ray:2.1,brute:2.87,snail:2.03,keeper:3.5,skipper:2.7,warden:3.97,tree:3.77,crystal:2.35};
   const badge={
     salt:["#ffda80","M2 17l6-6-2-2 2-2 2 2 5-6 5-1-1 5-7 5 2 2-2 2-2-2-6 6z"],
     bud:["#ff918a","M11 20 3 12C-4 4 6-2 11 5 16-2 26 4 19 12Z"],
@@ -30,17 +34,18 @@ function makeShoreHUD(view){
   };
   function prize(g,m){
     const a=m.site,i=a.unlockSkill;
-    const extra=!g.state.defeated[a.id]&&a.weapon?g.weapons[a.weapon].name+" · ":"";
+    const extra=!g.state.defeated[a.id]&&a.weapon?g.weapons[a.weapon].name:"";
     if(i!==undefined&&!g.state.unlockedSkills[i])
-      return extra+(a.gate?"第 "+(a.gate+1)+" 槽 + ":"习得 ")+Rift.skills[i].name;
+      return (extra?extra+" · ":"")+"习得 "+Rift.skills[i].name;
     if(a.seal&&!g.state.defeated[a.id])return "通行印记";
     if(a.type==="warden")return "群岛升阶";
     const {qty}=g.reward(m);
+    if(!qty)return extra||"区域讨伐";
     return [g.gainLabel(a.loot,qty),g.tagGain(a.loot,qty)].filter(Boolean).join(" · ");
   }
   function make(hero,site){
     const node=document.createElement("div");
-    node.className=hero?"vessel pilot":"vessel";
+    node.className=hero?"vessel pilot":site.isBoss?"vessel boss":site.resource?"vessel resource":"vessel";
     node.innerHTML="<strong></strong><div><span class='echo'></span><i></i><b></b></div><em><i></i></em><small></small>";
     layer.append(node);
     const pin={node,echo:node.querySelector(".echo"),prize:node.children[0],hp:node.querySelector("div i"),count:node.querySelector("b"),
@@ -68,29 +73,51 @@ function makeShoreHUD(view){
     if(!w||!h)return;
     const tiny=h<295,spell=s.aim&&!s.aim.cancel?Rift.skills[s.aim.i]:null;
     const anchor=project(p,0),stat=game.stats();
-    const hp=Math.max(1,Math.floor(p.hp+1e-6)),shield=Math.ceil(p.shield);
+    const hp=Math.max(1,Math.floor(p.hp+1e-6));
     put(hero.count,hp+" / "+stat.maxHp);
     hero.node.classList.toggle("low",p.hp/stat.maxHp<.31);
     health(hero,p.hp/stat.maxHp);
-    hero.prize.hidden=hero.extra.hidden=!shield;hero.label.hidden=true;
-    if(shield){
-      put(hero.prize,"◇ +"+shield);fill(hero.extra.firstChild,shield/stat.maxHp);
-    }
+    hero.prize.hidden=hero.extra.hidden=hero.label.hidden=true;
+    hero.node.classList.toggle("barrier",p.barrierTime>0);
     const feet=anchor.y;
-    anchor.y=project(p,2.64).y-5;
+    anchor.y=project(p,2.65).y-7;
     track(hero.node,anchor.x,anchor.y);
     const target=game.target(),list=[],seen=new Set();
     const top=tiny?29:h<500?41:56,now=performance.now()*.001;
     const height=Math.max(18,feet-project(p,2.78).y);
     const px=view.screenPoint(p.x+1,view.ground(p.x,p.z),p.z).x-anchor.x;
-    const rectangles=[[anchor.x,anchor.y-12,50,shield?26:16],
+    const dock=dockBounds(w,h);
+    const rectangles=[...dock,[anchor.x,anchor.y-12,50,16],
       [anchor.x,feet-height/2,Math.max(19,px*.86),height/2+6]];
     for(const m of s.mobs){
+      const remaining=s.cooldowns[m.site.id]-s.time;
+      if(m.dead&&remaining>0&&Math.hypot(m.site.x-p.x,m.site.z-p.z)<28){
+        let timer=timers.get(m);
+        if(!timer){
+          timer=document.createElement("span");timer.className="recharge";layer.append(timer);timers.set(m,timer);
+        }
+        const v=project(m.site,.16),seconds=Math.ceil(remaining);
+        // Stay on the spawn point, even while the player crosses it.
+        timer.classList.toggle("covered",Math.abs(v.x-anchor.x)<22&&v.y<feet+9&&v.y>anchor.y-8);
+        timer.hidden=v.x<12||v.x>w-12||v.y<top||v.y>h-12||
+          dock.some(([x,y,b,c])=>Math.abs(x-v.x)<b+18&&Math.abs(y-v.y)<c+13);
+        timer.style.transform="translate("+v.x+"px,"+v.y+"px) translate(-50%,-50%)";
+        timer.style.setProperty("--progress",(1-remaining/(m.remaining?m.site.recharge:m.site.respawn))*360+"deg");
+        put(timer,Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"));
+        continue;
+      }
+      if(timers.has(m)){timers.get(m).remove();timers.delete(m);}
       if(!game.available(m))continue;
       const d=Math.hypot(p.x-m.x,p.z-m.z);
       if(d>38)continue;
-      const a=m.site,pt=project(m,(head[a.isBoss?a.type:a.kind]||2.5)*a.size+.23);
+      // Guild pickups are authored at world scale, independent of combat size.
+      const a=m.site,fixed=a.resource&&a.home==="guild";
+      const h0=(head[a.skin]||head[a.kind]||2.5)*(fixed?1:a.size);
+      const pt=project(m,h0+(fixed ? .09 : .23));
+      if(w<960&&pt.y<top+(s.guide?104:74)&&m!==target&&!m.warn)continue;
       if(pt.x<20||pt.x>w-20||pt.y<top+16||pt.y>h-(tiny?42:h<500?65:105))continue;
+      if(m!==target&&!m.warn&&dock.some(([x,y,b,c])=>
+        Math.abs(x-pt.x)<b+(a.resource?34:58)&&Math.abs(y-(pt.y-22))<c+21))continue;
       list.push({m,a,pt,order:m===target?-200:m.warn?-100:d});
     }
     for(const {m,a,pt} of list.sort((l,r)=>l.order-r.order)){
@@ -113,13 +140,14 @@ function makeShoreHUD(view){
         }
       }
       const {qty}=game.reward(m),skill=!s.unlockedSkills[a.unlockSkill]&&Rift.skills[a.unlockSkill];
-      const key=[s.worldTier,a.loot,qty,skill?.id].join("-");
+      const arm=!s.defeated[a.id]&&a.weapon?game.weapons[a.weapon].name:null;
+      const key=[s.worldTier,a.loot,qty,skill?.id,arm,m.remaining].join("-");
       if(el.dataset.reward!==key||t.rules!==CoastBalance.live){
         t.rules=CoastBalance.live;
         const icon=badge[a.loot],n=+(qty*(icon?CoastBalance.live.growth[a.loot]:1)).toFixed(3);
         const label=icon?'<svg viewBox="0 0 22 22"><path fill-rule="evenodd" d="'+icon[1]+'"/></svg>+'+n:
           ({bronze:"韧",gale:"珠",pearl:"暴",fault:"弱",echo:"破",ember:"超"}[a.loot]||"✦")+" +"+n;
-        t.prize.innerHTML=label+(skill?"<u>"+(a.weapon?"✦ ":"")+skill.name+"</u>":"");
+        t.prize.innerHTML=(a.charges===2?'<span class="uses">'+(m.remaining===2?"●●":"●○")+'</span>':"")+(qty?label:"")+(skill?"<u>"+(a.weapon?"✦ ":"")+skill.name+"</u>":arm?"<u>✦ "+arm+"</u>":!qty?"<u>"+a.name+"</u>":"");
         t.prize.style.color=icon?.[0]||Coast.resources[a.loot].color;
         el.dataset.reward=key;
         el.setAttribute("aria-label",a.name+" · "+prize(game,m));
@@ -140,7 +168,7 @@ function makeShoreHUD(view){
       el.classList.toggle("danger",!!m.warn);
       // Keep bars on the projected head. Collisions may reduce secondary
       // copy, but never move a bar sideways or swap two labels on retarget.
-      const half=skill?62:tiny?23:36,hh=tiny?14:m.maxSt?22:19;
+      const half=skill?62:48,hh=tiny?17:m.maxSt?25:19;
       const x=Math.min(w-half,Math.max(t.crest?Math.max(half,tiny?39:56):half,pt.x));
       const end=pt.y-3;
       const nearTools=w<720&&x>w-178&&end<122;
@@ -149,7 +177,7 @@ function makeShoreHUD(view){
       const priority=m===target||m.warn;
       const compact=(nearTools||end<top+37||cramped)&&!priority;
       const dx=Math.abs(x-anchor.x),dy=end-anchor.y;
-      const ceiling=(info?41:24)+(shield?23:0);
+      const ceiling=info?41:24;
       const overHero=dx<half+46&&dy>-ceiling&&dy<38;
       const wanted=priority&&overHero?dy+ceiling:0;
       // Ease only the clearance, never the world tracking. A hit or a switch
@@ -159,7 +187,7 @@ function makeShoreHUD(view){
       t.tick=now;
       el.classList.toggle("compact",!!compact);
       el.classList.toggle("crowded",!!(cramped&&!priority));
-      if(overHero&&!priority||nearTools&&end<107&&!priority)continue;
+      if(overHero&&!priority||nearTools&&end<107&&!priority||w<735&&pt.x>w-94&&end<213&&!priority)continue;
       el.hidden=false;track(el,x,end-t.lift);
       rectangles.push([x-(t.crest?9:0),y-t.lift,half+(t.crest?10:0),hh+(info?10:0)]);seen.add(m);
       if(m===target){
@@ -189,13 +217,14 @@ function makeShoreHUD(view){
       rectangles.push([px,py,half,hh]);
       n.style.translate=Math.round(px)+"px "+Math.round(py)+"px";
     }
-    // Only a destination the player marked in the atlas can add a bearing.
-    const dir=by("bearing"),goal=s.tracked;
-    dir.hidden=!goal||seen.has(goal)||!!s.aim;
+    // Follow street bends for both the quest and an explicit atlas pin.
+    const dir=by("bearing"),goal=s.tracked||s.guide;
+    dir.hidden=!goal||seen.has(goal)||!!s.aim||Math.hypot(goal.x-p.x,goal.z-p.z)<6;
     if(!dir.hidden){
-      const dx=goal.x-p.x,dz=goal.z-p.z;
-      dir.firstElementChild.style.transform="rotate("+Math.atan2(dz,dx)+"rad)";
-      put(dir.lastElementChild,goal.site.name+" "+Math.ceil(Math.hypot(dx,dz))+" m");
+      const bend=window.GrandeCity?.waypoint(p,goal);
+      const dx=(bend||goal).x-p.x,dz=(bend||goal).z-p.z;
+      dir.firstElementChild.style.transform="rotate("+view.bearing(dx,dz)+"rad)";
+      put(dir.lastElementChild,(goal.site?.name||goal.name)+" "+Math.ceil(bend?.distance??Math.hypot(dx,dz))+" m");
     }
   }
   return {field,prize};

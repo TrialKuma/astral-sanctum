@@ -83,6 +83,8 @@ const ElementVFX=(()=>{
         uniforms[slot]={value:tex};
       }));
     }
+    const models=globalThis.window?.Grande&&typeof makeSpellReliefs==="function"?makeSpellReliefs(T,scene):null;
+    if(models)tasks.push(models.ready);
     const ready=Promise.all(tasks);
     const floor=new Stream(T,scene,uniforms,7,16000,false);
     const mist=new Stream(T,scene,uniforms,8,14000,false);
@@ -90,6 +92,8 @@ const ElementVFX=(()=>{
     const solid=new Stream(T,scene,uniforms,10,40000,false);
     const shine=new Stream(T,scene,uniforms,11,28000,true);
     const streams=[floor,mist,glow,solid,shine];
+    const finish=typeof createCombatFinish==="function"?createCombatFinish(T,scene,camera,[glow,solid,shine]):null;
+    const weave=typeof createBarrierWeave==="function"?createBarrierWeave(T):null;
     let right,top,eye;
     function plane(batch,p,x,y,col,alpha,mode,t=0,f=0){
       if(alpha<.002||!batch.room(4))return;
@@ -121,11 +125,11 @@ const ElementVFX=(()=>{
     }
     // A strip is a pair of completely independent 3D curves. The fragments
     // interpolate them with their own flow, profiles, taper and dissipation.
-    function strip(b,n,mode,t,row){
+    function strip(b,n,mode,t,row,w=0){
       if(!b.room((n+1)*2))return;
       for(let j=0;j<=n;j++){
         const u=j/n,k=b.v,[l,r,c,a,d=c,h=a]=row(u);
-        b.vert(l,u,0,c,a,mode,t,0);b.vert(r,u,1,d,h,mode,t,0);
+        b.vert(l,u,0,c,a,mode,t,w);b.vert(r,u,1,d,h,mode,t,w);
         if(j){b.tri(k-2,k-1,k);b.tri(k-1,k+1,k);}
       }
     }
@@ -193,7 +197,7 @@ const ElementVFX=(()=>{
     // S01. The wake stays on the old parabola after the projectile lands.
     function emberFlight(e){
       // S01 leaves the releasing hand and still lands on the damage tick.
-      const throwAt=min(.06,e.duration*.35);
+      const throwAt=e.releaseAt??min(.06,e.duration*.35);
       if(e.t<throwAt)return;
       const t=e.t-throwAt,delay=e.duration-throwAt,k=sat(t/delay);
       const origin=e.hand||add(groundAt([e.x,0,e.z],2.02),heading(e),.76);
@@ -251,7 +255,7 @@ const ElementVFX=(()=>{
       const t=e.t,r=e.radius,p=groundAt([e.x,0,e.z],.14),k=t/e.life;
       const flash=exp(-t*12),settle=fade(t,.16,.65);
       bounce(add(p,up,1.57),0xff5a12,56*flash+28*settle);
-      decal(floor,p,r*1.11,.31,0xffffff,fade(k,.53,1),4,t,fade(t,.41,1.27),9);
+      if(e.sk?.id!=="N01")decal(floor,p,r*1.11,.31,0xffffff,fade(k,.53,1),4,t,fade(t,.41,1.27),9);
       decal(glow,p,r*1.64,0,0xff5005,.37*settle+flash,1);
       if(t<.62){
         const wave=out(t/.52);
@@ -298,6 +302,14 @@ const ElementVFX=(()=>{
         const q=add(add(p,radial(j*2.4),rad),up,(center?1.92:.84+rng(j))*out(u*2.5)+.37*u);
         const w=(center?1.75:1.01+.52*rng(j+7))*(.18+.82*out(u*5.6))*(1+.34*u);
         sprite(solid,q,w,w*(center?1.19:.96),sin(j+u)*.52,0xfff4e9,fade(u,.4,1),3,u,(center?.01:-.087)-.11*u);
+      }
+      if(e.sk?.id==="N01")for(let j=0;j<15;j++){
+        const k=sat(t/(.44+.36*rng(j+14)));
+        if(k===1)continue;
+        const d=radial(j*2.4),w=.087+.156*rng(j);
+        const q=add(add(p,d,r*(.64+.59*rng(j+6))*out(k)),up,.12+sin(PI*k)*(1.02+2.25*rng(j+19)));
+        sprite(solid,q,w,w*.69,j+k*5,white,fade(k,.63,1),13,k,0);
+        streak(shine,q,add(q,d,-w*2.3),.048,0xff9b27,1-k);
       }
       for(let j=0;j<14&&t<.33;j++){
         const d=unit(add(radial(j*2.4),up,.14+1.5*rng(j+25)));
@@ -462,10 +474,11 @@ const ElementVFX=(()=>{
       solid.face(tail,add(p,v,-1),ridge,0x1f7150,a,0x4fbd76,c);
     }
     function windFlight(e){
-      const t=e.t,life=e.duration,range=e.range,half=e.width/2;
+      const lead=e.launchDelay||0,t=e.t-lead,life=e.duration-lead,range=e.range,half=e.width/2;
+      if(t<0)return;
       const d=min(range,t*e.speed),power=out(t/.065)*fade(t,life,life+.145);
       const f=heading(e),l=side(e),head=rail(e,d,1.22);
-      launch(e,rail(e,0),0x58ffb5);
+      launch({...e,t},e.origin||e.hand||rail(e,0),0x58ffb5);
       function curve(u,back=0,spread=1,rise=0){
         const j=2*u-1;
         const x=d-1.38*j*j-back*(1-.77*j*j);
@@ -549,13 +562,16 @@ const ElementVFX=(()=>{
     const lamp=new T.PointLight(0xff902b,0,6.5,2);
     lamp.name="Element bounce";scene.add(lamp);
     function bounce(p,c,power){
-      if(power<lamp.intensity)return;
-      lamp.color.setHex(c);lamp.position.set(...p);lamp.intensity=power;
+      if(!(power>lamp.intensity))return;
+      lamp.color.setHex(c);
+      lamp.position.set(p[0],max(p[1],ground(p[0],p[2])+.88),p[2]);
+      lamp.intensity=power;
+      lamp.distance=min(9.8,3.7+sqrt(power)*.82);
     }
     function gather(s){
       const {aim,player:p}=s,k=aim.i,sec=s.time-aim.since;
       if(aim.cancel)return;
-      const r=smooth(sec/.052),c=[0xff7816,0x51bcff,0x36edab,0x87c5ff,0x81edff,0xff923c,0xff4b18,0xffb844][k];
+      const r=smooth(aim.poseTime!=null?aim.poseTime/.112:sec/.052),c=combat.tint(k);
       const dir=k===3?[p.dirX||0,0,p.dirZ||1]:unit([aim.x-p.x,0,aim.z-p.z]);
       const o=aim.hand||add(groundAt([p.x,0,p.z],1.39),dir,.56);
       const l=cross(dir,up);
@@ -577,35 +593,59 @@ const ElementVFX=(()=>{
       flare(o,.36*pulse,c,r,sec*3);
     }
     const frame={};
-    const combat=makeCombatArt({floor,mist,glow,solid,shine,groundAt,plane,sprite,strip,thread,streak,
+    const combat=makeCombatArt({models,floor,mist,glow,solid,shine,groundAt,plane,sprite,strip,thread,streak,
       light,flare,crystal,leaf,spray,decal,bounce,add,sub,mul,blend,cross,unit,
       radial,up,side,heading,rng,smooth,out,sat,fade,frame});
     function draw(events,state=null){
       const a=camera.matrixWorld.elements;
       right=[a[0],a[1],a[2]];top=[a[4],a[5],a[6]];eye=[a[8],a[9],a[10]];
+      models?.begin();
       for(const b of streams)b.begin();
       lamp.intensity=0;
-      Object.assign(frame,{right,top,eye});
+      Object.assign(frame,{right,top,eye,darkness:0,player:state?.player});
+      weave?.update(state);
+      let active=!!(state?.aim||state?.shots?.length||state?.player?.barrierTime>0);
       if(state?.aim)gather(state);
       if(state)combat.field(state);
       for(const e of events){
         if(e.t<0||e.t>=e.life)continue;
+        if(e.kind!=="residue"&&e.kind!=="number"&&e.kind!=="bead"&&e.kind!=="gain")active=true;
         if(e.kind==="element-flight"){
-          if(e.i===0)emberFlight(e);
+          if(e.i===1&&combat.ric)combat.charm(e);
+          else if(e.sk?.id==="N01")combat.compression(e);
+          else if(e.sk?.id==="N06")combat.heavyShot(e);
+          else if(e.i===0)emberFlight(e);
           else if(e.i===1)iceFlight(e);
           else windFlight(e);
         }else if(e.kind==="element-hit"){
-          if(e.i===0)eruption(e);
+          if(e.i===1&&combat.ric)combat.seal(e);
+          else if(e.sk?.id==="N06")combat.heavyImpact(e);
+          else if(e.i===0)eruption(e);
           else if(e.i===1)pierce(e);
           else cut(e);
         }else combat.draw(e);
       }
+      models?.finish();
+      finish?.prepare(active,frame.darkness);
       for(const b of streams)b.finish();
     }
     return {draw,ready,
-      stats:()=>({calls:streams.filter(b=>b.i>0).length,triangles:streams.reduce((v,b)=>v+b.i,0)/3,
-        clipped:streams.some(b=>b.trimmed)}),
-      dispose(){lamp.removeFromParent();streams.forEach(b=>b.dispose());Object.values(uniforms).forEach(u=>u.value.dispose());}
+      preload(renderer){
+        // Link once for the common program, retaining the original materials
+        // so WebGLRenderer can reuse the program on the first real attack.
+        renderer.compile(floor.mesh,camera,scene);
+        finish?.preload(renderer);
+      },
+      bind(actor){weave?.bind(actor);},
+      render(renderer){if(finish)finish.render(renderer);else renderer.render(scene,camera);},
+      stats(){
+        const extra=models?.stats();
+        return {calls:streams.filter(b=>b.i>0).length+(extra?.calls||0),
+          triangles:streams.reduce((v,b)=>v+b.i,0)/3+(extra?.triangles||0),
+          clipped:streams.some(b=>b.trimmed)||!!extra?.clipped,
+          bloom:finish?.stats(),light:lamp.intensity};
+      },
+      dispose(){finish?.dispose();weave?.dispose();models?.dispose();lamp.removeFromParent();streams.forEach(b=>b.dispose());Object.values(uniforms).forEach(u=>u.value.dispose());}
     };
   }
   return {create};

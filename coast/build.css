@@ -31,7 +31,8 @@
 #build-view h3{margin:0 0 10px;font:700 17px/24px var(--book);color:#f7e1b3;gap:10px;letter-spacing:.08em}
 #build-view h3 small,#build-view small{display:block;font:500 11px/1.6 "Microsoft YaHei",system-ui,sans-serif;color:var(--sub);letter-spacing:0}
 #build-view h3 small{margin-left:auto;font-size:12px}
-.gear-list,.fight-row,.build-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.gear-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.fight-row,.build-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .arm-choice,.fight-slot,.catalog-entry{border-radius:3px;border:1px solid var(--fine);background:#f2ffff07;min-width:0}
 .arm-choice{display:grid;text-align:left;gap:3px;font-size:13px;padding:10px 8px}
 .arm-choice span{font-weight:650}
@@ -94,11 +95,6 @@
 .catalog-entry b{background:#72512a;color:#ffecba;font-size:13px;line-height:14px}
 .catalog-entry[aria-pressed=true]::after{content:"";position:absolute;inset:3px;border:1px solid #ffdb89ab;pointer-events:none}
 .folio-title{font:700 clamp(12px,1.56cqw,16px)/1.25 var(--book);letter-spacing:.03em;text-shadow:0 2px 3px #03131a}
-.folio-key{grid-area:2/1;display:flex;justify-content:space-evenly;align-items:center;gap:6px;border-block:1px solid var(--fine);
- padding:11px 0;font-size:12px;color:var(--sub)}
-.folio-key>span{display:flex;align-items:center;gap:5px;white-space:nowrap}
-.folio-key strong{color:#b8b59e;font-size:15px}
-.folio-key b{font:900 18px/1 system-ui}
 .adv-up{color:#78ff94}.adv-down{color:#ff746c}
 #build-view .card-inspect{grid-area:1/2/3/3;padding:0;margin:0;border-radius:3px;min-height:min-content;border-color:#c49a58a8;
  background:#081b23;align-self:stretch;display:flex;flex-direction:column}
@@ -111,7 +107,7 @@
 .folio-caption .load-dots{padding-bottom:6px}
 #build-view .folio-caption .pip{width:21px}
 .folio-data{padding:0 18px 17px}
-.folio-data .build-metrics{margin:7px 0 10px;padding:12px 0}
+.folio-data .build-metrics{grid-template-columns:1fr 1fr;margin:7px 0 10px;padding:12px 0}
 .folio-data .build-metrics>div:first-child b{color:var(--tone);font-size:21px;line-height:1.1}
 .folio-data .build-metrics b{color:#ffe3aa;font-size:16px}
 #build-view .folio-data p{font-size:13px;color:#d0dace;line-height:1.7}
@@ -124,8 +120,6 @@
  #build-body[data-page=deck]{gap:14px;grid-template-columns:1.24fr 1fr}
  #build-view .catalog-entry .pip{width:13px}
  .folio-data{padding:0 12px 12px}
- .folio-key{font-size:11px}
- .folio-key .sigil{width:18px}
  .catalog-entry{aspect-ratio:.73;padding-bottom:7px;gap:4px}
 }
 @media(max-width:840px){#build-view{--pad:15px;width:98vw;height:98dvh}}
@@ -148,8 +142,6 @@
  .fight-slot b{left:4px;font-size:10px}
  #build-view h3{font-size:15px;line-height:21px;margin-bottom:5px}
  #build-view .card-inspect{grid-area:auto;display:block}
- #build-view .folio-key{grid-area:auto;flex-wrap:wrap}
- .folio-key>span{gap:3px}
  .folio-paint{min-height:clamp(92px,25cqw,192px)}
  .folio-data{padding:0 12px 12px}
  .folio-data .build-metrics{padding:6px 0;margin:4px 0 6px}
@@ -175,3 +167,5 @@
  .folio-title{font-size:10px}
  #build-view nav{gap:12px}
 }
+
+.watch-skill{color:#ffda91;white-space:nowrap;text-decoration:underline;text-underline-offset:3px}
