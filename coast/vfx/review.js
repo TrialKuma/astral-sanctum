@@ -4,14 +4,21 @@
 (async()=>{
   const by=id=>document.getElementById(id),T=window.RiftFileThree;
   const opts=new URLSearchParams(location.search),ric=Grande.ric;
-  const heroName=ric?"雷克老板":"尼布斯",other=ric?"knibbs":"ric";
+  const haart=Grande.haart,heroName=haart?"哈特蒙斯":ric?"雷克老板":"尼布斯";
+  const other=haart?"knibbs":ric?"haart":"ric";
   const order=[...Rift.order,8,9],arms=[Grande.primary,Grande.secondary];
-  const skillLabels=ric?["领域","寒渊","咒缚","诡弹","剑轮","崩碎"]:["聚爆","斩波","震踏","弹幕","流沙","豪赌","群星"];
-  const weaponLabels=ric?["佩剑","咒符"]:["左轮","佩剑"];
+  const skillLabels=haart?["牵心丝","晶幕","风涡","断章"]:ric?["领域","寒渊","咒缚","诡弹","剑轮","崩碎"]:["聚爆","斩波","震踏","弹幕","流沙","豪赌","群星"];
+  const weaponLabels=haart?["巨典","星摆"]:ric?["佩剑","咒符"]:["左轮","佩剑"];
   const weaponFor=id=>arms[id-8],isBasic=id=>id>=8;
-  const link=Grande.pageLink;
+  const link=(page,id)=>{
+    const target=new URL(Grande.pageLink(page,id),location.href);
+    if(id==="haart")target.searchParams.set("region","plorant");
+    else if(opts.get("region")==="north-ebisdo")target.searchParams.set("region","north-ebisdo");
+    if(opts.get("detail"))target.searchParams.set("detail",opts.get("detail"));
+    return target.href;
+  };
   by("hero-name").textContent=heroName;
-  by("hero-link").textContent=ric?"切换尼布斯":"切换雷克";
+  by("hero-link").textContent=haart?"切换尼布斯":ric?"切换哈特蒙斯":"切换雷克";
   by("hero-link").href=link("vfx",other);
   by("hero-link").addEventListener("click",()=>{
     const next=new URL(link("vfx",other),location.href);
@@ -44,7 +51,7 @@
   const mat=new T.MeshStandardMaterial({color:0x688795,roughness:.86});
   const loader=new T.TextureLoader();
   const [runner,stone]=await Promise.all([
-    (ric?loadRic:loadKnibbs)(data=>Uint8Array.fromBase64?Uint8Array.fromBase64(data):Uint8Array.from(atob(data),c=>c.charCodeAt(0)),opts.get("detail")!=="full"),
+    (haart?GrandeRegion.loadRunner:ric?loadRic:loadKnibbs)(data=>Uint8Array.fromBase64?Uint8Array.fromBase64(data):Uint8Array.from(atob(data),c=>c.charCodeAt(0)),opts.get("detail")!=="full"),
     loader.loadAsync(ElementFields.flow),fx.ready
   ]);
   scene.add(runner.actor);
@@ -157,7 +164,8 @@
     if(isBasic(idx)){
       game.switchWeapon(weaponFor(idx));
       const d=Math.min(6.5,game.stats().weapon.range*.81);
-      points=[[d,0],[d+2.4,1.42],[d+2.13,-1.44]];
+      points=haart&&idx===9?[[d,0],[d*.25,d*.92],[-d*.51,-d*.77]]:
+        [[d,0],[d+2.4,1.42],[d+2.13,-1.44]];
     }
     if(idx===3)points=points.map(([x,z],j)=>[2.32+j*.24,z*.8]);
     const stance=isBasic(idx)?-points[0][0]*.55-1:idx===3?-1:idx===7&&ric?-3.85:-5.3;
@@ -191,6 +199,7 @@
   function pose(){
     runner.actor.position.set(p.x,0,p.z);
     runner.update(s);
+    if(haart)sampleHaartSockets(s,runner);
   }
   function advance(n){
     if(n<ticks)setup();

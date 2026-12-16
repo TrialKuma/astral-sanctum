@@ -35,7 +35,7 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inl
   const [terrain,libraries,runner]=await Promise.all([
     autumn ? [] : include("shore_tex.js").then(()=>Promise.all(["grass","gravel"].map(stoneAndGrass))),
     inland?[]:loadIslands(),
-    withRunner ? (window.Grande?.ric?loadRic:loadKnibbs)(decode,autumn&&!full) : null
+    withRunner ? (window.Grande?.haart?(window.HaartArt||Grande.region).loadRunner:window.Grande?.ric?loadRic:loadKnibbs)(decode,autumn&&!full) : null
   ]);
   const templates = new Map(), poses = new WeakMap();
   let brushwork;
@@ -124,5 +124,5 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inl
     return group;
   }
   const [grass,gravel]=terrain;
-  return {figure, pose, instances, get brushwork(){return brushwork;}, preloadIslands:inland?preloadIslands:null, grass, gravel, runner, autumn,detail};
+  return {figure, pose, instances, get brushwork(){return brushwork;}, preloadIslands:inland&&!window.Grande?.region?preloadIslands:null, grass, gravel, runner, autumn,detail};
 }

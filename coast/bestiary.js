@@ -2,14 +2,39 @@
 
 // Standalone viewer. It uses the live rigs without starting the game or loading a save.
 (async()=>{
-  await Promise.all([TideFauna.ready, GrandeFoes.ready]);
-  const T=window.RiftFileThree, fauna=TideFauna.create(T);
-  const by=id=>document.getElementById(id);
+  const T=window.RiftFileThree,region=Grande.region;
+  const by=id=>document.getElementById(id),params=new URLSearchParams(location.search);
+  const detail=params.get("detail")==="full"?"full":"light";
+  const origin=region?.name||"格朗德";
+  by("collection-name").textContent=origin;
+  document.title=origin+" · 猎物图鉴";
+  by("return-to-hunt").href=Grande.pageLink("index")+(params.has("detail")?"&detail="+detail:"");
+  by("name").textContent="载入中…";
+  if(region){
+    // A field guide only needs the rigs. Skip terrain, hero, VFX and the main campaigns.
+    if(region.readScans)region.templates=await region.readScans("actors",detail);
+    else await region.prepare(T,detail);
+    document.querySelector('[data-mode="hit"]').hidden=false;
+    document.body.classList.add("regional");
+  }else await Promise.all([TideFauna.ready,GrandeFoes.ready]);
+  const fauna=region?null:TideFauna.create(T);
   const canvas=by("animal"), nav=by("lineup"), variant=by("variant"), pause=by("pause");
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true});
   const scene=new T.Scene(), camera=new T.OrthographicCamera(-2,2,2,-2,.05,80);
   const {cos,sin,PI}=Math, tau=2*PI;
-  const rows=[
+  // Group the local encounters by their live rig. Show one ordinary encounter
+  // and its named leader, including local sizes, materials and animation state.
+  function regionalRows(){
+    const groups=new Map();
+    for(const s of Coast.sites){
+      if(s.resource||s.elite)continue;
+      const pair=groups.get(s.skin)||[];
+      pair[s.leader?1:0]=s.id;groups.set(s.skin,pair);
+    }
+    return Array.from(groups,([skin,[normal,lord]])=>
+      [normal||lord,normal&&lord,0,0,skin==="ray"?.39:.52,skin==="ray"?.48:.25]);
+  }
+  const rows=region?regionalRows():[
     ["dock-stag","sand-pack",1.41,3.93,.86,.28],
     ["dock-salt","east-pack",.75,3.98,.56,.49],
     ["harbor-bellcrab",null,1.01,4.24,.6,.47],
@@ -28,14 +53,29 @@
   ];
   const find=key=>Coast.sites.find(s=>s.id===key)||Coast.sites.find(s=>s.type===key);
   const label=site=>site.name.replace(/^(V血|精英)·/,"");
+  function measure(actor,site){
+    const mesh=actor.mesh;
+    actor.rig.update(mesh,state(site),.64,0);
+    mesh.updateMatrixWorld(true);
+    const box=new T.Box3().setFromObject(mesh,true);
+    const size=box.getSize(new T.Vector3());
+    const span=1.34*Math.max(size.y,.86*size.x,.74*size.z);
+    if(!(span>0&&Number.isFinite(span)))throw Error(site.name+" 模型范围异常");
+    return {cy:(box.min.y+box.max.y)/2,span};
+  }
   const items=rows.map(([key,other,cy,span,yaw,elev])=>{
     const models=[key,other].filter(Boolean).map(id=>{
-      const site={...find(id),size:1};
+      const site=region?find(id):{...find(id),size:1};
+      if(region){
+        const model={site,mesh:region.spawn(T,site),rig:{update:region.updateMob}};
+        model.shot=measure(model,site);
+        return model;
+      }
       const rig=site.skin?GrandeFoes:fauna;
       const mesh=site.skin?rig.spawn(T,site):rig.spawn(site);
       return {site,mesh,rig};
     });
-    return {models,cy,span,yaw,elev};
+    return {models,cy,span,yaw,elev,...models[0].shot};
   });
   const ambient=new T.HemisphereLight(0xe2f6ff,0xe8bba4,1.51);
   const key=new T.DirectionalLight(0xffe0ad,2.58);
@@ -71,7 +111,9 @@
     camera.lookAt(0,cy,0);camera.translateY(shift*span);camera.updateProjectionMatrix();
   }
   function state(site){
-    return {site,step:0,x:0,z:0,dir:0,windup:0,broken:0,flash:0,phase:0,warn:null};
+    const record={site,step:0,x:0,z:0,dir:0,windup:0,broken:0,flash:0,phase:0,warn:null,anim:0,aggressive:true};
+    region?.combat?.reset?.(record);
+    return record;
   }
 
   // Render the buttons from the actual models, so the pictures always match play.
@@ -84,6 +126,8 @@
     renderer.render(scene,camera);
     const button=document.createElement("button"), icon=new Image();
     icon.src=canvas.toDataURL();icon.alt="";button.append(icon,label(site));
+    button.dataset.hunt=site.id;
+    if(site.isBoss)button.dataset.boss="";
     button.onclick=()=>select(index);
     nav.append(button);scene.remove(mesh);
   }
@@ -100,20 +144,24 @@
     const changed=current!==index;
     current=index;item=items[index];other=alt;
     const model=item.models[alt];
+    if(model.shot)Object.assign(item,model.shot);
     actor=model.mesh;
     scene.add(actor);m=state(model.site);
     by("name").textContent=label(model.site);
     by("ordinal").textContent="Nº "+String(index+1).padStart(2,"0");
     const next=item.models[1-alt];
-    variant.hidden=!next;
+    variant.hidden=!next&&!m.crystal;
     if(next)variant.textContent="⇄　"+label(next.site);
+    else if(m.crystal)variant.textContent="元素解体";
+    variant.removeAttribute("aria-pressed");
+    if(mode==="fracture")animate("rest");
     for(const [i,button] of Array.from(nav.children).entries())button.setAttribute("aria-pressed",i===index);
     nav.children[index].scrollIntoView({block:"nearest",inline:"nearest"});
     stand.scale.setScalar(item.span/4);
     if(changed)reset();
     time=0;dirty=true;model.rig.update(actor,m,-1,0);
   }
-  variant.onclick=()=>select(current,1-other);
+  variant.onclick=()=>m.crystal?animate(mode==="fracture"?"rest":"fracture"):select(current,1-other);
   by("reset").onclick=reset;
   function setPaused(value){
     paused=value;pause.textContent=paused?"继续":"暂停";
@@ -122,6 +170,9 @@
   pause.onclick=()=>setPaused(!paused);
   function animate(value){
     mode=value;time=0;m=state(m.site);setPaused(false);
+    if(m.crystal)variant.textContent=mode==="fracture"?"恢复外壳":"元素解体";
+    if(m.crystal)variant.setAttribute("aria-pressed",String(mode==="fracture"));
+    else variant.removeAttribute("aria-pressed");
     item.models[other].rig.update(actor,m,-1,0);
     for(const button of by("mode").children)button.setAttribute("aria-pressed",button.dataset.mode===mode);
   }
@@ -153,8 +204,9 @@
   };
   function resize(){renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);dirty=true;}
   new ResizeObserver(resize).observe(canvas);
-  const first=rows.findIndex(([id])=>id===location.hash.slice(1));
-  resize();select(Math.max(0,first));animate("rest");
+  const pick=location.hash.slice(1);
+  const first=Math.max(0,rows.findIndex(([id,alt])=>id===pick||alt===pick));
+  resize();select(first,rows[first][1]===pick?1:0);animate("rest");
   let then=performance.now();
   function render(now){
     requestAnimationFrame(render);
@@ -162,9 +214,9 @@
     if(paused&&!dirty)return;
     if(!paused)time+=dt;
     const strike=mode==="strike", warm=mode==="ready";
-    const guild=m.site.skin,light=guild&&!m.site.special;
+    const guild=!region&&m.site.skin,light=guild&&!m.site.special;
     // Standalone previews do not load a save or the balance editor.
-    const duration=guild?(light?m.site.windup??.19:m.site.warning??.5):m.site.windup||1.1;
+    const duration=region?(m.site.warning||.9):guild?(light?m.site.windup??.19:m.site.warning??.5):m.site.windup||1.1;
     const cycle=time%(duration+1.24);
     const winding=warm||(strike&&!light&&cycle<duration);
     m.warn=winding?{duration}:null;
@@ -183,6 +235,26 @@
     }
     m.broken=mode==="break"?4:0;
     m.z=mode==="move"?time*1.75:0;
+    if(region){
+      // Feed the field rig the same chase distance, impact cue and attack
+      // clock as a live encounter. No damage or campaign timer runs here.
+      m.anim=mode==="move"?time*3.5:0;
+      const impact=time%1.55;
+      if(mode==="hit"){
+        m.flash=Math.max(0,.16-impact);
+        m.reaction={at:time-impact,weight:1,side:1,ux:.35,uz:-.94};
+      }
+      if(strike||warm){
+        m.action={at:time-(warm?duration*.81:cycle),duration};
+        if(strike&&cycle>=duration)m.neBurst=time-cycle+duration;
+      }
+      if(mode==="fracture"&&m.crystal){
+        const phase=Math.floor(time/1.36);
+        m.crystal.stage=Math.min(4,phase);
+        if(phase>0)m.crystal.burstAt=m.crystal.hitAt=m.crystal.stage*1.36;
+        m.crystal.exposed=phase>=5?1:0;
+      }
+    }
     item.models[other].rig.update(actor,m,time,0);
     actor.position.z=0;
     const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
@@ -193,4 +265,7 @@
     renderer.render(scene,camera);dirty=false;
   }
   requestAnimationFrame(render);
-})();
+})().catch(error=>{
+  console.error(error);
+  document.getElementById("name").textContent="猎物未载入，请刷新重试";
+});

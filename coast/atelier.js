@@ -5,15 +5,24 @@
   const $=q=>document.querySelector(q),T=window.RiftFileThree;
   const query=new URLSearchParams(location.search);
   const field=query.get("detail")==="light";
-  const pack=field?"light":"full",name=Grande.ric?"雷克老板":"尼布斯拉姆";
-  const href=Grande.pageLink("atelier");
-  document.title=name+" · 格朗德近览";
-  $("h1").textContent=name+" · "+(field?"轻量":"精细");
-  $("#detail").href=href+"&detail="+(field?"full":"light");
-  $("#detail").textContent=field?"精细档":"轻量档";
-  $("#other").href=Grande.pageLink("atelier",Grande.ric?"knibbs":"ric")+"&detail="+pack;
-  $("#other").textContent=Grande.ric?"尼布斯":"雷克";
-  $("#back").href=Grande.pageLink("index")+"&detail="+pack;
+  const pack=field?"light":"full",name=Grande.title,compare=query.get("compare")==="1";
+  const link=(page,who=Grande.hero,mode=pack)=>{
+    const next=new URL(Grande.pageLink(page,who),location.href);
+    if(who==="haart")next.searchParams.set("region","plorant");
+    if(mode)next.searchParams.set("detail",mode);
+    return next.href;
+  };
+  const otherHero=Grande.haart?"knibbs":Grande.ric?"haart":"ric";
+  const label={ric:"雷克",knibbs:"尼布斯",haart:"哈特蒙斯"};
+  document.title=(compare?"三人对照":name)+" · 格朗德近览";
+  $("h1").textContent=(compare?"三人对照":name)+" · "+(field?"实战":"精细");
+  $("#detail").href=link("atelier",Grande.hero,field?"full":"light")+(compare?"&compare=1":"");
+  $("#detail").textContent=field?"精细档":"实战档";
+  $("#compare").href=link("atelier")+(compare?"":"&compare=1");
+  if(compare)$("#compare").textContent="单人近览";
+  $("#other").href=link("atelier",otherHero);
+  $("#other").textContent=label[otherHero];
+  $("#back").href=link("index");
   const canvas=$("canvas"),scene=new T.Scene(),camera=new T.PerspectiveCamera(25,1,.02,40);
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true});
   renderer.setPixelRatio(Math.min(2,Math.max(field?1:1.5,devicePixelRatio)));
@@ -40,7 +49,9 @@
   for(const [id,[label]] of Object.entries(Grande.weapons))gear.add(new Option(label,id));
   for(const i of Rift.order)action.add(new Option(Rift.skills[i].id+" · "+Rift.skills[i].name,"sk"+i));
   const decode=b=>Uint8Array.fromBase64?Uint8Array.fromBase64(b):Uint8Array.from(atob(b),c=>c.charCodeAt(0));
-  const {actor,update}=await (Grande.ric?loadRic:loadKnibbs)(decode,field);
+  if(compare)return compareAtelier({T,scene,camera,canvas,renderer,decode,field,link});
+  const load=Grande.haart?(window.HaartArt||GrandeRegion).loadRunner:Grande.ric?loadRic:loadKnibbs;
+  const {actor,update}=await load(decode,field);
   scene.add(actor);
   const shadow=new T.Mesh(new T.PlaneGeometry(2.4,1.4),new T.ShaderMaterial({
     transparent:true,depthWrite:false,vertexShader:"varying vec2 v;void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
@@ -52,7 +63,7 @@
   function showLink(){
     const key=action.value.startsWith("sk")?Rift.skills[+action.value.slice(2)].id:
       action.value==="basic"?gear.value:null;
-    $("#effects").href=Grande.pageLink("vfx")+"&detail="+pack+(key?"&skill="+key:"");
+    $("#effects").href=link("vfx")+(key?"&skill="+key:"");
   }
   showLink();
   function reset(){
@@ -95,11 +106,13 @@
   let zoomGear="0",radius=1;
   zoom.value=zoomBody;
   if(query.get("focus")==="face"){yaw=-.12;pitch=.04;}
-  for(const link of [$("#detail"),$("#other")])link.addEventListener("click",()=>{
+  if(query.has("yaw")&&Number.isFinite(+query.get("yaw"))){yaw=+query.get("yaw");pitch=.02;}
+  for(const link of [$("#detail"),$("#other"),$("#compare")])link.addEventListener("click",()=>{
     const url=new URL(link.href);
     url.searchParams.set("zoom",gearView?zoomBody:zoom.value);
-    url.searchParams.set("gear",gear.value);
-    if(gearView)url.searchParams.set("focus","gear");
+    url.searchParams.set("yaw",yaw.toFixed(4));
+    if(link.id==="detail")url.searchParams.set("gear",gear.value);
+    if(gearView&&link.id==="detail")url.searchParams.set("focus","gear");
     link.href=url.href;
   });
   function inspect(on){
@@ -115,10 +128,12 @@
     if(!on)return;
     let part=pieces.get(gear.value);
     if(!part){
-      const prop=actor.getObjectByName("gear_"+gear.value).clone();
+      const gearName=Grande.haart?(gear.value==="wand"?"哈特蒙斯之本":"同调星摆"):"gear_"+gear.value;
+      const prop=actor.getObjectByName(gearName).clone();
       prop.position.set(0,0,0);
       prop.visible=true;
-      if(gear.value==="wand"){
+      if(Grande.haart)prop.quaternion.identity();
+      else if(gear.value==="wand"){
         prop.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(
           new T.Vector3(0,0,-1),new T.Vector3(1,0,0),new T.Vector3(0,-1,0)));
       }

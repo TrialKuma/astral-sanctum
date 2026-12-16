@@ -135,7 +135,7 @@ function createCombatFinish(T,scene,camera,streams){
 // Body-space cloth inlay shares the skinning pass. Hide it on faces and
 // props, and preserve all character-specific material callbacks and keys.
 function createBarrierWeave(T){
-  const phase={value:new T.Vector3()},amber=window.Grande?.hero==="knibbs";
+  const phase={value:new T.Vector3()},amber=window.Grande?.hero==="knibbs"||window.Grande?.haart;
   const wrapped=new Map();
   function bind(actor){
     if(!actor)return;

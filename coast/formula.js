@@ -23,14 +23,14 @@ function createCombatTable(){
     range:"角色到目标的最大距离",windup:"起手到命中的时间，受前摇占比上限约束",
     pierceCount:"包括主目标",pierceWidth:"以攻击方向为中线",boltSpeed:"按实际距离计算飞行时间",
     dye:"普攻削韧后追加染色，受魔力和技能染色效率影响",haste:"障壁生效后，只加快佩剑普攻",
-    recharge:"第一波击败后等待第二波的时间",respawn:"充能用尽后恢复满充能所需时间",
+    recharge:"当日还可挑战时的重生间隔，用尽后跨日恢复",respawn:"旧版重生间隔",
     hitStop:"命中时的短暂停顿",minInterval:"攻速成长后的间隔下限",minFlight:"近距离射击也保留飞行时间",
     windupCap:"前摇最多占本次攻击间隔的比例",swapDelay:"换武器打断前摇后的最长等待",
     flickTime:"只统计这段时间内的摇杆净位移",flickDistance:"同一次拖动只能触发一次翻滚",aimReach:"越大，瞄准到最远需要的拖距越长",
     aimTime:"100% 为正常速度",rollTime:"翻滚期间免伤",rollExtra:"翻滚结束后继续免伤",hurtGrace:"受击后短暂无敌",
     hp:"升阶前的基础值",poise:"击溃槽上限",power:"敌人的单次普通攻击",amount:"击败一次获得的基础数量",
     baseDamage:"卡片单段攻击力，受魔力强化",heat:"染红的部分退回黄色前的时间",recovery:"施法后再次普攻的等待时间",
-    burnPower:"每段灼烧相对首击的攻击力",burnPoise:"每段灼烧相对首击的击溃力",barrierReduction:"持续期间按比例减少来伤，重复施放只刷新时间",brokenBonus:"仅本技能对已击溃目标独立相乘",critChanceBonus:"叠加至当前暴击率后受上限约束",
+    burnPower:"每段灼烧相对首击的攻击力",burnPoise:"每段灼烧相对首击的击溃力",barrierReduction:"持续期间按比例减少来伤，重复施放只刷新时间",brokenBonus:"仅本技能对已击溃目标独立相乘",stars:"每星按配置表换算为暴击率，与觉醒分别结算",
     orbChance:"全武器共用。0% 关闭产珠，100% 命中必出",orb:"每枚风鸣叶额外增加的产珠概率",
     critCap:"限制成长后的暴击率",superCap:"限制成长后的超暴击率",orbCap:"只限制精华加成，保留更高的基础值"
   };
@@ -40,7 +40,7 @@ function createCombatTable(){
   function spec(id,k,values){
     const card=isCard(id),weapon=arms.includes(id);
     const f=card?Rift.tuning.rules[k]:fieldOf(id,k);
-    const def=card?{key:k,label:f[0],unit:f[1],min:f[2],max:f[3],step:k==="hits"?1:0}:U.field(f);
+    const def=card?{key:k,label:f[0],unit:f[1],min:f[2],max:f[3],step:["hits","stars"].includes(k)?1:0}:U.field(f);
     let {label,unit,min,max,step,options}=def;
     let hint=note[k]||"",out=v=>U.show(k,v),into=v=>U.read(k,v);
     if(!card)label=titleMap[k]||label;
@@ -59,8 +59,11 @@ function createCombatTable(){
       min=out(f.max);max=out(f.min);step=0;
       hint="未计精华的每秒普攻次数";
     }
+    if(k==="skillMult")label="魔力加成";
     if(k==="skillMult")hint=weapon?"武器提供的魔力，装备期间生效":"角色魔力，提高技能伤害和染色量";
-    if(card&&k==="breakPower")hint="命中时把黄槽染红，受魔力强化";
+    if(card&&(k==="baseDamage"||k==="breakPower")){
+      label="Lv.1 "+label;hint=k==="breakPower"?"每段染色基础值，另计成长与魔力":"每段攻击基础值，另计成长与魔力";
+    }
     if(id.startsWith("site/")){
       if(k==="moveSpeed")hint="追击时的移动速度";
       if(k==="windup")hint="起手到出招的时间";
@@ -94,8 +97,8 @@ function createCombatTable(){
     hero:[["角色基础","maxHp baseAtk breakPower skillMult"],["行动","moveSpeed attackInterval regen orbChance rollCooldown"],["技能","skillBreakMult"]],
     motion:[["翻滚","rollTravel rollTime rollExtra hurtGrace"],["触控与瞄准","flickDistance flickTime stickDead aimStart aimReach aimTime"]],
     combat:[["基础规则 · 共用","breakMult weakMult critMult enemyDefense resistMult"],["进阶属性","breakExtra weakExtra critExtra critChance"],["击溃槽","breakTime poiseEff goldRate"],["怪物追击与回复","chaseDistance homeDistance disengageTime mobRegen"],["本作扩展","superChance superMult"]],
-    growth:[["角色成长 · 每枚","salt bud dew bronze"],["速度与产珠","silkMove silkDecay silk gale orb"],["伤害增益","fault echo pearl crit ember super"]],
-    extra:[["属性强化 · 每枚","slash pierce magic blunt"],["概率上限","orbCap critCap superCap"]]
+    growth:[["角色成长 · 每枚","salt bud dew bronze"],["速度与产珠","silkMove silkDecay silk gale orb"],["伤害增益","fault echo"]],
+    extra:[["属性强化 · 每枚","slash pierce magic blunt"],["产珠上限","orbCap"]]
   };
   function group(id,data,draft){
     let sets=layout[id];
@@ -103,8 +106,9 @@ function createCombatTable(){
     if(arms.includes(id))sets=[["武器属性","mult breakScale skillMult hpBonus critBonus tempo defenseBonus"],
       ["动作与射程",all.filter(k=>!["mult","breakScale","skillMult","hpBonus","critBonus","tempo","defenseBonus"].includes(k)).join(" ")]];
     if(isCard(id))sets=[["卡片属性","baseDamage breakPower"],["施法与效果",all.filter(k=>!["baseDamage","breakPower"].includes(k)).join(" ")]];
-    if(id.startsWith("site/"))sets=[["目标属性",all.filter(k=>!["respawn","loot","amount"].includes(k)).join(" ")],["重生与掉落","respawn loot amount"]];
-    return (sets||[[B.sections[id].name,all.join(" ")]]).map(([label,keys])=>block(label,[[id,keys]],data,draft)).join("");
+    if(id.startsWith("site/"))sets=[["目标属性",all.filter(k=>!["respawn","loot","amount"].includes(k)).join(" ")],["重生与掉落","loot amount"]];
+    const html=(sets||[[B.sections[id].name,all.join(" ")]]).map(([label,keys])=>block(label,[[id,keys]],data,draft)).join("");
+    return ["growth","extra"].includes(id)?html+`<button class="calc-link" data-open-tables>点数转化、星级系数与上限</button>`:html;
   }
   return {spec,field,block,group,arms};
 }
@@ -143,7 +147,7 @@ function createFormulaEditor({table,game,nav,params,output,read}){
         form=`<div class="factor-board" aria-label="本次伤害各乘区的计算"></div>`;
         form+=group("基础规则 · 共用",["combat","breakMult weakMult critMult enemyDefense resistMult"]);
         form+=group("进阶属性 · 同区加算",["combat","breakExtra weakExtra critExtra critChance superChance superMult"]);
-        form+=group("每枚精华 · 进阶属性",["growth","echo fault crit pearl ember super"]);
+        form+=group("每枚精华 · 进阶属性",["growth","echo fault"]);
         if(basic){
           form+=group("角色 · 普攻",["hero","baseAtk"],["growth","salt"])+group(arm,[weapon,"mult"]);
         }else{
@@ -152,7 +156,7 @@ function createFormulaEditor({table,game,nav,params,output,read}){
             group("角色",["hero","skillMult"])+group(arm,[weapon,"skillMult"]);
           if(card.duration!=null&&key===Rift.skills[3].id)form+=group("障壁",["formula","barrierReduction"],[key,"duration"+(card.haste==null?"":" haste")]);
           if(card.brokenBonus!=null)form+=group("本技能 · 已击溃",[key,"brokenBonus"]);
-          if(card.critChanceBonus!=null)form+=group("本技能 · 暴击",[key,"critChanceBonus"]);
+          if(card.stars!=null)form+=group("本技能 · 暴击",[key,"stars"]);
         }
         form+=group("匹配标签 · 固定值",["flat",hitTags.join(" ")])+
           group("匹配标签 · 属性强化",["tags",hitTags.map(t=>"bonus_"+t).join(" ")])+
@@ -166,8 +170,9 @@ function createFormulaEditor({table,game,nav,params,output,read}){
           group("技能染色",["hero","skillBreakMult"],...(basic?[]:[[key,"breakPower heat"]]));
         break;
       case "crit":
-        form=group("暴击",["combat","critChance critMult critExtra"],["formula","critStage"],["extra","critCap"],["growth","pearl crit"])+
-          group("超暴击 · 本作扩展",["combat","superChance superMult"],["formula","superStage"],["extra","superCap"],["growth","ember super"],["world","superRate"]);break;
+        form=group("暴击",["combat","critChance critMult critExtra"],["formula","critStage"])+
+          group("超暴击",["combat","superChance superMult"],["formula","superStage"],["world","superRate"])+
+          `<button class="calc-link" data-open-tables>编辑暴击曲线、星级与上限</button>`;break;
       case "tags":
         form=`<div class="calc-switch">${Object.entries({tags:"加算百分比",flat:"固定点数",more:"独立倍率"}).map(([k,t])=>`<button data-tagset="${k}" aria-pressed="${k===state.tags}">${t}</button>`).join("")}</div>`+
           table.group(state.tags,data,draft)+group("精华强化 · 每枚",["extra","slash pierce magic blunt"]);break;
@@ -182,7 +187,8 @@ function createFormulaEditor({table,game,nav,params,output,read}){
           (point.resource?`<p class="tune-hint">在怪物页选择有攻击力的敌人即可试算承伤。</p>`:
           group(point.name+" · 敌人", [site,point.special?"power heavyMult":"power"]))+
           `<button class="calc-link" data-btab="mob">更换目标</button>`+
-          group(Rift.skills[3].name,[Rift.skills[3].id,"duration"]);break;
+          (draft[Rift.skills[3].id]?.duration==null?"":group(Rift.skills[3].name,[Rift.skills[3].id,"duration"]))+
+          `<button class="calc-link" data-open-tables>编辑抗性、闪避、格挡转化</button>`;break;
       }
 
       case "orbs":
@@ -191,7 +197,7 @@ function createFormulaEditor({table,game,nav,params,output,read}){
           ${select("bag","精华",[["owned","当前背包"],["empty","无精华"]],state.bag)}
         </div><div class="calc-result"></div><div class="calc-sheet"></div>`;
         form=group("普攻 · 全武器共用",["hero","orbChance"],["growth","orb"],["extra","orbCap"])+
-          `<p class="tune-hint">每次普攻命中最多获得一颗珠子。贯穿多个目标只判一次，远程在弹道命中时判定。产珠只从已学技能需要的颜色中抽取，每色每袋三颗。落空和技能命中不产珠。</p>
+          `<p class="tune-hint">每次普攻命中最多获得一颗珠子。贯穿多个目标只判一次，远程在弹道命中时判定。只抽取已习得技能消耗的颜色。每色每袋基础 ${GrandeData.formulas.bagCopies} 颗，元素牵引的不足一颗部分顺延到下一袋。</p>
            <details><summary>旧驱策 · 仅 GM</summary>${group("滤球与障壁",["formula","wardBase wardExtra suppressTime suppressWeight"])}</details>`;
     }
     params.innerHTML=tabs+form;
@@ -205,9 +211,10 @@ function createFormulaEditor({table,game,nav,params,output,read}){
     const factor=(key,title,math,value,active=true)=>row(key,title,math,"×"+n(value),active);
     let table=`<div class="factor-head"><b>乘区</b><span>区内加算，区间相乘 · 点行修改</span><b>本次</b></div>`;
     const rawBase=r.base>0?r.base+r.flat:0;
-    table+=row(basic?"baseAtk":"baseDamage","基础值",`${basic?"角色":"卡片"}攻击力 ${n(r.base)} ＋ 固定值 ${n(r.flat)}`,n(rawBase));
+    const source=basic?"角色":`卡片 Lv.${action.level}`;
+    table+=row(basic?"baseAtk":"baseDamage","基础值",`${source}攻击力 ${n(r.base)} ＋ 固定值 ${n(r.flat)}`,n(rawBase));
     table+=basic?factor("mult","武器",`武器攻击力 ${n(data.hero.baseAtk*action.mult)} ÷ 角色基础 ${n(data.hero.baseAtk)}`,r.mult):
-      factor("skillMult","魔力",`100% ＋ 角色 ${pct(data.hero.skillMult-1)} ＋ 武器 ${pct(st.weapon.skillMult-1)}`,r.mult);
+      factor("skillMult","魔力",st.rows.find(x=>x.key==="magic").flat.map(x=>x.name+" "+pct(x.value)).join(" ＋ ")+` ＋ 角色 ${pct(data.hero.skillMult)}`,r.mult);
     const adds=tags.map(t=>[Rift.tagNames[t],st["bonus_"+t]]).filter(([,v])=>v);
     const extra=tags.filter(t=>data.more[t]!==1).map(t=>Rift.tagNames[t]+" ×"+n(data.more[t]));
     table+=factor("bonus_"+tag,"属性强化","100% ＋ "+(adds.map(([name,v])=>name+" "+pct(v)).join(" ＋ ")||"匹配标签合计 0%"),1+r.percent);
@@ -215,7 +222,8 @@ function createFormulaEditor({table,game,nav,params,output,read}){
     const broken=state.phase==="broken",bypass=broken||action.ignoreDefense;
     table+=factor("enemyDefense","防御",bypass?(broken?"击溃后防御清零":"技能无视防御"):`100% − 怪物防御 ${pct(st.enemyDefense)}`,r.defenseFactor,!bypass);
     table+=factor("breakMult","击溃",`${pct(c.breakMult)} ＋ 击溃增伤 ${pct(st.breakBonus)}${broken?"":" · 未击溃"}`,r.breakFactor,broken);
-    if(action.brokenBonus!=null)table+=factor("brokenBonus","本技能追加",`100% ＋ ${n(action.brokenBonus)}%${broken?"":" · 未击溃"}`,r.punishFactor,broken);
+    if(action.brokenBonus||action.extra?.exploit)table+=factor(action.brokenBonus?"brokenBonus":"breakMult","本技能追加",
+      `(1 ＋ ${n(action.brokenBonus||0)}%) × (1 ＋ 觉醒 ${n(action.extra?.exploit||0)}%)${broken?"":" · 未击溃"}`,r.punishFactor,broken);
     const resist=r.affinity==="resist",weak=r.affinity==="weak";
     table+=resist?factor("resistMult","同属性",`100% − 同属性减伤 ${pct(st.resistBonus)}`,r.elementFactor):
       factor("weakMult","弱点",`${pct(c.weakMult)} ＋ 弱点增伤 ${pct(st.weakBonus)}${weak?"":" · 未克制"}`,r.elementFactor,weak);
@@ -232,20 +240,22 @@ function createFormulaEditor({table,game,nav,params,output,read}){
     if(error){result.textContent="暂时无法试算";lines.textContent="";output.textContent=error;return;}
     const hero=game().state;
     const bag=state.bag==="empty"?Object.fromEntries(Object.keys(hero.bag).map(k=>[k,0])):hero.bag;
-    const st=coastSheet(B.profile(data),{...hero,bag},B.weapon(weapon,data),data);
+    const st=coastSheet(B.profile(data),{...hero,bag,weapon},B.weapon(weapon,data),data);
+    const gear=GrandeProgression.gear(hero,weapon);
 
     if(state.group==="orbs"){
       const base=data.hero.orbChance,rate=st.orbChance;
-      const math=base?`${n(base)}% ＋ ${bag.gale} × ${n(data.growth.orb)}%`:"基础为 0%，已关闭产珠";
-      output.innerHTML=`<div class="calc-eq"><small>基础 ＋ 风鸣叶</small><strong>${math}</strong></div>
+      const math=base?`${n(base)}% ＋ ${bag.gale} × ${n(data.growth.orb)}% ＋ ${n(gear.perks.orbs||0)}%`:"基础为 0%，已关闭产珠";
+      output.innerHTML=`<div class="calc-eq"><small>基础 ＋ 风鸣叶 ＋ 聚能产珠</small><strong>${math}</strong></div>
         <div class="calc-eq"><small>实际产珠率</small><strong><em>${pct(rate)}</em>　不产珠 ${pct(1-rate)}</strong></div>`;
       result.innerHTML=`<div class="calc-totals"><div><small>产珠率</small><b>${pct(rate)}</b></div>
         <div><small>平均每 10 击</small><b>${n(rate*10)} 颗</b></div><div><small>普攻间隔</small><b>${n(+st.attackInterval.toFixed(3))} 秒</b></div></div>`;
-      lines.innerHTML=`<h3>珠槽 <small>按获得时间替换</small></h3>`+label("显示顺序","火 → 冰 → 风")+
+      lines.innerHTML=`<h3>珠槽 <small>按获得时间替换</small></h3>`+label("显示顺序",[...Rift.palette.map(k=>Rift.elements[k]),"虹"].join(" → "))+
         label("容量",hero.orbCapacity+" 颗")+label("满槽时","移出最早获得的一颗");
       return;
     }
-    const basic=state.attack==="basic",action=basic?st.weapon:Rift.tuning.makeSkill(Rift.index(state.attack),draft[state.attack]);
+    const basic=state.attack==="basic",i=Rift.index(state.attack);
+    const action=basic?st.weapon:GrandeProgression.card(hero,i,Rift.tuning.makeSkill(i,draft[state.attack]),weapon);
     const stats={target:state.target,defense:st.enemyDefense,crit:state.crit!=="normal",superCrit:state.crit==="super"};
     const panel=Rift.summary(st,action),closed=Rift.summary(st,action,stats),opened=Rift.summary(st,action,{...stats,broken:true});
     const chosen=state.phase==="broken"?opened:closed,r=chosen.hit;
@@ -255,9 +265,9 @@ function createFormulaEditor({table,game,nav,params,output,read}){
       ${[["guarded","未击溃",closed],["broken","击溃后",opened]].map(([k,t,v])=>
         `<button data-fphase="${k}" aria-pressed="${state.phase===k}"><small>${t}</small><b>${amount(v)}</b></button>`).join("")}</div>`;
 
-    const bonusSource=(name,key,item)=>{
+    const bonusSource=(name,key)=>{
       const row=st.rows.find(r=>r.key===key+"Bonus");
-      return label(name+"增伤 · "+Coast.resources[item].name,`${pct(row.base)} ＋ ${bag[item]} × ${pct(row.flat[0].per)}`);
+      return label(name+"增伤",[pct(row.base),...row.flat.filter(x=>x.value).map(x=>x.name+" "+pct(x.value))].join(" ＋ "));
     };
     let ledger=label(r.affinity==="resist"?"击溃 / 抵抗 / 暴击":"击溃 / 弱点 / 暴击",`×${n(r.breakFactor)}　×${n(r.elementFactor)}　×${n(r.critFactor)}`)+
       label("本次三项叠乘","×"+n(r.breakFactor*r.elementFactor*r.critFactor))+
@@ -266,9 +276,12 @@ function createFormulaEditor({table,game,nav,params,output,read}){
       ledger+=label("角色攻击力 ＋ 绯盐核",`${n(data.hero.baseAtk)} ＋ ${bag.salt} × ${n(data.growth.salt)}`)+
         label("武器攻击力",`${n(r.base)} × ${n(r.mult)} ＝ ${n(r.base*r.mult)}`);
     }else{
-      ledger+=label("卡片攻击力",n(action.baseDamage))+label("魔力 · 角色 ＋ 武器",`${pct(data.hero.skillMult-1)} ＋ ${pct(st.weapon.skillMult-1)}`);
+      ledger+=label("卡片 Lv."+action.level+" 攻击力",`${n(draft[action.id].baseDamage)} ＋ ${action.level-1} × ${n(action.atkGrowth)} ＝ ${n(action.baseDamage)}`)+
+        label("魔力 · 基础 / 加成",n(st.baseMagic)+" / "+pct(st.magic))+
+        label("技能暴击 / 觉醒加成",n(action.critChanceBonus-(action.extra.sunder||0)||0)+"% / "+n(action.extra.sunder||0)+"%");
     }
-    ledger+=bonusSource("击溃","break","echo")+bonusSource("弱点","weak","fault")+bonusSource("暴击","crit","pearl");
+    ledger+=bonusSource("击溃","break")+bonusSource("弱点","weak")+bonusSource("暴击","crit");
+    ledger+=label("暴击值 "+(bag.keen+bag.pearl)+" / 武器星级",pct(CoastTables.rating("crit",bag.keen+bag.pearl))+" / "+gear.stars.crit[0]+" ★");
     for(const mod of r.matches){
       const txt=[mod.flat?`+${n(mod.flat)} 点`:"",mod.add?`+${pct(mod.add)}`:"",mod.factor!==1?`×${n(mod.factor)}`:""].filter(Boolean).join("　");
       ledger+=label(mod.name+"强化",txt);
@@ -276,7 +289,7 @@ function createFormulaEditor({table,game,nav,params,output,read}){
     ledger+=label("未取整面板",n(r.panel))+label("防御后保留",action.ignoreDefense?"无视防御":pct(r.defenseFactor));
     if(basic)ledger+=label("击溃力",n(r.bp))+label("红槽 / 黄槽削减",`${n(Rift.resolveDamage(st,action,{red:Infinity}).poise)} / ${n(panel.hit.poise)}`);
     else ledger+=label("卡片击溃力 / 全中染色",`${n(action.breakPower)} / ${n(closed.poise)}`);
-    if(action.brokenBonus!=null)ledger+=label("本技能对击溃目标额外倍率","×"+n(r.punishFactor));
+    if(action.brokenBonus||action.extra?.exploit)ledger+=label("本技能对击溃目标额外倍率","×"+n(r.punishFactor));
     if(action.barrier)ledger+=label("障壁 · 减伤 "+n(data.formula.barrierReduction)+"%",n(action.duration)+" 秒");
     if(board)board.innerHTML=factorBoard(st,data,action,r,stats);
     const gain=[1+r.percent,r.more*r.outgoing].filter(v=>v!==1);
@@ -288,17 +301,18 @@ function createFormulaEditor({table,game,nav,params,output,read}){
       equation((state.phase==="broken"?"击溃后":"未击溃")+" · "+(chosen.n>1?"首段":"单击"),n(r.raw)===String(r.damage)&&stages.length?`${expression} ＝ <em>${r.damage}</em>`:`${expression}${stages.length?" ＝ "+n(r.raw):""} → <em>${r.damage}</em>`);
     if(chosen.n>1)calc+=equation("全中",`${r.damage} ＋ ${chosen.n-1} × ${chosen.pulse.damage} ＝ ${chosen.total}`);
     if(state.group==="armor"&&data[site].power!=null){
-      const p=data[site],incoming=(power,barrier)=>Rift.incoming(power,hero.worldTier,data,barrier,st.armorMult);
+      const p=data[site],incoming=(power,barrier,blocked=false)=>Rift.incoming(power,hero.worldTier,data,barrier,st.armorMult*(1-st.resist)*(blocked?1-st.blockAmount:1));
       const single=incoming(p.power,false),protectedHit=incoming(p.power,true);
       const heavy=barrier=>p.heavyMult?"　重击 "+incoming(p.power*p.heavyMult,barrier).damage:"";
-      calc=equation("普攻 · 攻击力 × 阶位 × 防御后保留",`${n(single.power)} × ${n(single.tierFactor)} × ${n(st.armorMult)} → ${single.damage}${heavy(false)}`)+
-        equation("障壁 · 减伤 "+n(data.formula.barrierReduction)+"% · 最后取整",`${n(single.raw)} × ${n(protectedHit.barrierFactor)} → ${protectedHit.damage}${heavy(true)}`);
+      calc=equation("普攻 · 攻击力 × 阶位 × 防御后保留 × 全抗后保留",`${n(single.power)} × ${n(single.tierFactor)} × ${n(st.armorMult)} × ${n(1-st.resist)} → ${single.damage}${heavy(false)}`)+
+        equation("障壁 · 减伤 "+n(data.formula.barrierReduction)+"% · 最后取整",`${n(single.raw)} × ${n(protectedHit.barrierFactor)} → ${protectedHit.damage}${heavy(true)}`)+
+        equation("闪避 "+pct(st.evasion)+" · 格挡 "+pct(st.blockChance)+" · 格挡减免 "+pct(st.blockAmount),`闪避 0　格挡 ${incoming(p.power,false,true).damage}　格挡与障壁 ${incoming(p.power,true,true).damage}`);
     }
     if(state.group==="speed")calc=equation("实际间隔 · 秒",`${n(data.hero.attackInterval)} × ${n(st.weapon.tempo)} ÷ ${n(st.atkRate)} → ${n(st.attackInterval)}`)+
       equation("实际前摇 · 秒",n(Math.min(st.weapon.windup,st.attackInterval*data.formula.windupCap/100)));
     if(state.group==="poise")calc=equation("普攻 · 击溃力 × 强化后的系数",`${n(st.breakPower)} × ${n(st.poiseEff)} ＝ ${n(st.breakPower*st.poiseEff)}`)+
       (basic?equation("红槽 / 黄槽效率",`${pct(st.redRate)} / ${pct(st.goldRate)}`):
-        equation("技能 · 首段染色",`${n(r.bp)} × ${n(st.skillMult)} × ${n(st.skillBreakMult)} × ${n(st.poiseEff)} → ${n(closed.hit.poise)}`));
+        equation("技能 · 首段染色",`${n(r.bp)} × ${n(st.skillMult)} × ${n(st.skillBreakMult)} × ${n(st.poiseEff)} × ${n(closed.hit.affinity==="weak"?1+(action.extra.weakBreak||0)/100:1)} → ${n(closed.hit.poise)}`));
     lines.innerHTML=`<h3>属性来源 <small>${action.name}</small></h3>`+ledger+`<button data-expand-math>${lines.classList.contains("expanded")?"收起明细":"展开全部明细"}</button>`;
     output.innerHTML=calc;
   }

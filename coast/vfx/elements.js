@@ -75,15 +75,17 @@ const ElementVFX=(()=>{
 
   function create(T,scene,ground,camera){
     const uniforms={},loader=new T.TextureLoader(),tasks=[];
-    for(const [key,slot] of Object.entries(texKeys)){
+    const surfaces=globalThis.HaartSurfaces;
+    const maps=surfaces?{...texKeys,haart:"haartMap"}:texKeys;
+    for(const [key,slot] of Object.entries(maps)){
       tasks.push(new Promise((resolve,reject)=>{
-        const tex=loader.load(ElementFields[key],resolve,undefined,reject);
+        const tex=loader.load(key==="haart"?surfaces.map:ElementFields[key],resolve,undefined,reject);
         tex.flipY=false;tex.colorSpace=T.NoColorSpace;
         if(key==="flow")tex.wrapS=tex.wrapT=T.RepeatWrapping;
         uniforms[slot]={value:tex};
       }));
     }
-    const models=globalThis.window?.Grande&&typeof makeSpellReliefs==="function"?makeSpellReliefs(T,scene):null;
+    const models=globalThis.window?.Grande&&typeof makeSpellReliefs==="function"?makeSpellReliefs(T,scene,uniforms.haartMap?.value):null;
     if(models)tasks.push(models.ready);
     const ready=Promise.all(tasks);
     const floor=new Stream(T,scene,uniforms,7,16000,false);
@@ -610,6 +612,7 @@ const ElementVFX=(()=>{
       for(const e of events){
         if(e.t<0||e.t>=e.life)continue;
         if(e.kind!=="residue"&&e.kind!=="number"&&e.kind!=="bead"&&e.kind!=="gain")active=true;
+        if(combat.intercept?.(e))continue;
         if(e.kind==="element-flight"){
           if(e.i===1&&combat.ric)combat.charm(e);
           else if(e.sk?.id==="N01")combat.compression(e);

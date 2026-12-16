@@ -15,7 +15,7 @@ const CoastTuning = (() => {
       field("skillBreakMult","技能染色效率","倍",1,0,100,.01),
       field("skillMult","魔力","倍",1,.01,100,.01),
       field("moveSpeed","基础移速","米/秒",6,.1,50,.1),
-      field("attackInterval","普攻间隔","秒",.8,.05,10,.01),
+      field("attackInterval","普攻间隔","秒",window.Grande?GrandeData.formulas.heroInterval:.8,.05,10,.01),
       field("rollCooldown","翻滚冷却","秒",1.05,0,15,.01)
     ]},
     { name: "击溃、弱点与暴击", fields: [
@@ -45,6 +45,12 @@ const CoastTuning = (() => {
   const numbers = [...groups.flatMap(g => g.fields), tier];
   const elements = Rift.palette;
   const resourceMax = 100;
+  // Densely spaced campaign rewards share a daily budget and can be fractional.
+  const resourceStep=globalThis.Grande?.hero ? .01 : 1;
+  function resourceValid(n){
+    return Number.isFinite(n)&&n>=0&&n<=resourceMax&&Math.abs(n/resourceStep-Math.round(n/resourceStep))<1e-6;
+  }
+  const resourceRange="应为 0–"+resourceMax+(resourceStep===1?" 的整数。":"，最多两位小数。");
   const storageKey = window.Grande?Grande.storage+"gm":"astral-coast-gm-profile-v5";
   function defaults() {
     return { ...Object.fromEntries(numbers.map(f => [f.key, f.value])), ...CoastBalance.profile(), zone:window.Grande?.home||"port",
@@ -77,7 +83,7 @@ const CoastTuning = (() => {
     }
     for (const k of Object.keys(result.bag)) {
       const n=raw.bag?.[k];
-      if (!Number.isInteger(n) || n<0 || n>resourceMax) invalid("bag-"+k,Coast.resources[k].name+"应为 0–"+resourceMax+" 的整数。");
+      if(!resourceValid(n))invalid("bag-"+k,Coast.resources[k].name+resourceRange);
       result.bag[k]=n;
     }
     result.zone=raw.zone;
@@ -92,7 +98,7 @@ const CoastTuning = (() => {
   function encode(profile) { return JSON.stringify({version:5,profile:validate(profile)},null,2); }
   function load() {
     try {
-      const saved=localStorage.getItem(storageKey);
+      const saved=(!window.Grande||Grande.preferences)&&localStorage.getItem(storageKey);
       if(saved){
         const p=decode(saved);
         // Old GM templates stored every default even if only the spawn area changed.
@@ -109,6 +115,7 @@ const CoastTuning = (() => {
   }
   function save(profile) {
     const text=encode(profile);
+    if(window.Grande?.hot)return true;
     try { localStorage.setItem(storageKey,text); return true; } catch { return false; }
   }
   function startingOrbs(profile) {
@@ -124,7 +131,7 @@ const CoastTuning = (() => {
   const tagGrowth={slash:{loot:"salt",add:.005},pierce:{loot:"bud",add:.005},
     magic:{loot:"dew",add:.01},blunt:{loot:"bronze",add:.01}};
   if(window.Grande)for(const key of ["slash","pierce","magic"])tagGrowth[key].add=0;
-  return {groups,tagGrowth,tier,elements,resourceMax,defaults,validate,load,save,encode,decode,startingOrbs};
+  return {groups,tagGrowth,tier,elements,resourceMax,resourceStep,resourceValid,resourceRange,defaults,validate,load,save,encode,decode,startingOrbs};
 })();
 
 
@@ -200,7 +207,7 @@ const CoastBalance = (() => {
     number("minDamage","最低正伤害","点",1,0,100000,1),
     choice("rounding","每段取整","round",{round:"四舍五入",floor:"向下取整",ceil:"向上取整"}),
     number("redRate","红槽削减效率","%",100,0,10000),
-    number("critStage","暴击解锁区","区",4,1,5,1),
+    number("critStage","暴击解锁区","区",window.Grande?1:4,1,5,1),
     number("superStage","超暴解锁区","区",5,1,5,1),
     number("armorMult","防御","倍",1,0,1),
     number("minIncoming","最低正承伤","点",0,0,100000,1),
@@ -218,7 +225,8 @@ const CoastBalance = (() => {
   group("flat","标签固定伤害",damageTags.map(k=>number(k,Rift.tagNames[k]+"固定值","点",0,0,1000000)));
   group("more","标签独立倍率",damageTags.map(k=>number(k,Rift.tagNames[k]+"独立倍率","倍",1,0,1000)));
   const types=window.Grande?.weapons||{blade:["海猎短刃","slash",100,100,1,3.2,.135,1],spear:["潮汐长矛","pierce",130,55,1.2,5.2,.265,1],wand:["星芒短杖","magic",60,20,1.6,10.5,.38,1.5]};
-  for(const [id,[name,type,mult,brk,tempo,range,windup,skill]] of Object.entries(types)){
+  function weaponDefaults(){
+  for(const [id,[name,type,mult,brk,tempo,range,windup,skill,meta]] of Object.entries(types)){
     const fields=[
       number("mult","普攻倍率","%",mult,0,100000000),
       number("breakScale","击溃力","%",brk,0,10000),
@@ -234,8 +242,17 @@ const CoastBalance = (() => {
     if(id==="wand"||id==="spear"&&window.Grande?.ric)fields.push(number("boltSpeed","弹道速度","米/秒",window.Grande?(id==="wand"?64:32):12.5,1,100));
     if(id==="spear"&&window.Grande?.ric)fields.push(number("dye","符箓染色","点",9,0,1000));
     if(id!=="wand"&&!(id==="spear"&&window.Grande?.ric))fields.push(number("hitStop","命中顿帧","ms",id==="blade"?45:63,0,500));
+    if(meta){
+      for(const k of ["boltSpeed","dye","hitStop","pierceCount"]){
+        const field=fields.find(f=>f.key===k);
+        if(field){field.value=meta[k];if(k==="boltSpeed")field.max=200;}
+        else if(k==="hitStop"||k==="pierceCount")fields.push(k==="hitStop"?number(k,"命中顿帧","ms",meta[k],0,500):number(k,"贯穿目标","个",meta[k],1,20,1));
+      }
+    }
     group(id,name,fields);
   }
+  }
+  weaponDefaults();
   group("growth","精华成长",[
     number("salt","绯盐核 · 攻击力","点",1),number("bud","鹿角 · 生命","点",5,0,100000,1),
     number("dew","凝露晶 · 秒回","点",.5),number("bronze","古钟髓 · 击溃力强化","%",16),
@@ -262,23 +279,23 @@ const CoastBalance = (() => {
     const fields=[number("hp",s.resource?"耐久度":"生命上限","点",s.hp,1,1e10,1)];
     if(!s.resource){
       fields.push(number("poise","韧性","点",s.poise,1,1e7,1),
-        number("power","攻击力","点",s.power,0,1e7,1),number("moveSpeed","追击移速","米/秒",4.2,0,50),
+        number("power","攻击力","点",s.power,0,1e7,1),number("moveSpeed","追击移速","米/秒",s.moveSpeed??4.2,0,50),
         number("reach","普攻距离","米",s.reach,.5,20),
-        number("notice","警戒距离","米",s.ranged?s.reach:s.special?7.5:4.1,.5,21),
+        number("notice","警戒距离","米",s.notice??(s.ranged?s.reach:s.special?7.5:4.1),.5,21),
         number("interval","普攻间隔","秒",s.interval??(s.isBoss?1.1:s.ranged?1.28:1.02),.05,60),
-        number("windup","普攻前摇","秒",s.ranged?.16:.19,.01,5),
+        number("windup","普攻前摇","秒",s.windup??(s.ranged?.16:.19),.01,5),
         choice("element","元素属性",s.element,{none:"无属性",...Rift.elements}));
-      if(s.ranged)fields.push(number("shotSpeed","追踪弹速度","米/秒",16,1,60));
+      if(s.ranged)fields.push(number("shotSpeed","追踪弹速度","米/秒",s.shotSpeed??16,1,60));
       if(s.special){
         fields.push(number("heavyMult","重击倍率","倍",s.heavyMult??(s.isBoss?3.5:3)),
           number("heavyCd","重击冷却","秒",s.heavyCd??(s.isBoss?2.6:3.15),.1,120),
           number("warning","重击预警","秒",s.warning??(s.special==="charge"?.55:.5),.05,10));
-        if(s.ranged)fields.push(number("barrageSpeed","弹幕速度","米/秒",14,1,60));
+        if(s.ranged)fields.push(number("barrageSpeed","弹幕速度","米/秒",s.barrageSpeed??14,1,60));
       }
     }
     if(s.recharge)fields.push(number("recharge","补充下一波","秒",s.recharge,.1,3600));
     fields.push(number("respawn","重生时间","秒",s.respawn,.1,3600),choice("loot","精华种类",s.loot,lootNames),
-      number("amount","掉落数量","枚",s.amount,0,100000,1));
+      number("amount","掉落数量","枚",s.amount,0,100000,window.Grande?0.01:1));
     group(siteKey(s),s.name,fields);
   }
   const ids=Object.keys(sections);
@@ -324,7 +341,7 @@ const CoastBalance = (() => {
     return result;
   }
   let live=defaults();
-  try{const str=localStorage.getItem(storeKey);if(str)live=expand(JSON.parse(str));}catch{}
+  try{const str=(!window.Grande||Grande.preferences)&&localStorage.getItem(storeKey);if(str)live=expand(JSON.parse(str));}catch{}
   const read=profile=>{
     const data=copy(live);
     if(profile)for(const id of ["hero","combat","tags"])for(const key of Object.keys(data[id])){
@@ -338,7 +355,7 @@ const CoastBalance = (() => {
   }
   function weapon(id,data=live){
     const [name,type]=types[id],p=data[id];
-    return {...p,name,type,tags:["basic",type],mult:p.mult/100,breakScale:p.breakScale/100};
+    return {...p,slot:id,name,type,tags:["basic",type],mult:p.mult/100,breakScale:p.breakScale/100};
   }
   const weapons=()=>Object.fromEntries(Object.keys(types).map(id=>[id,weapon(id)]));
   const site=(s,data=live)=>({...s,...data[siteKey(s)]});
@@ -351,6 +368,7 @@ const CoastBalance = (() => {
       else next[id][k]=live[id][k];
     }
     live=next;
+    if(window.Grande?.hot)return {patch,stored:false};
     try{
       const out=overrides(live);
       if(Object.keys(out).length)localStorage.setItem(storeKey,JSON.stringify(out));
@@ -358,7 +376,43 @@ const CoastBalance = (() => {
       return {patch,stored:true};
     }catch{return {patch,stored:false};}
   }
-  return {sections,ids,defaults,read,configure,overrides,expand,validate,profile,weapon,weapons,siteKey,site,get live(){return live;}};
+  function reload({weapons=true,formulas=true,monsters=false}={}){
+    // Keep hero and GM overrides outside the imported sheets. Never zero a
+    // trial inventory or replace unrelated map targets to apply a skill edit.
+    const next=copy(live),patch={};
+    const interval=GrandeData.formulas.heroInterval;
+    if(weapons||interval!==defs.hero.attackInterval){
+      weaponDefaults();
+      for(const key of Object.keys(types)){
+        const keep=next[key];
+        next[key]={...defs[key],hpBonus:keep.hpBonus,critBonus:keep.critBonus,defenseBonus:keep.defenseBonus};
+      }
+    }
+    if(formulas||weapons){
+      patch.attackInterval=next.hero.attackInterval=interval;
+    }
+    if(formulas){
+      const field=profileFields.find(f=>f.key==="attackInterval");
+      field.value=defs.hero.attackInterval=interval;
+      for(const site of Coast.sites){
+        const key=siteKey(site);
+        for(const f of sections[key].fields)if(f.key==="respawn"||f.key==="recharge"){
+          f.value=defs[key][f.key]=next[key][f.key]=site[f.key];
+        }
+      }
+    }
+    if(monsters){
+      for(const site of Coast.sites){
+        if(site.resource)continue;
+        const key=siteKey(site);sections[key].name=site.name;
+        for(const f of sections[key].fields)if(["hp","poise","power","heavyMult","element","interval"].includes(f.key)){
+          f.value=defs[key][f.key]=next[key][f.key]=site[f.key];
+        }
+      }
+    }
+    live=next;return patch;
+  }
+  return {sections,ids,defaults,read,reload,configure,overrides,expand,validate,profile,weapon,weapons,siteKey,site,get live(){return live;}};
 })();
 
 /* The panel and Expedition read values from the same ledger. Sources are
@@ -366,7 +420,12 @@ const CoastBalance = (() => {
 function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   const {growth:g,extra,combat,world,formula}=rules;
   const bag=state.bag,rows=[],modifiers=[];
-  const st={weapon,rows,modifiers,redRate:formula.redRate/100,goldRate:combat.goldRate/100,
+  const book=window.Grande&&typeof GrandeProgression!=="undefined"&&GrandeProgression.gear(state,weapon.slot||state.weapon);
+  const cfg=book&&GrandeData.formulas,perks=book?.perks||{};
+  const star=k=>book?.stars[k]?.[0]||0;
+  const grade=(key,n)=>cfg?CoastTables.rating(key,n,cfg):0;
+  const law=state.player&&window.Grande?.region?.fieldLaw?.(state.player);
+  const st={law,weapon,rows,modifiers,redRate:formula.redRate/100,goldRate:combat.goldRate/100,
     rounding:formula.rounding,minDamage:formula.minDamage};
   const item=(key,value,per)=>({name:Coast.resources[key].name+" × "+bag[key],value,per});
   const drop=(key,per)=>item(key,bag[key]*per,per);
@@ -379,50 +438,59 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
     st[key]=value;return value;
   }
   row("atkMult","进攻","全局伤害倍率","×",formula.atkMult);
-  row("defense","生存与行动","防御","%",1-formula.armorMult,{flat:[{name:weapon.name,value:weapon.defenseBonus/100}],max:1,note:"防御与障壁分别减伤，相乘后统一取整。"});
+  row("defense","生存与行动","防御","%",1-formula.armorMult,{flat:[{name:weapon.name,value:(weapon.defenseBonus+(cfg?Math.min(cfg.weaponDefenseCap,star("defense")*cfg.weaponDefense):0))/100}],max:1,note:"防御与障壁分别减伤，相乘后统一取整。"});
   st.armorMult=1-st.defense;
-  row("baseAtk","进攻","角色攻击力","",profile.baseAtk,{flat:[drop("salt",g.salt)],note:"只强化普攻，技能各有独立的基础伤害。"});
-  st.baseBreakPower=profile.breakPower;
-  row("breakPower","进攻","击溃力","",profile.breakPower,{more:[{name:weapon.name+" · 击溃力",value:weapon.breakScale}],
+  const [startAtk,startHp,startMana]=({guild:[5,25,12],plorant:[10,50,30],"north-ebisdo":[22,110,60]})[state.origin]||[0,0,0];
+  row("baseAtk","进攻","角色攻击力","",profile.baseAtk+startAtk,{flat:[drop("salt",g.salt)],note:"只强化普攻，技能各有独立的基础伤害。"});
+  st.baseBreakPower=st.baseBreak=profile.breakPower+(cfg?(bag.focus||0)*cfg.breakPerPoint:0);
+  st.baseMagic=cfg?cfg.magicBase+startMana+(bag.mana||0):100;
+  row("breakPower","进攻","击溃力","",st.baseBreak,{more:[{name:weapon.name+" · 击溃力",value:weapon.breakScale}],
     note:"只影响普攻击溃槽。红槽优先，剩余击溃力按 "+combat.goldRate+"% 扣除黄槽。"});
   row("skillBreakMult","进攻","技能染色效率","%",profile.skillBreakMult,{note:"增加技能染红的韧性量，独立于伤害。"});
-  row("magic","进攻","魔力","%",profile.skillMult-1,{flat:[{name:weapon.name,value:weapon.skillMult-1}],min:-.99,
+  row("magic","进攻","魔力","%",profile.skillMult-1,{flat:[...(law==="mist"?[{name:"紫雾魔素潮",value:.35}]:[]),{name:weapon.name,value:weapon.skillMult-1+(perks.magic||0)/100},...(cfg?[{name:"基础魔力",value:st.baseMagic*cfg.magicPerPoint/100-1}]:[])],min:-.99,
     note:"魔力同时提高卡片的攻击力和击溃力。技能出手时锁定。"});
   st.skillMult=1+st.magic;
   st.enemyDefense=profile.enemyDefense/100;
   row("range","进攻","普攻射程","m",weapon.range,{note:weapon.name+"的有效半径"});
-  const atkRate=row("atkRate","进攻","攻速系数","×",1,{add:[drop("silk",g.silk/100),drop("gale",g.gale/100),{name:"寒渊同调",value:state.weapon==="blade"&&state.player?.hasteTime>0?state.player.haste/100:0}]});
+  const atkRate=row("atkRate","进攻","攻速系数","×",1,{add:[...(cfg?[{name:"迅捷",value:star("speed")*cfg.weaponSpeed/100}]:[]),drop("silk",g.silk/100),drop("gale",g.gale/100),{name:"寒渊同调",value:state.weapon==="blade"&&state.player?.hasteTime>0?state.player.haste/100:0}]});
   const interval=row("attackInterval","进攻","攻击间隔","秒",profile.attackInterval,
     {more:[{name:weapon.name,value:weapon.tempo},{name:"攻速倒数",value:1/atkRate}],min:formula.minInterval});
-  row("maxHp","生存与行动","HP 上限","",profile.maxHp,{flat:[drop("bud",g.bud),{name:weapon.name,value:weapon.hpBonus}]});
+  row("maxHp","生存与行动","HP 上限","",profile.maxHp+startHp,{flat:[drop("bud",g.bud),{name:weapon.name,value:weapon.hpBonus}]});
   row("regen","生存与行动","生命回复","/秒",profile.regen,{flat:[drop("dew",g.dew)],note:"在野外持续回复。在营地内每秒持续恢复 14% 生命。"});
   row("moveSpeed","生存与行动","移动速度","m/s",profile.moveSpeed,
-    {add:[item("silk",g.silkMove/100*bag.silk/(1+g.silkDecay/100*bag.silk))],note:"疾风羽加成 = "+g.silkMove+"% × 数量 ÷ (1 + "+g.silkDecay+"% × 数量)"});
+    {add:[...(cfg?[item("swift",grade("swift",bag.swift))]:[]),item("silk",g.silkMove/100*bag.silk/(1+g.silkDecay/100*bag.silk))],note:"疾风羽加成 = "+g.silkMove+"% × 数量 ÷ (1 + "+g.silkDecay+"% × 数量)"});
   row("rollCooldown","生存与行动","翻滚冷却","秒",profile.rollCooldown);
   function chance(key,group,label,percent,loot,per,cap,lock,note){
     const base=percent/100,flat=[drop(loot,per)];
-    if(key==="critRate")flat.push({name:weapon.name,value:weapon.critBonus/100});
+    if(key==="critRate"){
+      if(cfg)flat.splice(0,1,{name:"暴击值",value:grade("crit",(bag.keen||0)+(bag.pearl||0))});
+      flat.push({name:weapon.name,value:(weapon.critBonus+(cfg?star("crit")*cfg.weaponCrit:0))/100});
+    }else if(key==="orbChance"&&perks.orbs)flat.push({name:weapon.name,value:perks.orbs/100});
     const max=key==="orbChance"&&base===0?0:Math.max(cap,base);
     row(key,group,label,"%",base,{flat,max,lock,note});
   }
   chance("orbChance","元素与击溃","普攻产珠率",profile.orbChance,"gale",g.orb/100,extra.orbCap/100,0,"每次普攻命中只判定一次。基础值为 0 时关闭产珠。");
-  st.poiseEff=1+row("poiseBonus","元素与击溃","击溃力强化","%",profile.poiseEff-1,{flat:[drop("bronze",g.bronze/100)]});
+  for(const [k,label,key] of [["evasion","闪避率","dodge"],["blockChance","格挡率","guard"],["blockAmount","格挡减免","guard"],["resist","全抗减伤","resist"]]){
+    st[k]=0;
+    if(cfg)row(k,"生存与行动",label,"%",0,{flat:[item(key,grade(k==="blockChance"?"block":k,bag[key]))]});
+  }
+  st.poiseEff=1+row("poiseBonus","元素与击溃","击溃力强化","%",profile.poiseEff-1,{flat:[drop("bronze",g.bronze/100),{name:weapon.name,value:(perks.poise||0)/100}]});
   // Bonuses in the same bucket add percentage points to its base. Conditional
   // totals are then multiplied exactly once by Rift.resolveDamage.
   function conditional(key,group,name,loot,per,note){
-    const bonus=row(key+"Bonus",group,name+"增伤","%",profile[key+"Extra"]/100,{flat:[drop(loot,per)]});
+    const bonus=row(key+"Bonus",group,name+"增伤","%",profile[key+"Extra"]/100,{flat:[drop(loot,cfg&&loot==="pearl"?0:per),{name:weapon.name,value:(perks[key+"Damage"]||0)/100}]});
     row(key+"Mult",group,name+"伤害","%",profile[key+"Mult"],{flat:[{name:name+"增伤",value:bonus}],note});
   }
   conditional("weak","元素与击溃","弱点","fault",g.fault,"冰火相互克制。多属性技能取最有利的一档。");
   st.resistMult=1-row("resistBonus","元素与击溃","同属性减伤","%",1-profile.resistMult,{note:"同属性伤害受到抵抗。无属性目标只受正常伤害。"});
   conditional("break","元素与击溃","击溃","echo",g.echo,"打空击溃槽后，接下来 "+combat.breakTime+" 秒所有攻击共用。");
-  st.critCap=Math.max(extra.critCap,profile.critChance)/100;
-  chance("critRate","暴击","暴击率",profile.critChance,"pearl",g.pearl/100,extra.critCap/100,formula.critStage);
+  st.critCap=Math.max(cfg?cfg.critCap:extra.critCap,profile.critChance)/100;
+  chance("critRate","暴击","暴击率",profile.critChance,"pearl",g.pearl/100,st.critCap,formula.critStage);
   conditional("crit","暴击","暴击","pearl",g.crit,"总伤害为 100% 加基础暴伤加成和暴击增伤，仅暴击时生效。");
   const superBase=profile.superChance/100;
-  row("sCritRate","暴击","超暴击率","%",superBase,{flat:[drop("ember",g.ember/100),{name:"世界阶位 "+state.worldTier,value:(state.worldTier-1)*world.superRate/100}],
-    max:Math.max(extra.superCap/100,superBase),lock:formula.superStage,note:"暴击后再次判定的条件概率。"});
-  st.sCritMult=1+row("sCritBonus","暴击","超暴击增伤","%",profile.superMult-1,{flat:[drop("ember",g.super)],note:"超暴击同时保留普通暴击倍率。"});
+  row("sCritRate","暴击","超暴击率","%",superBase,{flat:[cfg?item("ember",grade("super",bag.ember)):drop("ember",g.ember/100),{name:"世界阶位 "+state.worldTier,value:(state.worldTier-1)*world.superRate/100}],
+    max:Math.max((cfg?cfg.superCap:extra.superCap)/100,superBase),lock:formula.superStage,note:"暴击后再次判定的条件概率。"});
+  st.sCritMult=1+row("sCritBonus","暴击","超暴击增伤","%",profile.superMult-1,{flat:[drop("ember",cfg?0:g.super)],note:"超暴击同时保留普通暴击倍率。"});
   for(const [tag,name] of Object.entries(Rift.tagNames)){
     if(tag==="guard")continue;
     const rule=CoastTuning.tagGrowth[tag],flat=rule?[drop(rule.loot,extra[tag]/100)]:[];

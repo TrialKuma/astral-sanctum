@@ -150,7 +150,11 @@
 .tune-hint,.base-foot{font-size:13px;line-height:1.75;color:var(--sub);margin:0}
 .tune-hint{padding-top:13px;border-top:1px solid var(--fine)}
 .base-foot{color:#e1c490;padding-top:6px}
-.site-picker{display:grid;grid-template-columns:1fr 2fr;gap:7px}
+.site-picker{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.site-picker .site-results,.site-picker .site-query{grid-column:1/-1}
+#spell-editor .site-picker input[type=search]{display:block;width:100%;min-width:0;box-sizing:border-box;color:#eae4cf;font-size:13px;background:#0d2028;border:1px solid #496368;border-radius:4px;padding:7px 8px;margin-top:5px}
+#spell-editor .site-picker input[type=search]:focus{outline:1px solid var(--gold,#f5ce76)}
+#spell-editor .site-picker input[type=search]::placeholder{color:#93afaf}
 .site-picker label{min-width:0;font-size:12px;color:var(--sub)}
 #spell-editor .site-picker select{width:100%;font-size:13px;margin-top:5px;padding:8px 4px;text-overflow:ellipsis}
 @container lab (width < 925px){

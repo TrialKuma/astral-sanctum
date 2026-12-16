@@ -8,6 +8,12 @@ const BattleSound=(()=>{
   // Each layer has onset, length, gain, start/end frequency and attack.
   // n uses resonant band-limited noise. t is a pitch sweep with a second mode.
   const sounds={
+    thread:[["t",0,.134,.36,1532,634,.002],["n",0,.103,.24,4700,1650,.003],
+      ["t",.017,.238,.16,1053,982,.001],["t",.029,.21,.083,2106,1990,.002]],
+    pendulum:[["n",0,.143,.41,1200,440,.002],["t",0,.216,.61,243,69,.001],
+      ["t",.012,.41,.19,530,520,.002],["t",.014,.46,.12,783,776,.002],["t",.02,.39,.11,1568,1568,.004]],
+    awaken:[["t",0,.58,.25,1046,1046,.0015],["t",.052,.7,.18,1568,1568,.003],
+      ["t",.126,.95,.17,2093,2093,.002],["t",.132,.72,.055,3142,3142,.002],["n",0,.042,.05,4400,7700,.004]],
     receipt:[["t",0,.19,.23,1174,1174,.0015],["t",.045,.23,.21,1760,1760,.001],
       ["t",.083,.37,.15,2348,2348,.002],["n",0,.05,.09,5800,2500,.003]],
     round:[["n",0,.04,.66,6230,1900,.0008],["t",0,.107,.78,290,68,.001],
@@ -66,7 +72,17 @@ const BattleSound=(()=>{
   }
   function cue(e){
     const hero=globalThis.window?.Grande?.hero;
+    if(e.kind==="refraction")return ["chime",.48,e.index===1?1.35:1.8];
+    if(e.kind==="awaken")return ["awaken",.8,1];
     if(e.kind==="gain")return ["receipt",.63,1];
+    if(hero==="haart"){
+      if(e.kind==="pulse")return ["thread",.65,1,e.side];
+      if(e.kind==="blade")return ["pendulum",.62,1,e.side];
+      if(e.kind==="element-flight")return ["thread",.56,.71+(e.index||0)*.15];
+      if(e.kind==="contact"&&e.i===1)return ["knock",.38,1.26];
+      if(e.kind==="ward"&&e.sk)return ["ice",.61,.77];
+      if(e.kind==="blast"&&e.sk?.id==="H04")return e.index===e.sk.hits-1?["break",.74,.83]:["ice",.43,.87+e.index*.061];
+    }
     if(hero){
       if(e.kind==="pulse")return e.weapon==="spear"?["cast",.38,1.5]:["round",.57,hero==="ric"?.94:1.13,e.side];
       if(e.kind==="release")return ["chime",.37,.76];
@@ -159,7 +175,7 @@ const BattleSound=(()=>{
         source.connect(amp);amp.connect(pan);pan.connect(bus);source.start();
       }
     }
-    return {listen,toggle,get enabled(){return enabled;}};
+    return {listen,toggle,awaken(){listen([{kind:"awaken",x:0,t:0}],{x:0});},get enabled(){return enabled;}};
   }
   return {create,cue,synth,rate};
 })();

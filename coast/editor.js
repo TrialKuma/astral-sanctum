@@ -2,7 +2,12 @@
 
 function createSpellEditor({dialog,game,pause,resume,apply}){
   const cfg=Rift.tuning,stock=cfg.defaults(),{portrait,crest}=TideMarks;
-  const targets={none:"sand-pack",ice:"harbor-bellcrab",fire:"dock-stag",wind:"west-pack",dark:"patrol-5",earth:"east-pack"};
+  const targets=["none","ice","fire","wind","dark","earth"];
+  // Keep a trial in the current campaign, including maps without neutral enemies.
+  const ordinary=s=>!s.resource&&!s.isBoss&&!s.leader&&!s.elite;
+  const local=Coast.sites.filter(s=>s.home===Grande.home&&ordinary(s)).sort((a,b)=>(a.stage||0)-(b.stage||0));
+  const defaultSite=local[0]||Coast.sites.find(ordinary)||Coast.sites.find(s=>!s.resource);
+  const filter={area:defaultSite.home,kind:"all",text:""};
   const list=Rift.skills.map(s=>s.id),colors=Rift.palette;
   const by=sel=>dialog.querySelector(sel),all=sel=>Array.from(dialog.querySelectorAll(sel));
   const fmt=n=>Number(n.toFixed(2)).toLocaleString("zh-CN",{maximumFractionDigits:2});
@@ -11,7 +16,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
   const B=CoastBalance,original=B.defaults(),arms=Object.keys(B.weapons());
   const pages={hero:"角色",weapon:"武器",skill:"技能",formula:"公式",growth:"成长",mob:"怪物"};
   const groups={hero:["hero","motion","combat","tags"],weapon:arms,growth:["growth","extra","world"]};
-  const selected={hero:"hero",growth:"growth",weapon:Grande.primary,mob:"site/dock-salt"};
+  const selected={hero:"hero",growth:"growth",weapon:Grande.primary,mob:B.siteKey(defaultSite)};
   const values={
     hero:"攻击力决定普攻伤害，击溃力决定普攻削槽。魔力同时强化卡片攻击力和击溃力。",
     motion:"滑动时限内移动达到指定距离触发翻滚，每次按住摇杆最多一次。瞄准拖距越大，拖到最远需要的距离越长。",
@@ -20,28 +25,28 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     growth:"每枚精华增加的属性，调整后按已拥有的数量重新计算。移速加成按数量递减。",
     extra:"每枚精华提供的伤害标签加成。概率上限只限制成长部分，保留更高的基础值。",
     world:"每次升阶，生命乘以设定倍率。其余增量按第一阶的数值累加。",
-    blade:"佩剑交替快斩。攻击力影响扣血，击溃力影响削槽。",
+    blade:Grande.haart?"星摆近身扫击。击溃力决定普攻削槽，攻击力决定扣血。":"佩剑交替快斩。攻击力影响扣血，击溃力影响削槽。",
     spear:Grande.ric?"咒符普攻削韧后追加染色，切回佩剑可快速刮除。":"长矛优先命中近处目标，攻击力和击溃力对所有贯穿目标分别生效。",
-    wand:"弹丸离膛后保留原有伤害。施法时的魔力同时强化卡片攻击力和击溃力。"
+    wand:Grande.haart?"魔导巨典释放金线。魔力同时强化卡片攻击力和击溃力。":"弹丸离膛后保留原有伤害。施法时的魔力同时强化卡片攻击力和击溃力。"
   };
   let data,started,tab="hero",section,replaceProfile;
   const isArm=()=>tab==="weapon";
   const activeSite=()=>Coast.sites.find(s=>B.siteKey(s)===selected.mob);
-  const siteOf=el=>{
-    const element=s=>data[B.siteKey(s)].element;
-    return Coast.sites.find(s=>s.id===targets[el]&&element(s)===el)||
-      Coast.sites.find(s=>!s.resource&&element(s)===el);
-  };
+  const siteOf=el=>local.find(s=>data[B.siteKey(s)].element===el);
+  function practiceTarget(el){
+    const match=siteOf(el);
+    return match?{id:match.id}:{id:defaultSite.id,practiceElement:el};
+  }
   const nval=n=>Number.isFinite(n)?+n.toFixed(8):"";
   const tabs=()=>Object.entries(pages).map(([id,title])=>
     `<button data-btab="${id}" aria-pressed="${id===tab}">${title}</button>`).join("");
   dialog.innerHTML=`
     <header><h2 id="tune-title">战斗调校</h2><nav class="balance-tabs" aria-label="调校分类"></nav><span>本机配置 · 普通与 GM 共用</span>
-      <button data-tune="cancel" aria-label="取消并关闭">×</button></header>
+      <button type="button" data-open-tables>配置表</button><button data-tune="cancel" aria-label="取消并关闭">×</button></header>
     <div class="tune-body">
       <div class="tune-left">
         <div class="formula-nav"></div><div class="balance-nav"></div><div class="skill-nav">
-        <div class="target-choice"><span>试算目标</span>${Object.keys(targets).map(k=>
+        <div class="target-choice"><span>试算目标</span>${targets.map(k=>
           `<button data-dummy="${k}">${crest(k)}${Rift.elements[k]||"无"}</button>`).join("")}</div>
         <div class="target-choice tune-phase"><button data-phase="panel">面板</button><button data-phase="guarded">未击溃</button><button data-phase="broken">已击溃</button></div>
         <div id="tune-rows" aria-label="角色技能的伤害对比"></div>
@@ -73,12 +78,36 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
   const infoBar=title=>`<div class="tune-identity"><strong>${title}</strong>
     <button data-tune="undo">撤销本项</button><button data-tune="reset">本项默认</button></div>`;
   const options=(pairs,chosen)=>pairs.map(([k,t])=>`<option value="${k}"${k===chosen?" selected":""}>${t}</option>`).join("");
+  function filterSites(){
+    const picker=by("[data-site]"),q=filter.text.trim().toLowerCase();
+    const matches=Coast.sites.filter(a=>{
+      if(a.home!==filter.area)return false;
+      const kind=a.resource?"resource":a.leader||a.isBoss||a.elite?"boss":"enemy";
+      if(filter.kind!=="all"&&filter.kind!==kind)return false;
+      return !q||[a.name,a.id,a.ringLabel||a.ring].join(" ").toLowerCase().includes(q);
+    });
+    const rows=matches.map(a=>{
+      const key=B.siteKey(a),area=a.ringLabel||a.ring;
+      const title=String(area).endsWith("精英")?a.name.replace(/^精英 *· */,""):a.name;
+      const label=[area,title,a.id].filter(Boolean).join(" · ");
+      return new Option(label,key,false,key===selected.mob);
+    });
+    if(!matches.some(a=>B.siteKey(a)===selected.mob)){
+      const prompt=new Option(matches.length?"选择目标":"无匹配目标","",false,true);
+      prompt.disabled=true;rows.unshift(prompt);
+    }
+    picker.replaceChildren(...rows);
+    picker.disabled=!matches.length;
+    by("[data-site-count]").textContent=matches.length;
+  }
   function renderBalance(){
     const mob=tab==="mob",s=activeSite();
     const def=B.sections[section];
-    const list=mob?Coast.sites.filter(a=>a.home===s.home):[];
-    const nav=mob?`<div class="site-picker"><label>区域<select data-area>${options(Coast.islands.map(i=>[i.id,i.name]),s.home)}</select></label>
-        <label>目标<select data-site>${options(list.map((a,i)=>[B.siteKey(a),`${i+1} · ${a.name}　${a.id}`]),section)}</select></label></div>`
+    const nav=mob?`<div class="site-picker">
+        <label>区域<select data-area>${options(Coast.islands.map(i=>[i.id,i.name]),filter.area)}</select></label>
+        <label>类别<select data-kind>${options([["all","全部"],["enemy","普通怪物"],["boss","首领与精英"],["resource","采集点"]],filter.kind)}</select></label>
+        <label class="site-query">搜索<input type="search" data-find-site autocomplete="off" placeholder="名称、编号或街区"></label>
+        <label class="site-results">目标 · <span data-site-count></span><select data-site></select></label></div>`
       :isArm()?"":`<div class="base-groups">${groups[tab].map(id=>
         `<button data-group="${id}" aria-pressed="${id===section}">${B.sections[id].name}</button>`).join("")}</div>`;
     balanceNav.innerHTML=nav+`
@@ -90,6 +119,10 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
       <div class="base-summary"></div>
       <button class="formula-example orb-entry" data-open-formula="orbs">普攻产珠率<span>调整 ›</span></button>
       <p class="tune-legend">点选武器可调整其普攻。伤害为单目标单击，采集点按面板结算。</p>`;
+    if(mob){
+      by("[data-find-site]").value=filter.text;
+      filterSites();
+    }
     params.innerHTML=infoBar(def.name)+table.group(section,data,draft)+`
         <p class="tune-hint">${mob?(s.resource?"采集点没有防御，耐久度归零后掉落精华。":"本项只改这个点位。生命和韧性按当前比例更新，重生时间按剩余比例折算。"):
           values[section]}</p>
@@ -204,19 +237,19 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
       const edited=!same(p,initial[id]);
       row.classList.toggle("edited",edited);
       try{
-        const sk=cfg.makeSkill(i,p);
+        const sk=GrandeProgression.card(game().state,i,cfg.makeSkill(i,p),st.weapon.slot);
         const {hit,total,n,pulse,poise}=Rift.summary(st,sk,options);
         const value=total;
         row.children[2].textContent=fmt(sk.baseDamage)+" / "+fmt(sk.breakPower);
         row.children[3].textContent=fmt(value);
         row.children[4].textContent=fmt(value/sk.cost.length);
         if(i!==pick)continue;
-        const old=Rift.summary(game().stats(),Rift.skills[i],{...options,defense:phase==="panel"?0:game().stats().enemyDefense}),before=old.total;
+        const old=Rift.summary(game().stats(),game().activeSkill(i),{...options,defense:phase==="panel"?0:game().stats().enemyDefense}),before=old.total;
         const delta=value-before;
         const expr=sk.burnPower!=null?`${hit.damage} ＋ ${pulse.damage} × ${n-1} 次灼烧`:
           `${hit.damage} × ${n} 次命中`;
-        const factor=`${sk.ignoreDefense?"无视防御":"防御后 ×"+fmt(hit.defenseFactor)} · 元素 ×${fmt(hit.elementFactor)} · 染色 ${fmt(poise)}${sk.barrier?" · 障壁 "+sk.duration+" 秒":sk.brokenBonus?" · 技能击溃额外 ×"+fmt(hit.punishFactor):sk.critChanceBonus?" · 暴击率 "+fmt(Rift.critChance(st,sk)*100)+"%":""}`;
-        by("#tune-readout").innerHTML=`<div><small>全中伤害</small>
+        const factor=`${sk.ignoreDefense?"无视防御":"防御后 ×"+fmt(hit.defenseFactor)} · 元素 ×${fmt(hit.elementFactor)} · 染色 ${fmt(poise)}${sk.barrier?" · 障壁 "+sk.duration+" 秒":sk.brokenBonus||sk.extra?.exploit?" · 技能击溃额外 ×"+fmt(hit.punishFactor):sk.critChanceBonus?" · 暴击率 "+fmt(Rift.critChance(st,sk)*100)+"%":""}`;
+        by("#tune-readout").innerHTML=`<div><small>Lv.${sk.level} 全中伤害</small>
           <strong>${fmt(value)}</strong><span class="${delta<0?"adv-down":"adv-up"}">${delta?(delta>0?"+":"")+fmt(delta):"与当前相同"}</span></div>
           <div>${expr}<br>${factor}</div>`;
       }catch(err){
@@ -270,18 +303,14 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
   function tryout(){
     if(tab==="formula"){
       const sim=formula.state;
-      if(sim.group==="orbs")return {fromFormula:true,weapon:selected.weapon,id:"sand-pack",broken:false,critical:"normal",empty:sim.bag==="empty"};
-      const found=siteOf(sim.target);
-      if(!found)throw Error("没有该属性的猎物，换一个试算目标。");
-      return {fromFormula:true,weapon:selected.weapon,id:found.id,broken:sim.phase==="broken",
+      if(sim.group==="orbs")return {fromFormula:true,weapon:selected.weapon,id:defaultSite.id,broken:false,critical:"normal",empty:sim.bag==="empty"};
+      return {fromFormula:true,weapon:selected.weapon,...practiceTarget(sim.target),broken:sim.phase==="broken",
         critical:sim.crit,empty:sim.bag==="empty",index:sim.attack==="basic"?null:Rift.index(sim.attack)};
     }
     if(tab==="skill"){
-      const found=siteOf(target);
-      if(!found)throw Error("没有该属性的猎物，换一个试算目标。");
-      return {index:pick,id:found.id,broken:phase==="broken"};
+      return {index:pick,...practiceTarget(target),broken:phase==="broken"};
     }
-    return {weapon:selected.weapon,id:tab==="mob"?activeSite().id:"sand-pack",active:tab==="mob"};
+    return {weapon:selected.weapon,id:tab==="mob"?activeSite().id:defaultSite.id,active:tab==="mob"};
   }
   function exported(){
     return JSON.stringify({version:2,balance:B.overrides(data),skills:JSON.parse(cfg.encode(draft)).skills},null,2);
@@ -307,6 +336,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
   dialog.addEventListener("cancel",e=>{e.preventDefault();dismiss();});
   dialog.addEventListener("input",e=>{
     const el=e.target,{param,balance,scope}=el.dataset;
+    if(el.hasAttribute("data-find-site")){filter.text=el.value;filterSites();return;}
     if(balance){
       data[scope][balance]=el.tagName==="SELECT"?el.value:table.spec(scope,balance,data).into(el.valueAsNumber);
       // Direct weapon points and hits per second depend on the character base.
@@ -317,6 +347,12 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     else return;
     calculate();
   });
+  dialog.addEventListener("keydown",e=>{
+    if(e.key!=="Enter"||e.isComposing||!e.target.hasAttribute("data-find-site"))return;
+    e.preventDefault();
+    const choice=by("[data-site] option:not(:disabled)");
+    if(choice){selected.mob=choice.value;navigate();}
+  });
   dialog.addEventListener("change",e=>{
     const el=e.target;
     if(el.dataset.sim){
@@ -324,7 +360,11 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
       else formula.state[el.dataset.sim]=el.value;
       render();return;
     }
-    if(el.hasAttribute("data-area")){selected.mob=B.siteKey(Coast.sites.find(s=>s.home===el.value));navigate();return;}
+    if(el.hasAttribute("data-area")||el.hasAttribute("data-kind")){
+      if(el.hasAttribute("data-area"))filter.area=el.value;
+      else filter.kind=el.value;
+      filterSites();return;
+    }
     if(el.hasAttribute("data-site")){selected.mob=el.value;navigate();return;}
     if(el.dataset.costAt!=null){draft[list[pick]].cost[+el.dataset.costAt]=el.value;render();}
     if(el.hasAttribute("data-ignore-defense")){draft[tab==="formula"?formula.state.attack:list[pick]].ignoreDefense=el.checked;calculate();}
@@ -419,5 +459,12 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
       render();
     }catch(err){tell(err.message,true);}
   });
-  return {open,get isOpen(){return dialog.open;}};
+  function refreshTables(){
+    Object.assign(stock,cfg.defaults());Object.assign(original,B.defaults());
+    if(!dialog.open)return;
+    ++session;initial=cfg.read();draft=cfg.read();replaceProfile=false;
+    started=B.read(game().gm?.profile);data=B.read(game().gm?.profile);
+    render();
+  }
+  return {open,refreshTables,get isOpen(){return dialog.open;}};
 }

@@ -30,7 +30,8 @@ const TideFauna=(()=>{
   }
   let sea;
   const preload=()=>sea??=load("assets/sea-hide.js");
-  if(!globalThis.Grande?.ric)preload();
+  // Expeditions ship their own rigged creatures. The bestiary can still request both packs.
+  if(!globalThis.Grande?.region&&!globalThis.Grande?.ric)preload();
   const {sin,cos,PI,abs,min,max,sqrt,pow,hypot}=Math, TAU=2*PI;
   const clamp=(v,a=0,b=1)=>max(a,min(v,b));
   const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};

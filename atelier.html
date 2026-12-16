@@ -35,13 +35,25 @@ label{display:flex;gap:8px;align-items:center;font-size:13px;color:#d3c7ae}
   footer{justify-content:center}
   input{width:78px}
 }
+[hidden]{display:none!important}
+.compare{max-width:1720px}
+.compare #names{position:absolute;inset:0 0 auto;display:grid;grid-template-columns:repeat(3,1fr);text-align:center;pointer-events:none}
+.compare #names a{justify-self:center;pointer-events:auto;color:#f6e5bb;background:#111322ab;border:none}
+.compare #status{position:relative;z-index:1;text-shadow:0 1px 4px #07131c}
+.compare footer{justify-content:center}
+.compare #hint{background:#12192ed1}
+@media(max-width:680px){
+ .compare #names a{font-size:13px}
+ .compare #names a[aria-current]{color:#fff0be;background:#755736;border:1px solid #dbb575}
+ .compare #names a:not([aria-current]){color:#bab9c7}
+}
 </style>
 </head>
-<body>
+<body data-rehearsal data-atelier>
 <main>
 <header>
 <div><small>GRANDE　/　角色近览</small><h1></h1></div>
-<nav><a id="effects" href="./vfx.html">看特效</a><a id="detail"></a><a id="other"></a><a id="back">进入序章</a></nav>
+<nav><a id="compare" href="./atelier.html?compare=1">三人对照</a><a id="effects" href="./vfx.html">看特效</a><a id="detail"></a><a id="other"></a><a id="back">进入序章</a></nav>
 </header>
 <section><canvas aria-label="拖动查看角色"></canvas><div id="status">载入角色中…</div><div id="hint">左右拖动旋转　·　上下调整视角　·　滚轮拉近</div></section>
 <footer><nav>
@@ -57,11 +69,15 @@ label{display:flex;gap:8px;align-items:center;font-size:13px;color:#d3c7ae}
 </main>
 <script src="./vendor/three.file.min.js"></script>
 <script src="./vendor/gltf.file.js"></script>
+<script src="./coast/config/tables-data.js"></script>
+<script src="./coast/config/table-codec.js"></script>
+<script src="./coast/region-entry.js"></script>
 <script src="./coast/grande.js"></script>
 <script src="./coast/spells.js"></script>
 <script src="./coast/armament.js"></script>
 <script src="./coast/ric.js"></script>
 <script src="./coast/knibbs.js"></script>
+<script src="./coast/atelier-compare.js"></script>
 <script src="./coast/atelier.js"></script>
 </body>
 </html>

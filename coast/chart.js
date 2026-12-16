@@ -369,7 +369,11 @@ function buildCoastChart(){
       plant(home,home+"-harvest-"+i,x,z,hp,loot,qty);
     });
   }
+  if(campaign)Object.assign(resources,campaign.byReward);
+  if(campaign?.region)return buildExpeditionChart(campaign.region,byId,resources,monsterDefense);
   campaign?.populate(sites,byId,place,plant);
+  campaign?.addRoutes(sites,byId);
+  const {waypoints,forges}=campaign?.hubs(byId)||{waypoints:[],forges:[]};
   for(const site of sites){
     site.zone=zones[site.home];site.stage=site.zone;
     site.gate=gates.indexOf(site.id)+1;
@@ -378,7 +382,7 @@ function buildCoastChart(){
     site.defense??=monsterDefense;
     // One opening cast heats the first pair. Following through in melee
     // shatters their stance. Elites take a longer sustained attack.
-    if(site.zone===1&&(!campaign||!site.leader&&!site.isBoss&&site.home!=="guild"))site.poise=site.isBoss?106:site.role==="reef"?66:site.hp<110?32:46;
+    if(site.zone===1&&!campaign)site.poise=site.isBoss?106:site.role==="reef"?66:site.hp<110?32:46;
     if(site.zone>=3&&!site.isBoss){
       // Specialists are identified in the charts and over their individual
       // health bars. Common bodies continue to pay out flat attack or HP.
@@ -395,11 +399,12 @@ function buildCoastChart(){
     site.special??=site.ranged?site.pattern:site.role==="dock"?null:
       (site.role!=="supply"||site.kind==="brute"||site.zone>1)?site.pattern:null;
   }
+  campaign?.applyMonsters(sites);
   const warps=Object.fromEntries(islands.map(i=>[i.id,world(i,i.camp)]));
   const [x,z]=warps[campaign?.home||"port"];
   const spawn={x,z};
   const spring={...spawn,radius:2.32};
-  return {spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
+  return {bySite:new Map(sites.map(s=>[s.id,s])),waypoints,forges,spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
     radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,walkable,district,paths,approach,pools,basin,quarry};
 }
 const Coast=buildCoastChart();

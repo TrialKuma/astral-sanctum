@@ -594,7 +594,7 @@ async function makeArmament(T,model,actor,decode,ric=false){
     const drawn=casting&&(ric?spell===3:spell===2);
     // This mount belongs to the pose alone. Never write to s.weapon or
     // progression when a newly learned card borrows a secondary prop.
-    const id=burst?"wand":redSeal?"spear":drawn?"blade":s.weapon||"blade";
+    const id=burst?"wand":redSeal?"spear":drawn?"blade":p.domain?"wand":s.weapon||"blade";
     const blade=id==="blade",gun=id==="wand",seal=id==="spear";
     const gear=equipment[id],M=UnionMotion;
     const guard=gun?M.lowered:seal?M.cards:ric?M.relaxed:M.high;
@@ -806,7 +806,7 @@ async function makeArmament(T,model,actor,decode,ric=false){
     }
   }
   function update(s,roll,run=0,elevation=0){
-    const p=s.player,t=s.time,id=s.weapon||"blade",a=p.swing,cast=p.gesture;
+    const p=s.player,t=s.time,id=p.domain?"wand":s.weapon||"blade",a=p.swing,cast=p.gesture;
     const phase=cast?.spell!=null?t-cast.at:99;
     for(const leg of stance){leg.cloth.scale.y=leg.panel;leg.tail.scale.y=leg.back;}
     const rollAge=p.evade?(t-p.evade.at)*.26/(p.evade.rollTime??.26):1;

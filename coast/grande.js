@@ -2,11 +2,16 @@
 
 // Physical animation and VFX channels are stable. Card IDs and the order in
 // the player's book belong to the hero, never to the animation channel.
-function makeCampaign(fromURL,runId,loadout){
+function makeCampaign(fromURL,runId,loadout,rehearsal=false){
+  const destination=globalThis.GrandeRegion?.id;
+  const crossing=typeof location!=="undefined"&&new URLSearchParams(location.search).get("travel")==="1";
+  const haart=destination==="plorant"?(!crossing||fromURL==="haart"):destination==="north-ebisdo"&&fromURL==="haart";
+  // The combat gallery uses its own flat practice stage, never a region save.
+  const region=rehearsal?undefined:globalThis.GrandeRegion;
   const heroes=["knibbs","ric"];
-  // A bare launch starts Knibbs. The chart and atelier use explicit hero links.
-  const hero=heroes.includes(fromURL)?fromURL:"knibbs";
-  const ric=hero==="ric",home=ric?"guild":"port",gate=ric?"rift":"chime";
+  const hero=haart?"haart":heroes.includes(fromURL)?fromURL:"knibbs";
+  const ric=hero==="ric",home=region?.id||(ric?"guild":"port"),gate=region?.gate||(ric?"rift":"chime");
+  const title=haart?"哈特蒙斯":ric?"雷克老板":"尼布斯拉姆";
   const primary=ric?"blade":"wand",secondary=ric?"spear":"blade";
   // A named playtest can follow both chapters without touching ordinary slots
   // or importing custom balance settings into a default-value run.
@@ -14,62 +19,36 @@ function makeCampaign(fromURL,runId,loadout){
   // A direct chapter visit can preview equipment without writing unlocks or
   // defeating any of the quest targets in either campaign save.
   const kit=["dual","full"].includes(loadout)?loadout:"";
-  const prefix="astral-grande-v7-"+(kit?"preview-"+kit+"-":"")+(run?"play-"+run+"-":"");
-  const slotKey=id=>prefix+id+"-save";
-  const pageLink=(page,id=hero)=>"./"+page+".html?hero="+id+(run?"&run="+run:"")+(kit?"&kit="+kit:"");
+  const prefixFor=area=>"astral-grande-v7-"+(area?"region-"+area+"-":"")+(kit?"preview-"+kit+"-":"")+(run?"play-"+run+"-":"");
+  const prefix=prefixFor(region?.id);
+  const slotKey=(id,area=region?.id)=>prefixFor(area)+id+"-save";
+  function saveKeys(all){
+    const ids=all?[...heroes,"haart"]:[hero];
+    return ["","plorant","north-ebisdo"].flatMap(area=>ids.map(id=>slotKey(id,area)));
+  }
+  const pageLink=(page,id=hero)=>"./"+page+".html?hero="+id+(crossing?"&travel=1":"")+(region?"&region="+region.id:"")+(run?"&run="+run:"")+(kit?"&kit="+kit:"");
   function select(id){
     if(!heroes.includes(id))return;
     const url=new URL(location.href);
+    if(haart)url.searchParams.delete("region");
     url.searchParams.set("hero",id);url.hash="";
     if(location.href===url.href)location.reload();else location.assign(url.href);
   }
-  const palette=ric?["dark","ice","fire"]:["fire","wind","earth"];
-  const order=ric?[4,3,1,5,6,7]:[0,2,3,5,4,6,7];
-  const cardId=i=>(ric?"R0":"N0")+(order.indexOf(i)+1);
+  const palette=haart?["dark","earth","wind"]:ric?["dark","ice","fire"]:["fire","wind","earth"];
+  const order=haart?[1,3,4,7]:ric?[4,3,1,5,6,7]:[0,2,3,5,4,6,7];
+  const cardId=i=>(haart?"H0":ric?"R0":"N0")+(order.indexOf(i)+1);
+  const storage=prefix+hero+"-",preferences=CoastTables.prefs(storage);
+  const weapons={};
+  function refreshWeapons(){
+    for(const r of Object.values(GrandeData.weapons))if(r.hero===hero)weapons[r.slot]=CoastTables.weapon(r,GrandeData.formulas);
+  }
+  refreshWeapons();
   function cards(base,mods){
-    // Campaign ids keep their original runtime slots for saves, rigs and effect cues.
-    // Each card owns its shape and timings. No residual fields from the arena presets.
-    function put(i,name,cost,type,shape,role,baseDamage,breakPower,tint,params){
-      base[i]={name,cost,elements:[...new Set(cost)],type,shape,role,baseDamage,breakPower,tint,...params};
+    for(const i of order){
+      base[i]=CoastTables.skill(GrandeData.skills[cardId(i)],GrandeData.formulas);
       mods[i]={};
     }
-    if(!ric){
-      put(0,"聚爆弹",["fire","fire"],"blunt","circle","聚爆击退",52,38,"#ff8a3d",
-        {range:11,radius:2.8,delay:.32,push:1.22});
-      put(2,"旋风斩波",["wind","wind"],"slash","line","贯穿染色",48,60,"#76efbf",
-        {range:11,width:3.2,speed:29,delay:.11});
-      put(3,"岩铠震踏",["earth","earth"],"blunt","self","震退 · 障壁",32,16,"#fbc167",
-        {range:0,radius:4.2,delay:.12,barrier:true,duration:6,push:2.65});
-      put(5,"扩散弹幕",["fire","wind"],"pierce","fan","扇面连射",15,12,"#ffb340",
-        {range:8.5,angle:90,hits:5,delay:.13,interval:.095});
-      put(4,"流沙陷阵",["wind","earth"],"blunt","circle","聚拢减速",8,9,"#edb965",
-        {range:11,radius:3.8,delay:.10,duration:2,slow:.38,slowSpeed:1.8,pull:6.2,interval:.4});
-      put(6,"豪赌·单发确认",["fire","fire","earth"],"pierce","line","击溃追伤",132,6,"#ff804c",
-        {range:13,width:1.5,speed:100,delay:.15,brokenBonus:50});
-      put(7,"裂地群星轰",["fire","fire","wind","earth"],"blunt","circle","轨道重炮",45,10,"#ffc284",
-        {range:11,radius:4.6,delay:.34,interval:.19,hits:6});
-    }else{
-      put(4,"深渊领域·负",["dark","dark"],"slash","circle","暗蚀减速",8,10,"#b88aff",
-        {range:11,radius:4.1,delay:.10,duration:2,interval:.4,slowSpeed:.84,slow:.6});
-      put(3,"寒渊同调",["ice","ice"],"blunt","self","障壁 · 剑速同调",32,16,"#84e5ff",
-        {range:0,radius:4.2,delay:.12,barrier:true,duration:6,haste:35,push:1.3});
-      put(1,"赤符·咒缚",["fire","fire"],"pierce","line","贯穿定身",16,20,"#ff753e",
-        {range:12,width:2,speed:47,delay:.10,interval:.06,hits:3,slow:1.5,slowSpeed:0});
-      put(5,"快速拔枪·诡弹",["dark","fire"],"pierce","fan","高暴击追击",24,6,"#da97ff",
-        {range:11,angle:90,hits:4,interval:.135,delay:.12,critChanceBonus:40});
-      put(6,"幽渊剑轮",["dark","ice"],"slash","circle","旋切聚拢",12,12,"#99bcff",
-        {range:11,radius:4.2,duration:2.4,delay:.2,pull:7.5,interval:.4});
-      put(7,"深渊本源崩碎",["dark","dark","ice","fire"],"blunt","circle","坍缩引爆",255,82,"#af77ff",
-        {range:0,radius:14,delay:.35});
-    }
   }
-  const weapons=ric?{
-    blade:["渊纹佩剑","slash",110,110,1,2.9,.15,1],
-    spear:["镇魂咒符","magic",100,72,1.18,5,.24,1.22]
-  }:{
-    wand:["直感左轮","pierce",82,35,1.32,8.5,.22,1.35],
-    blade:["海猎佩剑","slash",100,100,1,2.9,.135,1]
-  };
   // Widen the travel network without scaling the hero, models or combat distances.
   // Preserve the close staging of the pier. Outer paths fan out to the headlands.
   const portPoint=([x,z])=>[2*x,2*z];
@@ -87,13 +66,41 @@ function makeCampaign(fromURL,runId,loadout){
       [[-90,-76],[-114,-54],[-125,-35]],[[94,44],[121,66],[142,24]],
       [[-60,54],[-67,88],[-41,105],[-12,94]],[[16,104],[44,112],[66,70]],
       [[4,-100],[14,-125],[58,-94]],[[92,-62],[121,-54],[152,-28]]);
+    port.trails.push([[-90,-76],[-83,-95],[-72,-116],[-46,-124],[-21,-120],[4,-100]],
+      [[-54,-94],[-46,-124]],[[14,-125],[35,-106],[53,-100],[74,-78],[92,-62]],
+      [[-38,-46],[-17,-65],[-5,-89],[4,-100]],[[58,-12],[68,-38],[92,-62]]);
     list.push({id:"guild",name:"尼布斯拉姆",icon:"会",x:guildX,z:0,rx:plan.rx,rz:plan.rz,color:"#b39862",rock:"#796550",
       shore:Array(16).fill(1),hill:[0,0,0,10],camp:plan.camp,trails:plan.roads.map(r=>r.path),
       text:"七邦商道 · 从滑稽小黑屋西行穿过后巷，去十字集市。沿东侧议事长阶登上工会高街，向西前往钟楼。"});
   }
+  const byReward={
+    mana:{name:"辉光源晶",stat:"魔力",color:"#96d7ff"},focus:{name:"断岩晶",stat:"击溃力",color:"#ffcf77"},
+    keen:{name:"赤星晶",stat:"暴击值",color:"#ff916f"},dodge:{name:"雾羽晶",stat:"闪避值",color:"#6ce4d7"},
+    guard:{name:"石心晶",stat:"格挡值",color:"#ffc684"},resist:{name:"澄海晶",stat:"抗性值",color:"#a8acff"},
+    swift:{name:"风脉晶",stat:"移速值",color:"#a4ecb6"}
+  };
+  function daily(site){
+    const r=GrandeData.formulas,boss=site.isBoss||site.leader;
+    const count=site.resource?r.gatherDaily:boss?r.bossDaily:site.pack?r.packDaily:r.normalDaily;
+    const wait=site.resource?r.gatherWait:boss?r.bossWait:r.normalWait;
+    site.charges=count;site.respawn=site.recharge=wait;
+  }
+  function hubs(byId){
+    const locate=([home,id,name,dx,dz,camp=false])=>({home,id,name,camp,x:byId.get(home).x+dx,z:byId.get(home).z+dz});
+    const waypoints=[
+      ["port","quay","南湾埠头",20,105,true],["port","west","西湾旧港",-126,32],
+      ["port","east","东湾盐田",111,47.5],["port","wind","风车高坡",-94,-57],
+      ["port","outpost","北崖前哨",31,-105],
+      ["guild","tavern","滑稽小黑屋",33.5,90.35,true],["guild","arcade","十字集市",-41,1],
+      ["guild","hall","联合工会",102,-81],["guild","pasture","麦风磨坊",-203,198],
+      ["guild","foundry","铜轨工场",204,-126]
+    ].map(locate);
+    const forges=[["port","quayForge","埠头锻造台",12.1,106.25],["guild","guildForge","工会锻造台",42,87]].map(locate);
+    return {waypoints,forges};
+  }
   function populate(sites,byId,place,plant){
     const at=(id,opts)=>Object.assign(sites.find(s=>s.id===id),opts);
-    place("west-stag","deer",-47,-10,"supply",{hp:165,power:8});
+    place("west-stag","deer",-47,-10,"supply");
     // One rotation. Harvest in the forecourt (0–5) + first two hunts = 6 / 30.
     const harvest=[["salt",1],["bud",2],["salt",1],["bud",3],["salt",2],["salt",1],
       ["dew",1],["salt",2],["bud",1],["salt",1],["dew",1],["salt",2],["bud",1],["bud",1],["salt",1],["bud",1],["salt",1]];
@@ -105,13 +112,10 @@ function makeCampaign(fromURL,runId,loadout){
     for(const id of ["dock-stag","sand-pack","west-stag","west-line-1","west-line-2"])at(id,{loot:"bud",amount:1});
     for(const id of ["dock-salt","harbor-bellcrab","north-snail","west-line-0"])at(id,{loot:"salt",amount:1});
     at("east-snail",{loot:"dew",amount:1});
-    at("dock-stag",{element:"none",hp:88});
-    at("dock-salt",{element:"none",hp:98});
-    at("west-pack",{hp:280,poise:40,power:8,interval:1.48,heavyMult:2,heavyCd:5,element:"wind",leader:true});
-    at("east-pack",{type:"shell",kind:"brute",name:"古礁岩甲兽",element:"earth",hp:380,poise:56,power:9,leader:true,pattern:"slam",weapon:ric?undefined:"blade"});
-    at("chime",{type:"dockCrab",kind:"bellcrab",name:"浅滩镇关兽·鸣钟巨蟹",element:"none",hp:1050,poise:96,power:15,
-      ranged:false,special:"slam",reach:3.8,interval:1.28,heavyMult:38/15,heavyCd:4.1,warning:.78,weapon:undefined});
-    // Same site IDs and charges. The first six pickups stay within a few steps of the pier.
+    at("west-pack",{heavyCd:5,leader:true});
+    at("east-pack",{type:"shell",kind:"brute",name:"古礁岩甲兽",leader:true,pattern:"slam",weapon:ric?undefined:"blade"});
+    at("chime",{type:"dockCrab",kind:"bellcrab",name:"浅滩镇关兽·鸣钟巨蟹",ranged:false,special:"slam",reach:3.8,heavyCd:4.1,warning:.78,weapon:undefined});
+    // Preserve existing site IDs. The first six pickups stay within a few steps of the pier.
     const pier={"harvest-0":[13.4,93.9],"harvest-1":[19.5,94.6],"harvest-2":[16,87],
       "harvest-3":[10,79],"harvest-4":[24,78],"harvest-5":[3,96],
       "dock-stag":[9,88],"dock-salt":[26,89],"west-pack":[-104,42],"east-pack":[142,24],
@@ -123,7 +127,7 @@ function makeCampaign(fromURL,runId,loadout){
       const [x,z]=pier[site.id]||portPoint([site.x-port.x,site.z-port.z]);
       site.x=port.x+x;site.z=port.z+z;
     }
-    // 22 supplies, 14 double-charge patrols, 4 named encounters.
+    // The central route has 22 supplies, 14 patrols and 4 named encounters.
     const props={
       crate:["封魔晶石货箱","salt"],barrel:["橡木酒桶","salt"],lamp:["源质魔导路灯","bud"],amethyst:["紫晶簇","bud"],canister:["水幕凝露补给罐","dew"]
     };
@@ -141,18 +145,69 @@ function makeCampaign(fromURL,runId,loadout){
       at(id,{kind,type:kind,name});
     });
     const patrols=["rat","thug","rat","rat","thug","hound","clock","hound","clock","hound","clock","guard","guard","hound"];
-    const kinds={rat:["crab","影鼠","none"],thug:["shell","醉酒恶徒","fire"],hound:["deer","蚀魔猎犬","dark"],clock:["snail","失控发条巡卫","ice"],guard:["shell","重装铁卫","none"],rift:["shell","越界蚀渊兽","none"]};
+    const kinds={rat:"crab",thug:"shell",hound:"deer",clock:"snail",guard:"shell",rift:"shell"};
     function patrol(id,skin,x,z,opts){
-      const [type,name,element]=kinds[skin];
-      place(id,type,x,z,opts.isBoss?"tower":opts.leader?"reef":"supply",
-        {skin,name,element,size:1,amount:1,...opts},"guild");
+      place(id,kinds[skin],x,z,opts.isBoss?"tower":opts.leader?"reef":"supply",{skin,size:1,amount:1,...opts},"guild");
     }
-    patrols.forEach((skin,i)=>patrol("patrol-"+i,skin,...plan.patrols[i],{hp:85+i*14,poise:30+2*i,power:5+Math.floor(i/2),loot:i===13?"dew":i%2?"bud":"salt"}));
-    patrol("alley","thug",...west,{name:"暗巷头目·旧债",leader:true,hp:295,poise:44,power:8,size:1.38,interval:1.5,heavyMult:2});
-    patrol("market","clock",...market,{name:"走私者的钟摆",leader:true,weapon:ric?"spear":undefined,hp:385,poise:58,power:10,size:1.46});
-    patrol("stairs","guard",...plan.stairs,{name:"议事厅铁卫长",leader:true,hp:490,poise:62,power:11,size:1.45});
-    patrol("rift","rift",...plan.rift,{hp:1280,poise:112,power:17,isBoss:true,size:1.92,interval:1.28,
-      pattern:"boss_star",heavyCd:4.5,heavyMult:42/17,warning:.86});
+    patrols.forEach((skin,i)=>patrol("patrol-"+i,skin,...plan.patrols[i],{loot:i===13?"dew":i%2?"bud":"salt"}));
+    patrol("alley","thug",...west,{leader:true,size:1.38});
+    patrol("market","clock",...market,{leader:true,weapon:ric?"spear":undefined,size:1.46});
+    patrol("stairs","guard",...plan.stairs,{leader:true,size:1.45});
+    patrol("rift","rift",...plan.rift,{isBoss:true,size:1.92,pattern:"boss_star",heavyCd:4.5,warning:.86});
+    // Each spur has an approach reward, a choice of fights and a landmark.
+    // Keep the pier and story encounters at their previous positions.
+    const growing=[
+      ["cantor",15,56,"mana",3],["edge",49,33,"focus",2],["cut",-51,8,"focus",2],
+      ["lily",-100,9,"mana",3],["coast",103,22,"mana",3],["quay",145,-15,"focus",2],
+      ["wheat",-120,-50,"focus",2],["mill",-107,-68,"mana",3],
+      ["shale",-65,-117,"resist",12],["scree",-27,-125,"guard",8],
+      ["crag",25,-111,"dodge",8],["pool",66,-63,"mana",3],
+      ["mist",98,-77,"focus",3],["watch",129,-94,"keen",10]
+    ];
+    for(const [id,x,z,loot,value] of growing){
+      plant("port","vein-"+id,x,z,z< -70?165:z<0?102:62,loot,value);
+      at("vein-"+id,{name:byReward[loot]?.name||"源质晶簇"});
+    }
+    const cliffs=[
+      ["ridge","deer",-109,-35,"mana",3],
+      ["sail","ray",-103,-78,"focus",2],
+      ["mill","shell",-83,-95,"guard",8,true],
+      ["reef","crab",-72,-116,"resist",12],
+      ["shelf","snail",-46,-124,"keen",10],
+      ["surf","ray",-21,-120,"swift",6,true],
+      ["horn","deer",-50,-73,"focus",3],
+      ["otter","crab",-17,-65,"mana",3],
+      ["scout","shell",-5,-89,"guard",8],
+      ["gate","deer",29,-87,"dodge",8],
+      ["cliff","snail",53,-100,"keen",10,true],
+      ["mist","ray",74,-78,"resist",12],
+      ["cove","shell",68,-38,"focus",2],
+      ["east","crab",105,-52,"mana",3],
+      ["rise","deer",111,-83,"swift",6],
+      ["watch","shell",138,-96,"dodge",8,true]
+    ];
+    cliffs.forEach(([key,type,x,z,loot,amount,elite],i)=>{
+      place("cliff-"+key,type,x,z,elite?"reef":"supply",{loot,amount,elite:!!elite,pack:!elite&&i%3===0,
+        materialIndex:i%3,size:elite?1.32:1.02});
+    });
+    // Join the city patrols to the caravan ring, with advanced rewards at the ends.
+    const march=[
+      ["bridge","rat",204,132,"mana",3],["coach","thug",284,97,"focus",2],["inn","hound",366,28,"dodge",8],
+      ["factory","clock",230,-36,"focus",3],["copper","guard",300,-101,"guard",8,true],
+      ["ridge","hound",164,-184,"keen",10],["pass","clock",54,-194,"resist",12],
+      ["pine","guard",-142,-187,"guard",8,true],["den","hound",-287,-77,"swift",6],
+      ["mine","guard",-284,19,"resist",12,true],["grain","thug",-184,129,"mana",3],
+      ["field","rat",-169,237,"focus",2],["south","hound",-75,195,"mana",3],
+      ["road","thug",73,228,"dodge",8],["ruins","clock",143,201,"keen",10,true],
+      ["camp","hound",221,216,"swift",6]
+    ];
+    march.forEach(([key,skin,x,z,loot,amount,elite],i)=>{
+      patrol("road-"+key,skin,x,z,{loot,amount,
+        elite:!!elite,materialIndex:i%3,size:elite?1.35:1,pack:skin==="hound"||skin==="rat"});
+    });
+    for(const [id,loot,amount] of [["supplies-2","mana",3],["supplies-4","focus",2],["supplies-11","focus",2],
+        ["supplies-14","mana",3],["supplies-6","swift",6],["supplies-8","resist",12],["supplies-13","guard",8],
+        ["supplies-15","mana",3],["supplies-17","keen",10],["supplies-21","dodge",8]])at(id,{loot,amount});
     const rewards=ric?{alley:3,stairs:1,rift:5,"east-pack":6,chime:7}:{"west-pack":2,"east-pack":3,chime:5,alley:4,stairs:6,rift:7};
     for(const s of sites){
       delete s.unlockSkill;
@@ -163,18 +218,54 @@ function makeCampaign(fromURL,runId,loadout){
         s.firstOnly=true;
         if(s.home==="port"||s.home==="guild")s.amount=0;
       }
-      s.charges=s.resource||s.firstOnly?1:2;
-      s.respawn=s.firstOnly?180:360;
-      if(s.charges===2)s.recharge=45;
+      if(s.id==="sand-pack"||s.id.startsWith("west-line-")||s.skin==="rat")s.pack=true;
+      daily(s);
     }
   }
-  return {select,pageLink,hero,home,gate,ric,portPoint,guildX,plan,watch,tower,west,market,primary,secondary,slotKey,palette,order,cardId,cards,weapons,islands,populate,
-    run,kit,storage:prefix+hero+"-"};
+  // Each stop reuses the local species mesh and behaviour. Its reward and
+  // save ID belong to the location. No charge, encounter or story flags are shared.
+  function addRoutes(sites,byId){
+    const definitions=globalThis.GrandeRoutes;
+    if(!definitions)return;
+    const authored=new Map(sites.map(a=>[a.id,a]));
+    for(const home of ["port","guild"]){
+      const island=byId.get(home),group=definitions[home];
+      for(const [id,amount] of Object.entries(group.rates)){
+        const a=authored.get(id);
+        if(!a||a.home!==home||!(amount>0))throw Error("点位收益配置无效 · "+id);
+        a.amount=amount;
+      }
+      const prefix=home==="guild"?"lane-g-":"lane-p-";
+      group.points.forEach(([dx,dz,ref,loot,amount,durability],j)=>{
+        const source=authored.get(ref),id=prefix+String(j+1).padStart(3,"0");
+        if(!source||source.home!==home||source.leader||source.elite||source.isBoss||source.unlockSkill!=null||
+          !!source.resource!==(durability>0)||!Number.isFinite(dx+dz+amount)||amount<=0)throw Error("道路点位配置无效 · "+id);
+        const a={...source,id,x:island.x+dx,z:island.z+dz,loot,amount,nearRoute:true,pack:false};
+        if(a.resource){
+          a.hp=durability;a.size*=.88;
+          if(home==="port")a.name=byReward[loot]?.name||a.name;
+        }
+        daily(a);sites.push(a);
+      });
+    }
+  }
+  function applyMonsters(sites){
+    const rows=GrandeData.monsters;
+    CoastTables.checkMonsters(rows,sites);
+    for(const s of sites){
+      if(s.resource)continue;
+      const {name,ring,hp,poise,power,heavyMult,element,interval,formation,count}=rows[s.monsterId||s.id];
+      Object.assign(s,{name,hp,poise,power,heavyMult,element,interval,formation,count});
+      if(s.regionSite)s.ringLabel=ring;else s.ring=ring;
+    }
+  }
+  return {region,haart,title,addRoutes,applyMonsters,daily,hubs,byReward,select,pageLink,hero,home,gate,ric,portPoint,guildX,plan,watch,tower,west,market,primary,secondary,slotKey,saveKeys,palette,order,cardId,cards,weapons,islands,populate,
+    run,kit,crossing,storage,preferences,refreshWeapons};
 }
 window.Grande=(()=>{
   if(typeof location==="undefined")return makeCampaign();
   const query=new URLSearchParams(location.search);
-  return makeCampaign(query.get("hero"),query.get("run"),query.get("kit"));
+  return makeCampaign(query.get("hero"),query.get("run"),query.get("kit"),globalThis.document?.body?.hasAttribute?.("data-rehearsal"));
 })();
 
 // Streets, destination pins, collision footprints and the terrain use this one
@@ -381,6 +472,6 @@ function makeGuildPlan(){
   // Split the existing east-west segment at the warp node for atlas travel,
   // after laying out its shopfronts as a single straight stretch.
   roads.find(r=>r.path.at(-1)===forecourt).path.splice(-1,0,camp);
-  return {rx,rz,camp,yaw,west,market,stairs,rift,wall,gates,places,fields,squares,roads,flights,height,inside,distance,blocks,stalls,
+  return {rx,rz,camp,yaw,portraitWidth:20,west,market,stairs,rift,wall,gates,places,fields,squares,roads,flights,height,inside,distance,blocks,stalls,
     supplies,patrols,pins};
 }

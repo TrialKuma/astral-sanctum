@@ -627,6 +627,6 @@ window.GrandeFoes=(()=>{
   }
   let city;
   const preload=()=>city??=TideFauna.load("assets/guild-hide.js");
-  if(globalThis.Grande?.ric)preload();
+  if(globalThis.Grande?.ric&&!globalThis.Grande?.region)preload();
   return {spawn,update,get ready(){return preload();},pose:m=>poses.get(m)};
 })();

@@ -54,13 +54,13 @@ window.Rift = (() => {
   campaign?.cards(base,overrides);
   if(campaign){
     rules.brokenBonus=["本技能对击溃目标额外增伤","%",0,10000];
-    rules.critChanceBonus=["本技能额外暴击率","%",0,100];
+    rules.stars=["自带暴击星","★",0,10];
     rules.haste=["佩剑攻速","%",0,500];
-    rules.hits[0]="命中次数";rules.radius[3]=35;
+    rules.interval[2]=0;rules.hits[0]="命中次数";rules.hits[3]=121;rules.radius[3]=35;rules.slow[3]=60;
   }
   const fields=base.map((sk,i)=>{
-    Object.assign(sk,{id:campaign?(order.includes(i)?campaign.cardId(i):"unused"+i):"S0"+(i+1),recovery:.28},overrides[i]);
-    sk.heat=8;sk.ignoreDefense??=false;
+    Object.assign(sk,{id:campaign?(order.includes(i)?campaign.cardId(i):"unused"+i):"S0"+(i+1),recovery:sk.recovery??.28},overrides[i]);
+    sk.heat??=8;sk.ignoreDefense??=false;
     return Object.keys(rules).filter(k=>sk[k]!=null&&!(k==="range"&&!sk.range));
   });
   const skills=[];
@@ -86,11 +86,23 @@ window.Rift = (() => {
     check(["blunt","pierce","slash"].includes(p.type),"请选择伤害类型");
     sk.type=p.type;sk.elements=[...p.elements];
     for(const k of fields[i]){
-      const v=p[k],[label,unit,min,max]=rules[k];
-      check(Number.isFinite(v)&&v>=min&&v<=max&&(k!=="hits"||Number.isInteger(v)),label+"需在 "+min+"–"+max+" "+unit+" 内");
+      const [label,unit,min,max]=rules[k];
+      let v=p[k];
+      // v0.8 exports used percentage points and omitted the interval on single hits.
+      if(campaign&&v===undefined){
+        if(k==="interval"&&p.hits===1)v=0;
+        if(k==="stars")v=p.critChanceBonus!=null&&GrandeData.formulas.skillCrit?+(p.critChanceBonus/GrandeData.formulas.skillCrit).toFixed(8):src.stars;
+      }
+      check(Number.isFinite(v)&&v>=min&&v<=max&&(!["hits","stars"].includes(k)||Number.isInteger(v)),label+"需在 "+min+"–"+max+" "+unit+" 内");
       sk[k]=v;
     }
-    if(sk.duration&&sk.interval)check(sk.duration>=sk.interval&&ticks(sk)<=121,"持续时间至少覆盖一次间隔，最多 120 次后续命中");
+    if(campaign){
+      sk.critChanceBonus=sk.stars*GrandeData.formulas.skillCrit;
+      check(sk.critChanceBonus<=100,"星级暴击率超过 100%");
+      check(sk.hits===1||sk.interval>=.05,"多段命中需要至少 0.05 秒的间隔");
+      check(sk.shape!=="line"||sk.hits<=24,"直线弹道最多 24 段");
+    }
+    if(!campaign&&sk.duration&&sk.interval)check(sk.duration>=sk.interval&&ticks(sk)<=121,"持续时间至少覆盖一次间隔，最多 120 次后续命中");
     sk.tags=["skill","magic",sk.type,...sk.elements];
     sk.desc=[
       `火球在 ${sk.delay} 秒后炸裂，震退半径 ${sk.radius} 米内的敌人。`,
@@ -102,21 +114,7 @@ window.Rift = (() => {
       `${sk.delay} 秒后陨石砸落，留下持续 ${sk.duration} 秒的灼烧区。`,
       `连续降下 ${sk.hits} 枚陨星，每次独立计算暴击与超暴击。`
     ][i];
-    if(campaign)sk.desc=({
-      N01:"选点聚爆，震退范围内目标。",
-      N02:"剑气横斩，贯穿整排目标并染色。",
-      N03:"震踏造成土伤，震退周身目标并获得障壁。",
-      N04:"向前方扇面连射 "+sk.hits+" 发火风弹。",
-      N05:"流沙持续牵引、减速范围内目标。",
-      N06:"直线贯穿，对已击溃目标额外增伤 "+sk.brokenBonus+"%。",
-      N07:"鸣枪标记目标区域，连续轰击 "+sk.hits+" 次。",
-      R01:"领域内持续暗蚀并减速。",
-      R02:"寒爆震退目标并获得障壁，佩剑攻速提高 "+sk.haste+"%。",
-      R03:"连发 "+sk.hits+" 道贯穿符，令目标"+(sk.slowSpeed?"减速":"定身")+" "+sk.slow+" 秒。",
-      R04:"向扇区内目标连射 "+sk.hits+" 发高暴击诡弹。",
-      R05:"剑轮旋切，持续牵引目标。",
-      R06:"在自身周围引爆深渊裂隙。"
-    })[sk.id];
+    if(campaign)sk.desc=sk.description;
     return sk;
   }
   const storageKey=campaign?campaign.storage+"spells":"astral-coast-spells-v1";
@@ -159,16 +157,22 @@ window.Rift = (() => {
   function configure(config){
     const next=compile(config);
     skills.splice(0,skills.length,...next);
+    if(campaign?.hot)return false;
     try{
       if(JSON.stringify(getConfig())===JSON.stringify(defaults()))localStorage.removeItem(storageKey);
       else localStorage.setItem(storageKey,encode(config));
       return true;
     }catch{return false;}
   }
+  function reload(){
+    campaign.cards(base,overrides);
+    for(const i of order)fields[i]=Object.keys(rules).filter(k=>base[i][k]!=null&&!(k==="range"&&!base[i].range));
+    skills.splice(0,skills.length,...compile(defaults()));
+  }
   let start=defaults();
-  try{const json=localStorage.getItem(storageKey);if(json)start=decode(json);}catch{}
+  try{const json=(!campaign||campaign.preferences)&&localStorage.getItem(storageKey);if(json)start=decode(json);}catch{}
   skills.push(...compile(start));
-  const tuning={rules,fields,defaults,read:()=>getConfig(),makeSkill,configure,encode,decode};
+  const tuning={rules,fields,defaults,reload,read:()=>getConfig(),makeSkill,configure,encode,decode};
   // The crest describes the defender. Multiple attack elements use the best
   // applicable factor once, independently of their cost in orbs.
   function affinityKind(action,target){
@@ -246,23 +250,32 @@ window.Rift = (() => {
   }
   // The red rate is dealt in points. Consume only the budget actually spent
   // clearing red before applying the yellow rate to the remainder.
-  function resolveDamage(st,action,{power=1,poise=1,target=null,defense=0,broken=false,crit=false,superCrit=false,red=0}={}){
+  function resolveDamage(st,action,{power=action.trick||action.id==="R04"?1.3:1,poise=1,target=null,defense=0,broken=false,crit=false,superCrit=false,red=0}={}){
     const tags=action.tags,basic=tags.includes("basic");
     const matches=st.modifiers.filter(mod=>mod.tags.some(tag=>tags.includes(tag)));
     let flat=0,percent=0,more=1;
     for(const m of matches){flat+=m.flat||0;percent+=m.add||0;more*=m.factor??1;}
+    if(st.law==="mist"&&basic){
+      if(action.type!=="magic")power*=.75;
+      poise*=.75;
+    }
+    if(st.law==="wet"&&(tags.includes("ice")||tags.includes("dark"))){
+      power*=1.2;
+      if(!basic)poise*=1.2;
+    }
     const base=basic?st.baseAtk:action.baseDamage;
     const mult=(basic?action.mult:st.skillMult)*power;
     const attack=st.atkMult*(1+percent)*more;
     const defenseFactor=broken||action.ignoreDefense?1:1-defense;
     const kind=affinityKind(action,target);
     const elementFactor=elementRate(st,kind),breakFactor=broken?st.breakMult:1;
-    const punishFactor=broken?1+(action.brokenBonus||0)/100:1;
+    const punishFactor=broken?(1+(action.brokenBonus||0)/100)*(1+(action.extra?.exploit||0)/100):1;
     const critFactor=crit?st.critMult:1,superFactor=crit&&superCrit?st.sCritMult:1;
     const panel=base>0?(base+flat)*mult*attack:0;
     const raw=panel*defenseFactor*elementFactor*breakFactor*punishFactor*critFactor*superFactor;
     const bp=basic?st.baseBreakPower*action.breakScale:action.breakPower;
-    const budget=poise*st.poiseEff*bp*(basic?1:st.skillMult*st.skillBreakMult);
+    const weaknessPoise=kind==="weak"?1+(action.extra?.weakBreak||0)/100:1;
+    const budget=poise*st.poiseEff*bp*(basic?1:st.skillMult*st.skillBreakMult)*weaknessPoise;
     const spent=basic&&!broken?Math.min(red,budget*st.redRate):0;
     const left=red<=0?budget:st.redRate>0?Math.max(0,budget-spent/st.redRate):0;
     const toughness=broken?0:basic?spent+left*st.goldRate:budget;

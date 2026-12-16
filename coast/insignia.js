@@ -18,20 +18,25 @@ window.GrandeInsignia=(()=>{
       <svg class="affinity-arrow" viewBox="0 0 18 17" aria-hidden="true"><path d="M9 1 17 9H13V16H5V9H1Z" stroke="#0b1520" stroke-width="1.6" stroke-linejoin="round"/></svg></span>`;
   }
 
-  // A single offline atlas shared by combat, deck, editor and rehearsal.
-  // Card ids stay stable when the two heroes use the same simulation slot.
+  // Cards keep stable IDs even where different heroes share the same animation slot.
+  // Keep the regional sheets separate so the original maps never prefetch them.
   const cells=["N01","N02","N03","N04","N05","N06","N07","R01","R02","R03","R04","R05","R06"];
+  const haart=["H01","H02","H03","H04"];
   function portrait(i){
     const id=Rift.skills[i]?.id??i;
-    const cell=Math.max(0,cells.indexOf(id));
-    return `<span class="tide-art" data-miniature="${cells[cell]}" style="--sx:${cell%4*100/3}%;--sy:${Math.floor(cell/4)*100/3}%" aria-hidden="true"></span>`;
+    const regional=haart.includes(id),sheet=regional?haart:cells;
+    const cell=Math.max(0,sheet.indexOf(id)),cols=regional?2:4,step=100/(cols-1);
+    return `<span class="tide-art" data-miniature="${sheet[cell]}" style="--sx:${cell%cols*step}%;--sy:${Math.floor(cell/cols)*step}%" aria-hidden="true"></span>`;
   }
 
-  // The six miniatures are rendered from the meshes on the character rig.
   function weapon(id){
-    const hero=window.Grande?.hero==="ric"?"ric":"knibbs";
+    const hero=window.Grande?.hero;
+    if(hero==="haart"){
+      const slot=id==="blade"?"blade":"wand";
+      return `<span class="weapon-icon" data-weapon-art="haart-${slot}" aria-hidden="true"></span>`;
+    }
     const col=Math.max(0,["blade","spear","wand"].indexOf(id));
-    return `<span class="weapon-icon" data-weapon-art="${hero}-${id}" aria-hidden="true" style="background-position:${col*50}% ${hero==="ric"?100:0}%"></span>`;
+    return `<span class="weapon-icon" data-weapon-art="${hero==="ric"?"ric":"knibbs"}-${id}" aria-hidden="true" style="background-position:${col*50}% ${hero==="ric"?100:0}%"></span>`;
   }
   return {crest,portrait,weapon};
 })();

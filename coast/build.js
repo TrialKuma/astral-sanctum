@@ -1,179 +1,528 @@
 "use strict";
 
-function createBuildPanel({dialog,getGame,show,close,edit,orbPips}){
-  const by=id=>dialog.querySelector("#"+id),body=by("build-body");
-  const num=(v,d=3)=>String(Number(v.toFixed(d)));
-  const pct=v=>num(v*100)+"%";
-  const format=(v,u,d)=>u==="%"?pct(v):num(v,d)+(u==="×"?u:u?" "+u:"");
-  const target=id=>Coast.sites.find(s=>s.id===id);
-  const gate=n=>target(Coast.gates[n-1])?.name;
-  const source=a=>Coast.byId.get(a.home).name+" · "+a.name;
-  const dots=sk=>`<span class="load-dots">${orbPips(sk.cost)}</span>`;
-  const icon=TideMarks.portrait;
-  let tab,weapon,slot,card,locked;
-  function row(r){
-    const expr=format(r.value,r.unit);
-    return `<details data-stat="${r.key}" class="stat-line"><summary>
-      <span>${r.label}</span><b>${r.lock?"待解锁":expr}</b></summary></details>`;
+function createBuildPanel({dialog,getGame,show,close,orbPips}){
+  const body=dialog.querySelector("#build-body");
+  const tabs=dialog.querySelectorAll("[data-build-tab]");
+  dialog.style.setProperty("--roster",Rift.order.length);
+  const roman=["Ⅰ","Ⅱ","Ⅲ","Ⅳ"];
+  const starTypes={crit:"暴击",defense:"防御",speed:"迅捷"};
+  const traits={breakDamage:"击溃伤害",weakDamage:"弱点伤害",orbs:"普攻产珠率",magic:"魔力",
+    poise:"击溃力",critDamage:"暴击伤害",recovery:"施法后摇"};
+  const icon=GrandeInsignia;
+  const html=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+  const num=(v,d=2)=>Number.isFinite(v)?String(+v.toFixed(d)):"—";
+  const rate=v=>num(v*100,1)+"%";
+  const level=n=>`<span class="bp-level"${n>=10?" data-wide":""}>Lv.${num(n)}</span>`;
+  const lock=`<svg class="bp-lock" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.5"/>
+    <path fill="currentColor" fill-rule="evenodd" d="M4 10h16v12H4zM11 14v4h2v-4z"/></svg>`;
+  // Focus the short slot crops on the original painting’s subject.
+  const focusY={N01:13,N02:13,N03:8,N04:15,N05:20,N06:28,N07:41,
+    R01:6,R02:35,R03:13,R04:22,R05:25,R06:23,H01:9,H02:15,H03:24,H04:13};
+  const profile=Grande.hero||(Grande.ric?"ric":"knibbs");
+  const name=Grande.title||(Grande.ric?"雷克老板":"尼布斯拉姆");
+  let tab,slot,card,weapon,modKey,focusBefore,toastTimer;
+
+  const detail=document.createElement("dialog");
+  detail.className="bp-detail-view";
+  detail.id="bp-inspector";
+  detail.setAttribute("aria-labelledby","bp-card-heading");
+  const prompt=document.createElement("dialog");
+  prompt.className="bp-prompt";
+  prompt.setAttribute("aria-labelledby","bp-question");
+  const toast=document.createElement("div");
+  toast.setAttribute("role","status");
+  toast.className="bp-toast";
+  dialog.append(detail,prompt,toast);
+  // A chapter can ship its data before the plates. Remember a missing
+  // image for this panel instead of retrying it on each equipment change.
+  const unavailable=new Set();
+  const illustration=src=>src&&!unavailable.has(src)?
+    `<img alt="" draggable="false" src="${html(src)}">`:"";
+  dialog.addEventListener("error",e=>{
+    const img=e.target;
+    if(img.tagName!=="IMG"||!img.closest(".bp-face,.bp-studio,.bp-mini"))return;
+    unavailable.add(img.getAttribute("src"));
+    const frame=img.closest(".bp-face");
+    if(frame)img.outerHTML=emblem(+frame.dataset.face);
+    else img.remove();
+  },true);
+  const tell=text=>{
+    (detail.open?detail:dialog).append(toast);
+    toast.textContent=text;
+    toast.classList.add("visible");
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(()=>toast.classList.remove("visible"),1700);
+  };
+  function ask(title,contents,confirm=""){
+    focusBefore=document.activeElement;
+    prompt.innerHTML=`<button data-act="dismiss" aria-label="关闭">×</button>
+      <h3 id="bp-question">${title}</h3>${contents}${confirm}`;
+    prompt.showModal();
   }
-  function breakdown(r){
-    const unit=v=>format(v,r.unit,5);
-    const total=a=>a.reduce((n,f)=>n+f.value,0);
-    const part=(name,value)=>`<div><span>${name}</span><b>${value}</b></div>`;
-    const rows=(a,fmt)=>a.map(o=>{
-      const per=o.per==null?"":" · 每枚 "+(a===r.add?pct(o.per):unit(o.per));
-      return part(o.name+per,fmt(o.value));
+  function dismiss(){
+    if(!prompt.open)return;
+    prompt.close();
+    if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});
+  }
+  const action=(id,text,disabled=false,secondary=false)=>`<button class="bp-btn${secondary?" muted":""}"
+    data-act="${id}"${disabled?" disabled":""}>${text}</button>`;
+  const section=(title,aside="")=>`<h3 class="bp-subhead"><span>${title}</span>${aside}</h3>`;
+  const metric=(label,value)=>`<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const costList=costs=>`<div class="bp-materials">${costs.map(c=>{
+    const picture=c.id==="scroll"?"scroll":Object.hasOwn(Rift.colors,c.id)?"core":"metal";
+    return `<span><img src="./coast/assets/collection/${picture}.webp" alt="">${html(c.name)}
+      <b class="${c.have<c.need?"lacking":""}">${num(c.have)}</b> / ${num(c.need)}</span>`;
+  }).join("")}</div>`;
+  const tone=i=>Rift.colors[Rift.skills[i].elements?.[0]]||"#efdca3";
+
+  // The atlas contains five awakenings, one compass and three orb passives.
+  const marks={return:0,exploit:1,weakBreak:2,sunder:3,quick:4,
+    starter:5,draw:6,prism:7,burst:8,breakDamage:1,weakDamage:2,
+    orbs:8,magic:7,poise:5,critDamage:3,recovery:4};
+  function crest(id){
+    const index=Object.hasOwn(marks,id)?marks[id]:5;
+    return `<span aria-hidden="true" class="bp-crest" style="background-position:${index%3*50}% ${Math.floor(index/3)*50}%"></span>`;
+  }
+  const shapeMarks={
+    circle:["圆形",'<ellipse cx="12" cy="13" rx="9" ry="6"/><ellipse cx="12" cy="13" rx="5" ry="3"/>'],
+    line:["直线",'<path d="m5 19 8-14m-2 14 8-14m-9 1 3-1 1 3m2-2 3-1 1 3"/>'],
+    fan:["扇形",'<path d="m12 20-10-12q10-9 20 0zM8 15q4-3 8 0"/>'],
+    self:["自身",'<ellipse cx="12" cy="15" rx="10" ry="5"/><path d="M12 3v13M8 7l4-4 4 4"/>']
+  };
+  function shapeMark(sk){
+    const [label,art]=shapeMarks[sk.shape]||shapeMarks.circle;
+    const text=label+(sk.range?" · "+num(sk.range)+" 米":"");
+    return `<svg class="bp-shape" viewBox="0 0 24 24" role="img" aria-label="${text}"><title>${text}</title>${art}</svg>`;
+  }
+  // Slots and the open sheet use full plates. Reuse the combat icon atlas in
+  // the list, with a cropped plate for cards still missing from that atlas.
+  function cardInfo(g,i){
+    const details=g.cardInfo?.(i),sk=Rift.skills[i],s=g.state;
+    return {id:sk.id||Grande.cardId?.(i),level:1,known:s.deck.includes(i)||!!s.unlockedSkills?.[i],
+      attack:sk.baseDamage,breakPower:sk.breakPower,stars:sk.stars||0,description:sk.description,...details};
+  }
+  function pips(sk){
+    const recipe=(sk.cost||[]).filter(k=>Object.hasOwn(Rift.colors,k)||k==="wild"||k==="prism");
+    const label=recipe.map(k=>Rift.elements[k]||"虹").join("、");
+    return `<span class="bp-orbs" role="img" aria-label="耗珠 ${html(label)}">${orbPips(recipe)}</span>`;
+  }
+  const plate=id=>/^(N0[1-7]|R0[1-6]|H0[1-4])$/.test(id)?
+    illustration(`./coast/assets/cards/${id}.webp`):"";
+  function miniature(i,c){
+    const art=icon.portrait?.(i);
+    if(art?.includes(`data-miniature="${c.id}"`))return art;
+    return icon.crest(Rift.skills[i].elements?.[0])+plate(c.id);
+  }
+  function emblem(i){
+    return `<span class="bp-emblem">${icon.crest(Rift.skills[i].elements?.[0])}</span>`;
+  }
+  function face(i,c){
+    const sk=Rift.skills[i];
+    const art=plate(c.id)||emblem(i);
+    const title=html(sk.name).replace(/^(.{2,4}·)(.{2,4})$/u,"<span>$1</span><wbr><span>$2</span>");
+    return `<span class="bp-face" aria-hidden="true" data-face="${i}" style="--focus:${focusY[c.id]??25}%">
+      ${art}${pips(sk)}${level(c.level)}<span class="bp-name">${title}</span></span>`;
+  }
+  function slotButtons(s,infos){
+    return roman.map((n,j)=>{
+      const i=s.deck[j],unavailable=j>=s.slots;
+      const caption=unavailable?"未开启":i==null?"空位":Rift.skills[i].name;
+      const art=i==null?`<span class="bp-reverse">${unavailable?lock:"＋"}</span>`:face(i,infos.get(i));
+      return `<button class="bp-card" data-deck-slot="${j}" aria-label="第 ${j+1} 槽 · ${html(caption)}"
+        aria-pressed="${j===slot}" data-locked="${unavailable}" style="--tone:${i==null?"#deb87d":tone(i)}">${art}</button>`;
     }).join("");
-    const amount=total(r.flat),inc=total(r.add),factor=r.more.reduce((n,x)=>n*x.value,1);
-    const line=`(${unit(r.base)} + ${unit(amount)}) × (1 + ${pct(inc)}) × ${num(factor,6)}`;
-    return `<div class="stat-math">
-      ${part(r.key.startsWith("bonus_")?"初始加成":"基础值",unit(r.base))}
-      ${rows(r.flat,v=>"＋"+unit(v))}${rows(r.add,v=>"＋"+pct(v))}
-      ${rows(r.more,v=>"×"+num(v,6))}
-      <p>${line} = ${unit(r.raw)}</p>
-      ${r.note?`<small>${r.note}</small>`:""}
-      ${r.lock?`<small>击败${gate(r.lock-1)}后生效</small>`:r.raw!==r.value?`<small>受${r.raw>r.value?"上限":"下限"}约束</small>`:""}
-      ${part("当前面板",unit(r.value))}</div>`;
   }
-  function groups(st){
-    const core=["baseAtk","maxHp","regen","magic","moveSpeed","orbChance"];
-    const main=core.map(key=>row(st.rows.find(r=>r.key===key))).join("");
-    const extra=st.rows.filter(r=>!core.includes(r.key));
-    const rest=[...new Set(extra.map(r=>r.group))].map(g=>`<section class="stat-group"><h3>${g}</h3>${
-      extra.filter(r=>r.group===g).map(row).join("")}</section>`).join("");
-    return `<section class="stat-group">${main}</section>
-      <details class="all-stats"><summary>更多属性</summary>${rest}</details>`;
+  function fitAction(s,i,allowRemoval){
+    const pos=s.deck.indexOf(i),empty=slot===s.deck.length;
+    if(pos===slot)return allowRemoval&&s.deck.length>1?"卸下":"";
+    if(pos>=0)return empty?"":"换位";
+    return empty?"装入":"替换";
   }
-  function damageDetails(g,hit,action){
-    const tags=hit.tags.map(t=>Rift.tagNames[t]).join(" · ");
-    const gains=hit.matches.map(m=>[m.name,m.flat?"+"+num(m.flat)+"点":"",m.add?"+"+pct(m.add):"",m.factor!==1?"×"+num(m.factor):""].filter(Boolean).join(" ")).join("　");
-    const base=hit.base>0?hit.base+hit.flat:0;
-    const factor=hit.more*hit.outgoing===1?"":" × "+num(hit.more*hit.outgoing);
-    return `<details class="damage-detail"><summary>伤害详情</summary>
-      <p>${tags}</p>
-      <p>${gains||"暂无额外增伤"}</p>
-      <p>${num(base)} × ${num(hit.mult)} × (1 + ${pct(hit.percent)})${factor} → <b>${hit.damage}</b></p>
-      <small>单次 · ${action.ignoreDefense?"无视防御":"未击溃"} ${g.preview(action,{defense:g.stats().enemyDefense}).damage}　击溃后 ×${num(g.stats().breakMult)} → ${g.preview(action,{broken:true}).damage}</small>
-    </details>`;
+  function menuRow(s,i,c){
+    const sk=Rift.skills[i],equipped=s.deck.includes(i),selected=s.deck[slot]===i;
+    const verb=fitAction(s,i,false);
+    const quick=c.known&&verb?`<button class="bp-quick" data-quick="${i}"
+      aria-label="${verb}第 ${slot+1} 槽 · ${html(sk.name)}">${verb}</button>`:"";
+    const state=equipped?"已出战":c.known?"":c.canResonate?"可共鸣":"未习得";
+    const status=quick?"":`<span class="bp-state">${!c.known&&!c.canResonate?lock:""}${state}</span>`;
+    return `<li class="bp-row" data-known="${!!c.known}" data-ready="${!!c.canResonate}"
+      data-equipped="${equipped}" data-selected="${selected}" style="--tone:${tone(i)}">
+      <button class="bp-entry" data-card="${i}" aria-haspopup="dialog" aria-controls="bp-inspector">
+        <span class="bp-mini">${miniature(i,c)}</span>
+        <span class="bp-summary"><b>${html(sk.name)}</b>${pips(sk)}${level(c.level)}</span>
+        ${status}
+      </button>${quick}</li>`;
   }
-  function equipment(g){
-    const s=g.state,st=g.stats(),w=g.weapons[weapon],owned=g.ownsWeapon(weapon),equipped=weapon===s.weapon;
-    const from=Coast.sites.find(site=>site.weapon===weapon);
-    const hit=g.preview(w),period=Math.max(CoastBalance.live.formula.minInterval,st.rows.find(r=>r.key==="attackInterval").base*w.tempo/st.atkRate);
-    const choices=Object.entries(g.weapons).map(([id,a])=>`<button class="arm-choice" data-arm-id="${id}" aria-pressed="${id===weapon}">
-        ${GrandeInsignia.weapon(id)}<span>${a.name}</span>
-        <small>${s.weapon===id?"已装备":g.ownsWeapon(id)?"可装备":Coast.sites.find(r=>r.weapon===id).name+"掉落"}</small></button>`).join("");
-    return `<section class="gear-block"><h3>武器 <a class="figure-link" target="_blank" rel="noopener" href="${Grande.pageLink("atelier")}&gear=${weapon}">模型与动作 ↗</a><small>${Object.keys(g.weapons).filter(g.ownsWeapon).length} / ${Object.keys(g.weapons).length}</small></h3>
-      <div class="gear-list">${choices}</div>
-      <div class="gear-info">
-        <div class="build-lead"><strong>${w.name}</strong><span>${Rift.types[w.type]}</span></div>
-        <div class="build-metrics">${metric("单次伤害",hit.damage)}${metric("射程",w.range+" m")}${metric("攻击间隔",num(period)+" s")}${metric("击溃力",num(hit.bp))}</div>
-        <p>${w.dye?"染色 "+w.dye+"　·　":""}魔力 ${pct(Math.max(-.99,st.magic-st.weapon.skillMult+w.skillMult))}</p>
-        ${damageDetails(g,hit,w)}
-        ${owned?`<button class="apply-gear" data-act="equip" ${equipped?"disabled":""}>${equipped?"当前装备":"装备"+w.name}</button>`:`<p class="locked-src">击败${source(from)}解锁</p>`}
-      </div></section>
-      <div class="stat-column"><h3 class="stat-head">角色属性 </h3>${groups(st)}</div>`;
+  function cards(g){
+    const s=g.state,infos=new Map(Rift.order.map(i=>[i,cardInfo(g,i)]));
+    const known=[...infos.values()].filter(c=>c.known).length;
+    return `<section class="bp-shelf">
+      ${section("出战阵列",`<small>${s.deck.length} / ${s.slots}</small>`)}
+      <div class="bp-slots" role="group" aria-label="选择出战槽">${slotButtons(s,infos)}</div>
+      ${section("全部术式",`<small>${known} / ${infos.size}</small>`)}
+      <ul class="bp-catalog" data-scroll="catalog" aria-label="技能列表">
+        ${Rift.order.map(i=>menuRow(s,i,infos.get(i))).join("")}
+      </ul>
+    </section>`;
   }
-  function metric(label,value){return `<div><small>${label}</small><b>${value}</b></div>`;}
-  const lock='<svg class="rune-lock" viewBox="0 0 20 22" aria-hidden="true"><path d="M5.5 10V7a4.5 4.5 0 0 1 9 0v3M3 10h14v10H3zM10 14v2"/></svg>';
-  function cardDetails(g){
-    const s=g.state,sk=Rift.skills[card],learned=s.unlockedSkills[card];
-    const {hit,total,poise,n}=Rift.summary(g.stats(),sk);
-    const origin=Coast.sites.find(q=>q.unlockSkill===card);
-    const used=s.deck.indexOf(card),active=used===slot;
-    const blank=slot===s.deck.length;
-    const caption=active?"卸下技能":used>=0?"与第 "+(slot+1)+" 槽交换":"装入第 "+(slot+1)+" 槽";
-    const disabled=active?s.deck.length<=1:blank&&used>=0;
-    const geometry=sk.shape==="self"?"自身":sk.shape==="line"?"直线":sk.shape==="fan"?"扇形":"落点";
-    const reach=geometry+(sk.range?" · "+sk.range+" 米":"");
-    const note=locked!=null? "习得更多术式可开启第 "+(locked+1)+" 槽":!learned?
-      origin?"击败"+source(origin)+"习得":"初始术式 · 试跑未启用":
-      disabled?active?"已装备 · 第 1 槽":"已在第 "+(used+1)+" 槽":"";
-    return `<section class="card-inspect" style="--tone:${sk.tint}">
-      <div class="folio-paint">${icon(card)}
-        <div class="folio-caption"><div><small>${sk.ignoreDefense?"无视防御":sk.role}　·　${reach}</small><strong>${sk.name}</strong></div>${dots(sk)}</div>
-      </div>
-      <div class="folio-data">
-        <div class="build-metrics">${metric(n>1?"全中伤害":"面板伤害",total)+metric(n>1?"总击溃力":"击溃力",num(poise,2))}</div>
-        <p>${sk.barrier?"减伤 "+CoastBalance.live.formula.barrierReduction+"% · "+sk.duration+" s"+(sk.haste?" · 佩剑攻速 +"+sk.haste+"%":"")+"　":sk.brokenBonus?"对击溃目标 ×"+num(1+sk.brokenBonus/100,2)+"　":sk.critChanceBonus?"暴击率 +"+sk.critChanceBonus+"%　":""}<a class="watch-skill" href="${Grande.pageLink("vfx")}&skill=${sk.id}" target="_blank" rel="noopener">看演示 ↗</a></p>
-        ${sk.baseDamage?damageDetails(g,hit,sk):""}
-        ${note?`<div class="folio-note">${!learned||locked!=null?lock:"✧"} ${note}</div>`:
-          `<button class="apply-gear" data-act="fit">${caption}</button>`}
+  function awakenings(c){
+    const extras=(c.extras||[]).map((a,i)=>{
+      if(!a?.id||a.id==="none")return "";
+      const state=a.active?"active":!c.known||c.level<a.level?"locked":"training";
+      const status={active:"已觉醒",locked:"未开启",training:"待觉醒"}[state];
+      return `<button class="bp-awake" data-extra="${i}" data-state="${state}"
+          aria-label="${html(a.name)} · ${status}" aria-haspopup="dialog">
+          ${crest(a.id)}${state==="locked"?lock:""}</button>`;
+    }).join("");
+    const passive=c.passive?.name?`<button class="bp-passive" data-act="passive" aria-haspopup="dialog">
+      ${crest(c.passive.id)}<span>${html(c.passive.name)}</span></button>`:"";
+    return extras||passive?`<div class="bp-extras"><div class="bp-squares">${extras}</div>${passive}</div>`:"";
+  }
+  function cardActions(s,c){
+    if(!c.known){
+      return c.canResonate?action("resonate","源质共鸣"):
+        `<div class="bp-source">${lock}<span>${html(c.source?"源质 · "+c.source:"尚未获得源质核")}</span></div>`;
+    }
+    const verb=fitAction(s,card,true);
+    const fit=verb?verb+(verb==="卸下"?"":" "+roman[slot]):"已出战";
+    const full=c.level>=c.maxLevel;
+    const upgrade=c.upgrade?action("upgrade",full?"已满级":"升级",full):"";
+    return upgrade+action("fit",fit,!verb,!!upgrade);
+  }
+  function inspection(g){
+    const c=cardInfo(g,card),sk=Rift.skills[card];
+    return `<button data-act="back" aria-label="返回技能列表" autofocus>×</button>
+      <div class="bp-inspect" style="--tone:${tone(card)}">
+        <div class="bp-plate bp-card">${face(card,c)}</div>
+        <div class="bp-detail">
+          <div class="bp-card-title">
+            <h3 id="bp-card-heading">${html(sk.name)}</h3>${level(c.level)}
+            <span class="bp-marks">${(sk.elements||[]).map(icon.crest).join("")}${shapeMark(sk)}</span>
+          </div>
+          <dl class="bp-metrics">
+            ${metric("攻击力",num(c.attack))}${metric("击溃力",num(c.breakPower))}
+            ${metric("暴击",`${num(c.stars)} <span class="bp-star">★</span>`)}
+            ${metric("耗珠",pips(sk))}
+          </dl>
+          ${awakenings(c)}
+          <p class="bp-sentence">${html(c.description)}</p>
+          <div class="bp-actions">${cardActions(g.state,c)}</div>
+        </div>
+      </div>`;
+  }
+  function inspect(i){
+    if(!Rift.order.includes(i))return;
+    card=i;
+    toast.classList.remove("visible");
+    detail.innerHTML=inspection(getGame());
+    detail.showModal();
+    detail.scrollTop=0;
+  }
+  function back(){
+    dismiss();
+    if(!detail.open)return;
+    detail.close();
+    detail.replaceChildren();
+    toast.classList.remove("visible");
+    if(dialog.open)body.querySelector(`[data-card="${card}"]`)?.focus({preventScroll:true});
+  }
+  function showEffect(g,index){
+    const c=cardInfo(g,card);
+    const a=index==null?c.passive:c.extras?.[index];
+    if(!a)return;
+    let state="";
+    if(index!=null){
+      if(a.active)state='<strong class="bp-active">已觉醒</strong>';
+      else if(!c.known||c.level<a.level)state=`${lock} Lv.${num(a.level)} 开启`;
+      else state=`<span>实战施放　${num(a.progress)} / ${num(a.required)}</span>
+        <progress max="${num(a.required)}" value="${num(a.progress)}"></progress>`;
+    }
+    ask(`${crest(a.id)}${html(a.name)}`,`<p>${html(a.description)}</p>${state?`<div class="bp-track">${state}</div>`:""}`);
+  }
+  function showUpgrade(g){
+    const c=cardInfo(g,card);
+    const next=c.level+1;
+    ask(`${html(Rift.skills[card].name)} ${level(next)}`,costList(c.upgrade.costs),
+      action("level-up",c.upgrade.ready?"确认升级":"材料不足",!c.upgrade.ready));
+  }
+
+  // A crafting preview can be affordable while the player is away from camp.
+  // Only the game decides whether crafting is currently permitted.
+  const hasMaterials=info=>!info.owned&&(info.craft.ready||
+    (info.craft.costs.length>0&&info.craft.costs.every(c=>c.have>=c.need)));
+  function forgeTarget(g){
+    return hasMaterials(g.gearInfo(Grande.secondary))?Grande.secondary:g.state.weapon;
+  }
+  function armList(g){
+    return `<div class="bp-arms">${[Grande.primary,Grande.secondary].map(key=>{
+      const info=g.gearInfo(key),status=key===g.state.weapon?"已装备":info.owned?"备用":info.craft.ready?"可打造":hasMaterials(info)?"材料已齐":"待打造";
+      return `<button data-arm-id="${key}" aria-pressed="${key===weapon}" data-owned="${info.owned}" data-craft="${hasMaterials(info)}"
+        aria-label="${html(info.name)} · ${status}">${icon.weapon(key)}
+        <span><strong>${html(info.name)}</strong><small>${status}</small></span></button>`;
+    }).join("")}</div>`;
+  }
+  function stats(st){
+    return `<dl class="bp-metrics bp-base">
+      ${metric("基础攻击力",num(st.baseAtk))}${metric("基础魔力",num(st.baseMagic))}
+      ${metric("基础击溃力",num(st.baseBreak))}${metric("最大生命",num(st.maxHp))}
+    </dl>
+    <dl class="bp-stats">
+      ${metric("暴击率",rate(st.critRate))}${metric("闪避率",rate(st.evasion))}
+      ${metric("格挡率",rate(st.blockChance))}${metric("格挡减免",rate(st.blockAmount))}
+      ${metric("全抗性",rate(st.resist))}${metric("移动速度",num(st.moveSpeed)+" m/s")}
+    </dl>`;
+  }
+  function showStats(st){
+    const result=[["防御",st.defense],["暴击伤害",st.critMult],["击溃伤害",st.breakMult],["弱点伤害",st.weakMult],
+      ["超暴击率",st.sCritRate],["超暴击伤害",st.sCritMult],["普攻产珠率",st.orbChance],["生命回复",st.regen," / 秒"]];
+    const rows=result.filter(([,n])=>Number.isFinite(n)).map(([title,n,unit])=>
+      metric(title,unit?num(n)+unit:rate(n))).join("");
+    ask("战斗属性",`<dl class="bp-stats">${rows}</dl>`);
+  }
+  const ratings=({stars})=>`<div class="bp-ratings">${Object.entries(starTypes).map(([key,label])=>
+    `<span>${label} <b>${num(stars[key][0])}</b><span class="bp-star">★</span></span>`).join("")}</div>`;
+  function studio(g,forge=false){
+    const portrait=profile==="haart"?window.GrandeRegion?.portrait:`./coast/assets/collection/${profile}.webp`;
+    return `<section class="bp-studio" data-hero="${html(profile)}">
+      ${forge?`<div class="bp-bench">${illustration(`./coast/assets/collection/${profile}-${weapon}.webp`)}</div>`:illustration(portrait)}
+      <div class="bp-platform">
+        ${forge?"":`<div class="bp-person">
+          <h3>${html(name)}</h3>
+          <a class="bp-model" target="_blank" rel="noopener" href="${html(Grande.pageLink("atelier"))}&amp;gear=${weapon}">近览 ↗</a>
+        </div>`}
+        ${armList(g)}
       </div>
     </section>`;
   }
-  function cards(g){
-    const s=g.state;
-    const slots=Array.from({length:4},(_,j)=>{
-      const i=s.deck[j],open=j<s.slots;
-      return `<button data-deck-slot="${j}" class="fight-slot" aria-label="第 ${j+1} 槽 ${open?Rift.skills[i]?.name||"空位":"未开启"}" aria-pressed="${(locked??slot)===j}">
-        <b>${["Ⅰ","Ⅱ","Ⅲ","Ⅳ"][j]}</b>${!open?lock:i==null?'<span>＋</span>':icon(i)}
-        <span>${!open?"未开启":i==null?"装入":Rift.skills[i].name}</span></button>`;
-    }).join("");
-    const collection=Rift.order.map(i=>{
-      const sk=Rift.skills[i];
-      const pos=s.deck.indexOf(i),known=s.unlockedSkills[i];
-      return `<button class="catalog-entry" data-card="${i}" aria-pressed="${i===card}" data-known="${!!known}" aria-label="${sk.name} · ${pos>=0?"上阵 "+(pos+1):known?"已习得":"未习得"}">
-        ${icon(i)}${pos>=0?`<b>${["Ⅰ","Ⅱ","Ⅲ","Ⅳ"][pos]}</b>`:known?"":lock}
-        <span class="folio-title">${sk.name}</span>${dots(sk)}
-      </button>`;
-    }).join("");
-    return `<section class="folio-shelf"><h3>出战阵列 <small>${s.deck.length} / ${s.slots}</small></h3>
-      <div class="fight-row">${slots}</div>
-      <h3>术式图鉴 <small>已习得　${s.unlockedSkills.filter(Boolean).length} / ${Rift.order.length}</small></h3>
-      <div class="folio-grid">${collection}</div></section>
-      ${cardDetails(g)}`;
+  function equipment(g){
+    const info=g.gearInfo(weapon),equipped=weapon===g.state.weapon;
+    const button=!info.owned?action("forge",info.atForge?"前往打造":"查看打造"):action("equip",equipped?"已装备":"装备",equipped);
+    return `${studio(g)}
+      <section class="bp-pane bp-gear" data-scroll="detail">
+        ${section("角色属性",'<button data-act="stats" aria-haspopup="dialog">更多属性 〉</button>')}
+        ${stats(g.stats())}
+        <div class="bp-arm-info">
+          <div class="bp-arm-name"><h3>${html(info.name)}</h3>${ratings(info)}</div>
+          <p class="bp-sentence">${html(info.description)}</p>
+          <dl class="bp-metrics">
+            ${metric("普攻",num(info.attack))}${metric("击溃力",num(info.breakPower))}
+            ${metric("射程",num(info.range)+"<small> m</small>")}${metric("间隔",num(info.interval)+"<small> s</small>")}
+          </dl>
+          <div class="bp-actions">
+            <span class="bp-magic">魔力加成 <b>${info.magic>0?"+":""}${num(info.magic)}%</b></span>${button}
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function options(info){
+    const stars=Object.entries(starTypes).map(([id,label])=>{
+      const [value,max]=info.stars[id];
+      return {id,name:label,value,max,step:1,star:true};
+    });
+    return [...stars,...info.traits];
+  }
+  function smith(g){
+    const info=g.gearInfo(weapon),choices=options(info);
+    const current=choices.find(o=>o.id===modKey)||choices.find(o=>o.value<o.max)||choices[0];
+    modKey=current.id;
+    const item=o=>{
+      const selected=o.id===modKey;
+      const maxed=o.value>=o.max;
+      const value=o.star?`<b class="bp-stars" aria-label="${num(o.value)} 星，最高 ${num(o.max)} 星">${
+        o.max>0&&o.max<=6?"★".repeat(o.value)+`<i>${"★".repeat(o.max-o.value)}</i>`:num(o.value)+" ★"}</b>`:
+        `<b>${num(o.value)}${html(o.unit)}</b>`;
+      return `<button data-mod="${html(o.id)}" aria-pressed="${selected}" class="${o.star?"bp-star-row":"bp-trait"}">
+        ${o.star?"":crest(o.id)}<span>${html(o.name)}</span>${value}
+        ${maxed?'<small aria-label="已满">✓</small>':""}</button>`;
+    };
+    const {owned,atForge}=info;
+    const stage=owned?info.modify:info.craft;
+    const full=owned&&current.value>=current.max;
+    const ready=atForge&&stage.ready&&!full;
+    const verb=owned?"改造":"打造";
+    const label=!atForge?(g.inCombat?.()?"脱战后锻造":"需在营地锻造"):full?"已满级":!ready?"材料不足":verb;
+    const value=num(Math.min(current.value+current.step,current.max));
+    const next=current.star?html(current.name)+" "+value+" ★":
+      html(traits[current.id]||current.name)+" "+(current.id==="recovery"?"−":"+")+value+html(current.unit);
+    const preview=owned?`<p class="bp-next">${full?"当前":"改造后"} <b>${next}</b></p>`:"";
+    return `${studio(g,true)}
+      <section class="bp-pane bp-smith" data-scroll="detail">
+        <div class="bp-arm-name"><h3>${html(info.name)}</h3>${owned?"":'<span>待打造</span>'}</div>
+        <p class="bp-sentence">${html(info.description)}</p>
+        <div class="bp-gains">
+          <div class="bp-star-list">${choices.filter(o=>o.star).map(item).join("")}</div>
+          ${info.traits.length?section("专属词条")+`<div class="bp-traits">${info.traits.map(item).join("")}</div>`:""}
+        </div>
+        <div class="bp-smith-foot">
+          ${preview}${full?"":costList(stage.costs)}
+          ${action(owned?"modify":"craft",label,!ready)}
+        </div>
+      </section>`;
+  }
+
+  function focusKey(el){
+    const keys=["act","deckSlot","card","quick","armId","mod","extra"];
+    const key=el&&keys.find(k=>el.dataset[k]!=null);
+    return key&&[key,el.dataset[key]];
   }
   function render(reset=false){
     const g=getGame(),s=g.state;
-    const scroll=reset?0:body.scrollTop;
-    for(const b of dialog.querySelectorAll("[data-build-tab]"))b.setAttribute("aria-pressed",b.dataset.buildTab===tab);
-    by("build-tier").textContent=(Grande.ric?"雷克老板":"尼布斯拉姆")+"　阶位 "+s.worldTier;
+    const focus=!reset&&focusKey(document.activeElement?.closest("button"));
+    const scroll=new Map();
+    if(!reset){
+      for(const el of [body,...body.querySelectorAll("[data-scroll]")]){
+        scroll.set(el.dataset.scroll,[el.scrollLeft,el.scrollTop]);
+      }
+    }
+    for(const b of tabs)b.setAttribute("aria-pressed",b.dataset.buildTab===tab);
+    dialog.querySelector("#build-tier").textContent=tab==="gear"?"阶位 "+s.worldTier:name;
     body.dataset.page=tab;
-    body.innerHTML=tab==="gear"?equipment(g):cards(g);
-    body.scrollTop=scroll;
+    body.innerHTML=tab==="gear"?equipment(g):tab==="forge"?smith(g):cards(g);
+    for(const el of [body,...body.querySelectorAll("[data-scroll]")]){
+      const [left,top]=scroll.get(el.dataset.scroll)||[0,0];
+      if(el.scrollLeft!==left)el.scrollLeft=left;
+      if(el.scrollTop!==top)el.scrollTop=top;
+    }
+    if(detail.open)detail.innerHTML=inspection(g);
+    if(focus){
+      const scope=detail.open?detail:body;
+      let btn=[...scope.querySelectorAll("button")].find(b=>b.dataset[focus[0]]===focus[1]);
+      if(!btn&&focus[0]==="quick")btn=scope.querySelector(`[data-card="${focus[1]}"]`);
+      if(btn&&!btn.disabled)btn.focus({preventScroll:true});
+      else if(detail.open)detail.querySelector("[data-act=back]").focus({preventScroll:true});
+    }
   }
-  body.addEventListener("toggle",e=>{
-    if(!e.target.open||!e.target.dataset.stat)return;
-    const el=e.target,r=getGame().stats().rows.find(r=>r.key===el.dataset.stat);
-    if(el.children.length===1)el.insertAdjacentHTML("beforeend",breakdown(r));
-    if(el.getBoundingClientRect().bottom>body.getBoundingClientRect().bottom)el.scrollIntoView({block:"nearest"});
-  },true);
+  function visit(page,at=0,picked){
+    const g=getGame(),s=g.state;
+    tab=page==="cards"?"deck":page;
+    weapon=tab==="forge"?forgeTarget(g):s.weapon;modKey=null;
+    slot=Math.max(0,Math.min(at,s.deck.length,s.slots-1));
+    card=Rift.order.includes(picked)?picked:s.deck[slot]??s.deck[0]??Rift.starter;
+    if(Rift.order.includes(picked)&&s.deck.includes(card))slot=s.deck.indexOf(card);
+    render(true);
+  }
+  function open(page="gear",at=0,picked){
+    if(!dialog.open)show();
+    back();
+    visit(page,at,picked);
+    if(!dialog.open){
+      dialog.showModal();
+      dialog.focus({preventScroll:true});
+    }
+    if(tab==="deck"&&Rift.order.includes(picked)){
+      body.querySelector(`[data-card="${picked}"]`)?.scrollIntoView({block:"nearest"});
+      inspect(picked);
+    }
+  }
+  function feedback(text){
+    render();
+    const mark=detail.open?detail.querySelector(".bp-plate"):
+      body.querySelector(tab==="deck"?".bp-card[aria-pressed=true]":tab==="forge"?".bp-bench":".bp-arm-name");
+    mark?.classList.add("bp-shine");
+    if(text)tell(text);
+  }
+  // Native dialog cancellation also covers the platform's back gesture.
+  detail.addEventListener("cancel",e=>{e.preventDefault();back();});
+  prompt.addEventListener("cancel",e=>{e.preventDefault();dismiss();});
+  dialog.addEventListener("keydown",event=>{
+    if(!prompt.open&&!detail.open)return;
+    if(event.key==="F3"){dismiss();return;}
+    if(event.key==="Escape"){
+      event.preventDefault();
+      if(!event.repeat){if(prompt.open)dismiss();else back();}
+    }
+    event.stopPropagation();
+  });
   dialog.addEventListener("click",e=>{
-    if(e.target===dialog){
-      const r=dialog.getBoundingClientRect();
-      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
+    if(e.target===prompt||e.target===detail||e.target===dialog){
+      const r=e.target.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){
+        if(prompt.open)dismiss();else if(detail.open)back();else dialog.close();
+      }
       return;
     }
     const b=e.target.closest("button");
-    if(!b)return;
+    if(!b||b.disabled)return;
     const q=b.dataset,g=getGame(),s=g.state;
-    if(q.act==="close"){dialog.close();return;}
-    if(q.act==="edit"){edit(tab==="gear"?weapon:card);return;}
-    if(q.buildTab){if(tab===q.buildTab)return;tab=q.buildTab;render(true);return;}
-    if(q.armId)weapon=q.armId;
-    if(q.act==="equip")g.switchWeapon(weapon);
-    if(q.deckSlot!=null){
-      const j=Number(q.deckSlot);
-      locked=j>=s.slots?j:null;
-      if(locked===null){slot=Math.min(j,s.deck.length);card=s.deck[slot]??card;}
+    if(q.act==="dismiss"){dismiss();return;}
+    if(q.act==="level-up"){
+      dismiss();
+      if(g.upgradeCard(card))feedback(`${Rift.skills[card].name} · Lv.${cardInfo(g,card).level}`);
+      else render();
+      return;
     }
-    if(q.card!=null){card=+q.card;locked=null;}
-    if(q.act==="fit"){
-      if(s.deck[slot]===card)g.unequip(slot);
-      else g.equip(card,slot);
-      slot=Math.min(slot,s.deck.length,s.slots-1);
+    if(prompt.open)return;
+    if(q.act==="back"){back();return;}
+    if(q.act==="close"){dialog.close();return;}
+    if(q.buildTab||q.act==="forge"){
+      const next=q.buildTab||"forge";
+      if(tab===next)return;
+      // A direct craft request preserves the item being inspected, even if
+      // its materials are still missing. Entering the workshop is contextual.
+      if(q.buildTab==="forge")weapon=forgeTarget(g);
+      tab=next;modKey=null;
+      toast.classList.remove("visible");
+      render(true);
+      return;
+    }
+    if(q.quick!=null){
+      const i=+q.quick;
+      if(cardInfo(g,i).known&&fitAction(s,i,false)&&g.equip(i,slot)){
+        card=i;
+        toast.classList.remove("visible");
+        feedback();
+      }
+      return;
+    }
+    if(q.armId){weapon=q.armId;modKey=null;}
+    if(q.armId||q.mod!=null||q.deckSlot!=null||q.card!=null)toast.classList.remove("visible");
+    if(q.mod!=null)modKey=q.mod;
+    if(q.deckSlot!=null){
+      const n=+q.deckSlot;
+      if(n>=s.slots){tell(`习得 ${n+1} 张术式后开启`);return;}
+      slot=Math.min(n,s.deck.length);
+      card=s.deck[slot]??card;
+    }
+    if(q.card!=null){inspect(+q.card);return;}
+    if(q.extra!=null){showEffect(g,+q.extra);return;}
+    switch(q.act){
+      case "passive":showEffect(g);return;
+      case "stats":showStats(g.stats());return;
+      case "upgrade":showUpgrade(g);return;
+      case "resonate":
+        if(g.resonate(card)){
+          if(s.deck.includes(card))slot=s.deck.indexOf(card);
+          feedback("习得 · "+Rift.skills[card].name);
+          return;
+        }
+        break;
+      case "equip":
+        if(g.switchWeapon(weapon)){feedback("已装备 · "+g.gearInfo(weapon).name);return;}
+        break;
+      case "craft":
+        if(g.craftWeapon(weapon)){modKey=null;feedback("打造完成 · "+g.gearInfo(weapon).name);return;}
+        break;
+      case "modify":
+        if(g.modifyWeapon(weapon,modKey)){feedback("改造完成");return;}
+        break;
+      case "fit":
+        if(s.deck[slot]===card){
+          if(!g.unequip(slot))return;
+          slot=Math.min(s.deck.length,s.slots-1);
+        }else if(!g.equip(card,slot))return;
+        back();feedback();return;
     }
     render();
-    if(q.card!=null||q.deckSlot!=null)body.querySelector(".card-inspect").scrollIntoView({block:"nearest"});
   });
-  dialog.addEventListener("close",close);
-  return {selection:()=>tab==="gear"?weapon:card,refresh(){if(dialog.open)render();},open(page="gear",at=0){
-    if(dialog.open)return;
-    show();
-    const s=getGame().state;
-    tab=page;weapon=s.weapon;locked=at>=s.slots?at:null;
-    slot=locked===null?Math.min(at,s.deck.length):0;card=s.deck[slot]??s.deck[0]??Rift.starter;
-    render(true);dialog.showModal();body.scrollTop=0;
-  }};
+  dialog.addEventListener("close",()=>{
+    back();
+    toast.classList.remove("visible");
+    clearTimeout(toastTimer);
+    close();
+  });
+  return {selection:()=>tab==="deck"?card:weapon,refresh(){
+    if(dialog.open){dismiss();render();}
+  },open,openCard:i=>open("deck",getGame().state.deck.length,i)};
 }

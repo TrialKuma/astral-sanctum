@@ -3,7 +3,7 @@
 // Opaque, depth-tested components of the spells. The original textures are
 // sRGB. Shade them in linear space with a sky fill and a cool reflected key.
 // Per-instance phases are simulation time, so scrub and live play agree.
-function makeSpellReliefs(T,scene){
+function makeSpellReliefs(T,scene,atlas){
   const pools=new Map(),dummy=new T.Object3D();
   let dead=false,clipped=false;
   const vertexShader=`
@@ -64,6 +64,7 @@ function makeSpellReliefs(T,scene){
         col+=vec3(1.,.19,.011)*(.033+.49*gilt+.31*gilt*tick.y);
         col+=vec3(.82,.48,.037)*(.46*rim+.65*lightBand*gilt+pow(gloss,32.));
       }
+      ${atlas&&typeof makeHaartArt==="function"?makeHaartArt.crystalShader:""}
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>
     }`;
@@ -83,6 +84,10 @@ function makeSpellReliefs(T,scene){
     pools.set(id,{mesh,phase,map,capacity,triangles:(geo.index||geo.attributes.position).count/3});
   }
   async function load(){
+    if(atlas&&typeof makeHaartArt==="function"){
+      pool("mineral",4,makeHaartArt.crystalMesh(T),atlas,24);
+      return;
+    }
     const src=await grandeAsset("grande-wards","GrandeWardsGLB");
     if(dead)return;
     const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),c=>c.charCodeAt(0));
@@ -141,7 +146,7 @@ function makeSpellReliefs(T,scene){
       mesh.dispose();
       mesh.geometry.dispose();
       mesh.material.dispose();
-      map?.dispose();
+      if(map!==atlas)map?.dispose();
     }
     pools.clear();
   }

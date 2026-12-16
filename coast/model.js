@@ -292,6 +292,8 @@ function makeCoastArt(){
         return [key,u,v,...rest];
       });
       dressing.port.push(
+        ["mill",-94,-88,.28,1.18],["logpile",-88,-89,.64,1.1],["nets",-63,-125,-.54,1.16],
+        ["belfry",39,-114,.14,1.21],["cottage",46,-110,.19,.97,"chartHouse"],["cargo",51,-106,-.22,.95],
         ["mill",-109,49,-.41,1.13],["cottage",-123,55,.4,1.1,"chartHouse"],
         ["cottage",-128,44,-.16,.9,"chartHouse"],["logpile",-131,47,0,1.1],
         ["crane",-163,14,.85,1.32],["nets",-156,18,.31,1.14],["cargo",-160,19,.12,1.06],
@@ -320,7 +322,7 @@ function makeCoastArt(){
       const approaches=[...Coast.bridges,...Coast.piers].filter(b=>b.from===i.id||b.to===i.id);
       const nearDeck=(x,z,r)=>approaches.some(b=>x>=b.lowX-r&&x<=b.highX+r&&z>=b.lowZ-r&&z<=b.highZ+r&&
         b.points.slice(1).some((pt,j)=>distanceToSegment(x,z,b.points[j],pt)<b.width*.5+r));
-      const hunts=Coast.sites.filter(s=>s.home===i.id), buildings=[];
+      const hunts=[...Coast.sites.filter(s=>!s.nearRoute),...Coast.waypoints,...Coast.forges].filter(s=>s.home===i.id), buildings=[];
       const nearRoad=(x,z,d)=>corridors.some(([a,b])=>distanceToSegment(x,z,a,b)<d);
       const nearSite=(x,z,d)=>hunts.some(s=>(x-s.x)**2+(z-s.z)**2<d*d)||Math.hypot(x-Coast.warps[i.id][0],z-Coast.warps[i.id][1])<d;
       const occupied=(x,z,r)=>buildings.some(p=>(x-p.x)**2+(z-p.z)**2<(r+p.r)**2);

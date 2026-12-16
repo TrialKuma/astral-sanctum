@@ -1,19 +1,11 @@
 :where(.tide-art[data-miniature]){position:relative;overflow:hidden;display:block;aspect-ratio:1}
 .tide-art[data-miniature]{background:#06101b}
 .tide-art[data-miniature]::before{content:"";position:absolute;inset:var(--art-pad,4%);border-radius:inherit;background:url("./assets/grande-abilities.webp") var(--sx) var(--sy)/400% 400% no-repeat}
-.catalog-entry .tide-art[data-miniature]{position:absolute;top:0;width:80%;left:10%;border-radius:6%}
-.folio-paint .tide-art[data-miniature]{position:absolute;left:50%;top:41%;height:calc(100% - 67px);max-height:245px;width:auto;transform:translate(-50%,-50%);border-radius:50%;box-shadow:0 0 0 1px #c2a17073,0 0 0 4px #071820,0 0 0 5px #c2a17038}
-@container build (width < 750px){
- .folio-paint .tide-art[data-miniature]{height:76%;top:50%;left:12px;transform:translateY(-50%);z-index:0}
- .folio-paint .folio-caption{left:calc(26px + max(70px,19cqw));bottom:0;top:0;align-items:center}
- .folio-paint .folio-caption .load-dots{padding:0}
-}
-@container build (width < 435px){
- .folio-paint .folio-caption{flex-direction:column;justify-content:center;align-items:start;gap:4px}
- .folio-paint .folio-caption strong{line-height:1.25}
-}
 .tide-art:is([data-miniature="N01"],[data-miniature="N02"],[data-miniature="N04"],[data-miniature="N06"],[data-miniature="N07"],[data-miniature="R02"]){--art-pad:7%}
 .tide-art[data-miniature="R01"]::before{filter:brightness(1.18)}
+.tide-art[data-miniature^="H0"]::before{background-image:url("./assets/collection/haart-skills.webp");background-size:200% 200%}
 .weapon-icon{display:inline-block;flex:none;width:44px;aspect-ratio:1;vertical-align:middle;pointer-events:none}
 .weapon-icon{background:url("./assets/grande-gear.webp") no-repeat;background-size:300% 200%;filter:drop-shadow(0 1px 1px #000b)}
+.weapon-icon[data-weapon-art^="haart-"]{background-image:url("./assets/collection/haart-gear.webp");background-size:200% 100%}
+.weapon-icon[data-weapon-art="haart-wand"]{background-position:100% 0}
 .sigil>svg:first-child{filter:drop-shadow(0 1px 0 #0a172a75)}

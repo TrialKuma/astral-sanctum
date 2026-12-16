@@ -18,6 +18,7 @@ const ElementShaders={
     varying vec4 ink;
     varying vec3 params;
     uniform sampler2D flowMap,scarMap,pyroMap;
+    ${globalThis.HaartSurfaces?"uniform sampler2D haartMap;":""}
     #ifdef FX_EMISSION
       uniform float layerWeight;
     #endif
@@ -37,6 +38,7 @@ const ElementShaders={
       vec2 p=tex*2.-1.;
       float r=length(p), u=tex.x, v=tex.y;
       vec4 c=ink;
+      ${globalThis.HaartSurfaces&&typeof makeHaartArt==="function"?makeHaartArt.fragment:""}
       if(mode==1){ // smooth local radiance
         float x=max(0.,1.-r);
         c.a*=x*x*(1.+.58*x*x);

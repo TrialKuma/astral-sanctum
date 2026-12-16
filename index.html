@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="./coast/insignia.css">
   <link rel="stylesheet" href="./coast/grande.css">
   <link rel="stylesheet" href="./coast/battle-hud.css">
+  <link rel="stylesheet" href="./coast/v09.css">
 </head>
 <body class="playing">
 <main id="app">
@@ -24,27 +25,19 @@
       <div><small>折跃海图</small><h1>格朗德</h1></div>
       <span class="tier">阶位 <b id="atlasTier">1</b></span>
     </header>
-    <div class="atlas-tabs" role="tablist" aria-label="海图视图">
-      <button id="tab-zones" role="tab" aria-selected="true" aria-controls="zone-panel">岛屿航线</button>
-      <button id="tab-growth" role="tab" aria-selected="false" aria-controls="growth-panel" tabindex="-1">永久成长</button>
-      <button id="tab-deck" role="tab" aria-selected="false" aria-controls="deck-panel" tabindex="-1">配卡</button>
-    </div>
+    <nav class="atlas-tabs" aria-label="海图视图">
+      <button id="tab-zones" aria-current="page" aria-selected="true" aria-controls="zone-panel">岛屿航线</button>
+      <button id="tab-growth" aria-haspopup="dialog">角色</button>
+      <button id="tab-deck" aria-haspopup="dialog">配卡</button>
+    </nav>
     <div id="ledger-body" class="ledger-body">
-      <section id="zone-panel" role="tabpanel" aria-labelledby="tab-zones">
+      <section id="zone-panel" role="region" aria-labelledby="tab-zones">
         <div class="section-heading"><h2>目的地</h2><span id="atlas-seals"></span></div>
+        <nav id="expedition-list" hidden aria-label="独立区域"></nav>
         <div id="zone-list"></div>
           <div id="hunt-list" hidden></div>
       </section>
-      <section id="deck-panel" role="tabpanel" aria-labelledby="tab-deck" hidden>
-        <div class="section-heading"><h2>出战技能</h2><span id="deck-count"></span></div>
-        <div id="deck-slots"></div>
-        <div id="spell-library"></div>
-      </section>
-      <section id="growth-panel" role="tabpanel" aria-labelledby="tab-growth" tabindex="0" hidden>
-        <div class="section-heading"><h2>已获精华</h2><span>当前属性</span></div>
-        <div id="growth-list"></div>
-        <button id="btnResetSave" class="text-button" type="button">重置群岛存档</button>
-      </section>
+      <button id="btnResetSave" class="text-button" type="button">重置进度</button>
     </div>
     <footer class="ledger-foot">
       <div id="destination"><strong id="dest-name"></strong><p id="dest-note"></p><div id="dest-exits" role="group" aria-label="相邻猎区的步行路线"></div></div>
@@ -55,7 +48,7 @@
       </div>
       <div class="ledger-links">
         <button type="button" class="gm-launch" id="atlas-gm" aria-haspopup="dialog">GM 调试</button>
-        <a class="arena-link" href="./bestiary.html">猎物图鉴</a>
+        <a class="arena-link" id="bestiary-link" href="./bestiary.html">猎物图鉴</a>
         <a class="arena-link" id="spell-link" href="./vfx.html">战斗演示</a>
           <a class="arena-link" id="detail-switch" title="重新载入猎场，回到营地并保留已保存的进度">切换模型精度</a>
         <button id="change-hero" class="arena-link">切换主角</button>
@@ -72,6 +65,7 @@
     <div class="scale-mark" aria-hidden="true"><i></i>20 m</div>
     <div id="districts" aria-hidden="true"></div>
     <div id="tags" aria-label="地图上的目的地"></div>
+    <div id="beacon-pins" role="group" aria-label="源质信标"></div>
     <nav id="chart-controls" aria-label="海图视野">
       <button type="button" id="chart-wide" aria-pressed="false">展开地图</button>
       <button type="button" id="chart-out" aria-label="缩小地图">−</button>
@@ -94,12 +88,18 @@
           <svg viewBox="0 0 32 32"><path d="m3 8 9-4 8 4 9-4v20l-9 4-8-4-9 4zM12 4v20m8-16v20"/><path stroke-dasharray="1 4" d="M6 17q8-7 11 0t9-6"/></svg>
         </button>
         <button id="open-gm" aria-haspopup="dialog" title="GM 调试台 (F2)" aria-label="GM 调试台">GM</button>
+        <button id="reset-tool" class="progress-reset" aria-haspopup="dialog">重置进度</button>
       </nav>
-      <div id="quest" hidden><b></b><span></span></div>
+      <div id="quest" hidden><b></b><output id="field-law" hidden></output><span></span></div>
+      <button class="place-use" id="beacon-use" aria-label="信标传送" hidden>传送</button>
+      <button class="place-use" id="forge-use" hidden>锻造</button>
       <button id="station" hidden></button>
       <button id="speak" hidden></button>
-      <div id="bearing" hidden><i>➤</i><span></span></div>
-      <div id="awakening-banner" role="status" hidden><strong id="awaken-title"></strong><span id="awaken-sub"></span></div>
+      <div id="hunt-route">
+        <div id="bearing" hidden><i>➤</i><span></span></div>
+        <button id="resonate-use" hidden></button>
+      </div>
+      <div id="awakening-banner" role="status" hidden><i aria-hidden="true" hidden></i><strong id="awaken-title"></strong><span id="awaken-sub"></span></div>
       <div id="status-msg" role="status"></div>
       <div class="action-dock">
         <button id="weapon" hidden aria-label="换武器">
@@ -129,14 +129,24 @@
   <header><div><svg class="folio-rose" viewBox="-32 -32 64 64" aria-hidden="true"><circle r="24"/><circle r="29" stroke-dasharray="1.3 3.255"/><path transform="rotate(0) scale(1)" d="M0-32 5-11 0-5-5-11Z" fill="#eac178" stroke="none"/><path transform="rotate(45) scale(0.76)" d="M0-32 5-11 0-5-5-11Z" fill="#70b3ae" stroke="none"/><path transform="rotate(90) scale(1)" d="M0-32 5-11 0-5-5-11Z" fill="#eac178" stroke="none"/><path transform="rotate(135) scale(0.76)" d="M0-32 5-11 0-5-5-11Z" fill="#70b3ae" stroke="none"/><path transform="rotate(180) scale(1)" d="M0-32 5-11 0-5-5-11Z" fill="#eac178" stroke="none"/><path transform="rotate(225) scale(0.76)" d="M0-32 5-11 0-5-5-11Z" fill="#70b3ae" stroke="none"/><path transform="rotate(270) scale(1)" d="M0-32 5-11 0-5-5-11Z" fill="#eac178" stroke="none"/><path transform="rotate(315) scale(0.76)" d="M0-32 5-11 0-5-5-11Z" fill="#70b3ae" stroke="none"/><circle r="3" fill="currentColor"/></svg><h2 id="build-title">行装</h2><span id="build-tier"></span></div>
     <button data-act="close" aria-label="返回战斗" autofocus><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button>
   </header>
-  <nav aria-label="角色面板"><button data-build-tab="gear">属性与装备</button><button data-build-tab="deck">技能卡组</button><button data-act="edit" aria-haspopup="dialog" title="属性、技能与战斗公式 (F3)">战斗调校</button></nav>
+  <nav aria-label="角色面板"><button data-build-tab="gear">角色</button><button data-build-tab="deck">技能卡册</button><button data-build-tab="forge">锻造台</button></nav>
   <div id="build-body"></div>
+  <button id="reset-gear" class="progress-reset" aria-haspopup="dialog">重置进度</button>
+</dialog>
+<dialog id="reset-view" aria-labelledby="reset-title" aria-describedby="reset-hint">
+  <h2 id="reset-title">重置进度</h2>
+  <p id="reset-hint"></p>
+  <button data-reset="hero">重置当前角色进度</button>
+  <button data-reset="world">重置全部世界存档</button>
+  <button id="reset-cancel" autofocus>取消</button>
+  <button id="reset-confirm" hidden>确认重置</button>
 </dialog>
 <dialog id="spell-editor" aria-labelledby="tune-title"></dialog>
 <dialog id="gm-dialog" aria-labelledby="gm-title">
   <div class="gm-shell">
     <header class="gm-head">
       <div><h2 id="gm-title">GM 调试台</h2><p id="gm-session"></p></div>
+      <button type="button" class="gm-clock" data-open-tables>配置表</button>
       <button type="button" id="gm-spells" class="gm-clock" title="属性、技能与战斗公式 (F3)">战斗调校</button>
       <button type="button" id="gm-clock" class="gm-clock">运行计时</button>
       <button type="button" id="gm-close" class="gm-close" aria-label="收起调试台并继续试跑">×</button>
@@ -164,17 +174,19 @@
           <p class="gm-help">指令立即作用于本次试跑，重开可重复同一组初始条件。</p>
           <fieldset><legend>连招试跑</legend>
             <div class="gm-command-row"><button type="button" data-gm="combo">施法染色 · 佩剑击溃</button></div>
-            <p class="gm-help">训练冰蟹 1000 生命、32 韧性，固定位置，关闭对它的暴击。技能免耗，首次命中后自动普攻。释放首槽技能，点武器切换近战。击溃后按 Z 切回原武器，再次施法。</p>
+            <p class="gm-help">训练冰蟹 1000 生命、32 韧性，固定位置，关闭对它的暴击。技能免耗，首次命中后自动普攻。释放首槽技能，滑动切换近战。击溃后按 Z 切回原武器，再次施法。</p>
           </fieldset>
           <fieldset><legend>角色与珠槽</legend>
             <div class="gm-command-row">
               <button type="button" data-gm="recover">回满生命并清冷却</button>
-              <button type="button" data-gm="unlockCards">全开八卡与四槽</button>
+              <button type="button" data-gm="unlockCards">全开技能与四槽</button>
               <button type="button" data-gm="openGate">发放双印</button>
             </div>
             <div class="gm-command-row" id="gm-orb-tools">
+              <button type="button" data-orb="prism">虹珠 +1</button>
               <button type="button" data-gm="fillOrbs">补满珠槽</button><button type="button" data-gm="emptyOrbs">清空珠槽</button>
             </div>
+            <div class="gm-command-row"><button type="button" data-gm="resetDay">模拟跨日重置</button><button type="button" data-gm="grantMaterials">补充养成材料</button></div>
             <div class="gm-command-row"><label>精华 <select id="gm-resource"></select></label><label>数量 <input id="gm-quantity" type="number" min="0" max="100" value="1" step="1"></label><button type="button" data-gm="resource">设定数量</button></div>
           </fieldset>
           <fieldset><legend>战斗开关</legend><div class="gm-switches" id="gm-switches"></div></fieldset>
@@ -213,6 +225,9 @@
 <script src="./vendor/gltf.file.js"></script>
 <script src="./coast/autumn.js"></script>
 <script src="./coast/harbor-street.js"></script>
+<script src="./coast/config/tables-data.js"></script>
+<script src="./coast/config/table-codec.js"></script>
+<script src="./coast/region-entry.js"></script>
 <script src="./coast/grande.js"></script>
 <script src="./coast/spells.js"></script>
 <script src="./coast/guild-kit.js"></script>
@@ -230,12 +245,14 @@
 <script src="./coast/prism-lamp.js"></script>
 <script src="./coast/knibbs.js"></script>
 <script src="./coast/actors.js"></script>
+<script src="./coast/waypoint-art.js"></script>
 <script src="./coast/fauna.js"></script>
 <script src="./coast/harvest.js"></script>
 <script src="./coast/stag.js"></script>
 <script src="./coast/crustacea.js"></script>
 <script src="./coast/pelagic.js"></script>
 <script src="./coast/guardians.js"></script>
+<script src="./coast/progression.js"></script>
 <script src="./coast/hunt.js"></script>
 <script src="./coast/vfx/fields.js"></script>
 <script src="./coast/vfx/shaders.js"></script>
@@ -255,6 +272,7 @@
 <script src="./coast/build.js"></script>
 <script src="./coast/formula.js"></script>
 <script src="./coast/editor.js"></script>
+<script src="./coast/table-lab.js"></script>
 <script src="./coast/prologue.js"></script>
 <script src="./coast/app.js"></script>
 </body>

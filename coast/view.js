@@ -1,7 +1,7 @@
 "use strict";
 function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   const T=window.RiftFileThree;
-  const {runner,autumn}=library;
+  const {runner,autumn}=library,region=window.Grande?.region;
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:"high-performance"});
   renderer.setPixelRatio(Math.min(devicePixelRatio,library.detail==="full"?2:autumn?1.25:1.65));
   renderer.outputColorSpace=T.SRGBColorSpace;
@@ -91,16 +91,24 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     return port&&["trail","ground"].includes(part.kind)?terrainTiles(T,o):o;
   }
   const tiles=new Map(),landmarks=[],guides=[],frontProps=[];
-  const surfaceAt=makePortSurface(landscape.groups);
-  if(autumn)CoastFinish.surfaces(T,[portGrass,portPath,ground,trail],landscape,water,foam,tideClock);
-  const flora=autumn?CoastFinish.flora(T,scene,landscape,tideClock):null;
+  const surfaceAt=region?Coast.floor:makePortSurface(landscape.groups);
+  if(autumn&&!region)CoastFinish.surfaces(T,[portGrass,portPath,ground,trail],landscape,water,foam,tideClock);
+  const flora=autumn&&!region?CoastFinish.flora(T,scene,landscape,tideClock):null;
   const contacts=autumn?CoastFinish.contacts(T,scene,surfaceAt):null;
-  const season=autumn ? AutumnCoast.plant(T,scene,landscape,surfaceAt) : null;
-  const quay=autumn&&window.HarborStreet?.ground(T,scene,landscape,surfaceAt);
-  const pass=window.Prologue?.passage(T,scene,library.guild);
-  const city=window.GrandeCity?.build(T,scene,library,surfaceAt);
-  const curtain=window.GrandeCity?.curtain(T,scene,surfaceAt);
-  const people=window.GrandePeople?.build(T,scene,surfaceAt);
+  const season=autumn&&!region ? AutumnCoast.plant(T,scene,landscape,surfaceAt) : null;
+  const quay=autumn&&!region&&window.HarborStreet?.ground(T,scene,landscape,surfaceAt);
+  const pass=region?null:window.Prologue?.passage(T,scene,library.guild);
+  const city=region?null:window.GrandeCity?.build(T,scene,library,surfaceAt);
+  const curtain=region?null:window.GrandeCity?.curtain(T,scene,surfaceAt);
+  const people=region?null:window.GrandePeople?.build(T,scene,surfaceAt);
+  const expedition=region?.mount?.({T,scene,sun,hemi,detail:library.detail,renderer});
+  const shrines=window.createWaypointArt?.({T,scene,renderer,surfaceAt,detail:library.detail,onReady:()=>{dirty=true;}});
+  const pinLayer=document.getElementById("beacon-pins");
+  const beaconPins=pinLayer?Coast.waypoints.map(a=>{
+    const tag=document.createElement("button");tag.type="button";tag.dataset.beacon=a.id;tag.hidden=true;
+    tag.innerHTML="<i></i><span></span>";tag.lastChild.textContent=a.name;pinLayer.append(tag);
+    return {a,tag};
+  }):[];
   const silhouettes={mill:[4,12],beacon:[3.8,12],orrery:[3.5,9],belfry:[4.4,7],kiln:[3,5],cottage:[3.6,6],market:[3,4],sailShop:[3,4.9],chartHouse:[4,6.5],tideLight:[3.5,17.3],crane:[3,7]};
   const scenery=landscape.groups.map(mesh);
   for(const part of scenery)scene.add(part);
@@ -207,8 +215,9 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   }
   const pilot=runner?new T.Group():library.figure("pilot");pilot.scale.setScalar(1.12);scene.add(pilot);
   if(runner)scene.add(runner.actor);
-  const fauna=TideFauna.create(T);
+  const fauna=region?null:TideFauna.create(T);
   function spawn(site){
+    if(region)return region.spawn(T,site);
     if(site.home==="guild"&&site.resource)return GrandeCity.pickup(T,site.kind);
     if(site.skin&&window.GrandeFoes)return GrandeFoes.spawn(T,site);
     return fauna.spawn(site.id==="chime"&&site.kind==="bellcrab"||site.skin?{...site,isBoss:false}:site);
@@ -216,12 +225,12 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   // Keep inactive zones as simulation records. Prepare the nearest upcoming
   // mesh outside the viewport rather than spawning all districts at startup.
   const creatures=Array(Coast.sites.length).fill(null);
-  let queued=false,nextSpawn=-1;
+  let queued=false,nextSpawn=-1,spawnSite;
   function warmNext(){
     queued=false;
     const i=nextSpawn;
-    if(i>=0&&!creatures[i]){
-      const o=creatures[i]=spawn(Coast.sites[i]);
+    if(i>=0&&spawnSite&&!creatures[i]){
+      const o=creatures[i]=spawn(spawnSite);
       if(autumn)o.traverse(prepareShadow);
       if(o.isSkinnedMesh){
         renderer.compile(o,playCamera,scene);
@@ -382,7 +391,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     tells.set(m,mesh);
     return mesh;
   }
-  const gate=CoastFinish.tideGate(T,scene);
+  const gate=region?null:CoastFinish.tideGate(T,scene);
   const focus=new T.Vector3(),desired=new T.Vector3(),tmp=new T.Vector3();
   const faceNormal=new T.Vector3(0,0,1),slope=new T.Vector3();
   function groundMark(o,x,z,lift){
@@ -487,8 +496,9 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     port:[["南港",14,121],["西湾风场",-119,62],["东湾古礁",142,5],["北崖钟台",5,-125],["水幕观测台",...Grande.watch],["旧矿道",-98,-62]],
     guild:[["滑稽小黑屋",40,76],["十字集市",-68,-12],["小黑屋后巷",-110,94],["联合工会",111,-100],["钟楼",-64,-98],["铜轨作坊",140,-30],...Grande.plan.places.map(([x,z,name])=>[name,x,z])]
   };
+  if(region)placeNames[region.id]=region.places||[];
   const captions=document.getElementById("districts");
-  const districts=Array.from({length:placeNames.guild.length},()=>{
+  const districts=Array.from({length:Math.max(placeNames.guild.length,region?.places?.length||0)},()=>{
     const el=document.createElement("span");
     captions.append(el);return el;
   });
@@ -520,12 +530,12 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     const local=atlas && s.localAtlas, port=Coast.byId.get(s.localZone||"port");
     const chart=local?{minX:port.x-port.rx*1.1,maxX:port.x+port.rx*1.1,minZ:port.z-port.rz*1.1,maxZ:port.z+port.rz*1.1}:Coast.bounds;
     const tall=aspect<1;
-    const inCity=Math.abs(p.x-Grande.guildX)<Grande.plan.rx+5;
+    const inCity=!region&&Math.abs(p.x-Grande.guildX)<Grande.plan.rx+5;
     wideLimit=inCity?78:42;
     zoomTarget=Math.min(zoomTarget,wideLimit);
-    fieldWidth=inCity?(tall?18.8:43):(tall?17.6:38);
+    fieldWidth=tall?(region?.portraitWidth??Grande.plan.portraitWidth):inCity?43:38;
     zoom+=(zoomTarget-zoom)*(1-Math.exp(-dt*11));
-    const wideHeight=tall?fieldWidth/aspect:Math.max(20,fieldWidth/aspect);
+    const wideHeight=Math.max(tall ? (region?.portraitMinHeight??0) : (region?.landscapeMinHeight??20),fieldWidth/aspect);
     // A drag and its release keep the player's framing, even in V close-up.
     const close=useRunner&&!atlas?1-T.MathUtils.smoothstep(zoom,12,30):0;
     const minWidth=tall?T.MathUtils.lerp(8.8,16,T.MathUtils.smoothstep(zoom,7.2,21)):7.2;
@@ -601,6 +611,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     const t=s.time,rangeX=halfWidth+21,rangeZ=halfDepth+24;
     const inView=(x,z)=>Math.abs(x-focus.x)<rangeX&&Math.abs(z-focus.z)<rangeZ;
     tideClock.value=t;waveStrength.value=atlas?.16:1;
+    if(expedition?.update?.({game,s,p,atlas,dt,t,focus,camera,inView}))dirty=true;
     if(season)season(t,atlas,focus,inView);
     flora?.(focus,atlas,halfWidth,halfDepth);
     if(quay)quay.visible=!atlas;
@@ -616,6 +627,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       const mark=p.swing?.to;
       const elevation=mark&&s.time-p.swing.at<.55?surfaceAt(mark.x,mark.z)-hero.position.y:0;
       runner.update(s,elevation);
+      if(Grande.haart)sampleHaartSockets(s,runner);
       if(s.aim&&!s.aim.hand)s.aim.hand=runner.palm(s.aim.x-p.x,s.aim.z-p.z);
     }else{
       hero.position.set(p.x,Coast.floor(p.x,p.z)+(p.moving ? .045*Math.abs(Math.sin(t*15)) : 0),p.z);
@@ -623,13 +635,14 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       hero.rotation.order="YXZ";hero.rotation.y=Math.atan2(p.dirX,p.dirZ);hero.rotation.x=p.roll>0?(1-p.roll/.27)*Math.PI*2:0;
     }
     windowCenter.value.copy(hero.position);
-    drawReach(p,game.weapons[s.weapon].range,cameraHeight/height,atlas||!!s.aim);
+    drawReach(p,game.stats().range,cameraHeight/height,atlas||!!s.aim);
     bloom.value=.5+.10*Math.sin(s.time*3.8);
     for(const {rose,cx,cz} of roses)rose.visible=!atlas&&Math.hypot(p.x-cx,p.z-cz)<Coast.spring.radius;
     pass?.(game,atlas);
     // A still atlas can sleep once every visible countryside tile has arrived.
     if(city?.(s,atlas,dt,halfWidth,halfDepth+lead,focus))dirty=true;
     curtain?.(s,atlas,dt);people?.(s,atlas,dt);
+    shrines?.update(s,dt,atlas?null:game.zone(),inView);
     // Keep the tell of the current attack visible behind the fish market.
     const prey=atlas?null:game.target();
     const sight=quarry.value;
@@ -675,14 +688,18 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     groundMark(heroRing,p.x,p.z,.26);heroRing.scale.setScalar(atlas?1.9:1.05);
     heroRing.visible=!useRunner||close<.5||!!s.aim||atlas;
     const crab=game.harbor;
-    shellGlow.visible=!atlas&&game.available(crab)&&crab.broken>0;
+    shellGlow.visible=!region&&!atlas&&game.available(crab)&&crab.broken>0;
     if(shellGlow.visible){groundMark(shellGlow,crab.x,crab.z,.27);shellGlow.scale.setScalar(2.15+.12*Math.sin(t*7));}
-    gate(game);
+    gate?.(game);
     for(const {b,line} of mapRoutes)line.visible=atlas&&!local&&(b.from===selection||b.to===selection);
     // The terrain needs room for large tiles, but distant skinned meshes would
     // otherwise stay in the shadow pass long after leaving the camera.
     let nextRange=Infinity;
     nextSpawn=-1;
+    if(creatures.length!==s.mobs.length){
+      for(const o of creatures.splice(Coast.sites.length))if(o?.parent)scene.remove(o);
+      creatures.length=s.mobs.length;
+    }
     for(let j=0;j<creatures.length;j++){
       const m=s.mobs[j];
       let o=creatures[j];
@@ -692,14 +709,15 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
           m.z-focus.z>-halfDepth-pad && m.z-focus.z<halfDepth+pad*2){
         if(!o)o=creatures[j]=spawn(m.site);
         if(!o.parent)scene.add(o);
-        if(m.site.resource&&m.site.home==="guild"){
+        if(region)region.updateMob(o,m,t,surfaceAt(m.x,m.z),height/cameraHeight);
+        else if(m.site.resource&&m.site.home==="guild"){
           const wobble=m.flash*Math.sin(52*t)*.42;
           o.rotation.z=wobble;
           o.position.set(m.x,surfaceAt(m.x,m.z),m.z);
           o.scale.setScalar(falling?Math.max(.001,1-(t-m.fall)/.38):1);
         }else if(m.site.skin&&window.GrandeFoes)GrandeFoes.update(o,m,t,surfaceAt(m.x,m.z),height/cameraHeight);
         else fauna.update(o,m,t,surfaceAt(m.x,m.z),height/cameraHeight);
-        if(m.site.kind==="tree"){
+        if(!region&&m.site.kind==="tree"){
           // Project the torso onto the plane through the trunk. Include
           // the depth of the outer leaf fans in the upper limit.
           const size=m.site.size,front=m.z-p.z,slope=camOffset[1]/camOffset[2];
@@ -714,9 +732,11 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       }else if(o?.parent)scene.remove(o);
       else if(!atlas&&!o&&game.available(m)){
         const range=Math.max(Math.abs(m.x-focus.x)-halfWidth,Math.abs(m.z-focus.z)-halfDepth);
-        if(range<18&&range<nextRange){nextRange=range;nextSpawn=j;}
+        if(range<18&&range<nextRange){nextRange=range;nextSpawn=j;spawnSite=m.site;}
       }
-      const mark=symbols[j];mark.visible=atlas&&game.available(m);
+      const mark=symbols[j];
+      if(!mark)continue;
+      mark.visible=atlas&&(game.available(m)||m.awaitClear);
       if(mark.visible){mark.position.set(m.x,Coast.floor(m.x,m.z)+2.7,m.z);mark.scale.setScalar(m.site.seal||m.site.type==="warden"?1.85:.8);}
     }
     if(nextSpawn>=0&&!queued){
@@ -797,6 +817,16 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     if(local){
       const pt=pos(p.x,hero.position.y+1.5,p.z);
       position.style.left=pt.x+"px";position.style.top=pt.y+"px";
+      placed.push(pt);
+    }
+    if(local)for(const {a,tag} of beaconPins){
+      const pt=pos(a.x,Coast.floor(a.x,a.z)+.15,a.z);
+      tag.hidden=a.home!==s.localZone||pt.x<0||pt.y<0||pt.x>width||pt.y>height;
+      if(tag.hidden)continue;
+      const lit=!!s.beacons[a.id],enabled=game.canTeleport(a.id);
+      tag.classList.toggle("lit",lit);tag.setAttribute("aria-disabled",String(!enabled));
+      tag.title=tag.ariaLabel=a.name+" · "+(!lit?"尚未点亮":enabled?"传送":"暂不可传送");
+      tag.style.left=pt.x+"px";tag.style.top=pt.y+"px";
       placed.push(pt);
     }
     if(atlas)(local?s.huntList:Coast.islands).forEach((i,j)=>{

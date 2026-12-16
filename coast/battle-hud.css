@@ -145,14 +145,14 @@
   text-shadow:0 1px 1px #07151f;
 }
 .vessel>strong svg{width:12px;height:12px;fill:currentColor}
-.vessel>strong .uses{font:7px/1 "Segoe UI Symbol",sans-serif;color:#dce9f2;letter-spacing:.85px;margin-right:1px}
 .vessel>strong u{color:#ffe98e;font-size:11px;text-decoration:none}
 .vessel>strong:has(u){
   position:relative;left:50%;transform:translateX(-50%);
   margin:0 0 17px;max-width:124px;
 }
 .vessel>strong:has(u) u{overflow:hidden;text-overflow:ellipsis}
-.vessel:has(>strong u)>div b,.vessel.compact>div b{width:100%;text-align:center}
+.vessel.separate-reward:not(:has(>strong u))>strong{margin:0 auto 17px}
+.vessel.separate-reward>div b,.vessel:has(>strong u)>div b,.vessel.compact>div b{width:100%;text-align:center}
 .vessel.focused>div{box-shadow:0 0 0 1px #fff9,0 1px 2px #05111b66}
 .recharge{
   position:absolute;top:0;left:0;
@@ -181,3 +181,7 @@
 @media (prefers-reduced-motion:reduce){
   #weapon .switch-arm,#weapon .switch-arm::before,#weapon .weapon-icon,#weapon .switch-mark{transition:none}
 }
+#play-hud #weapon:disabled{pointer-events:none;opacity:1}
+#weapon:disabled :is(.switch-mark,#secondary-arm){display:none}
+#weapon[data-stance="trick"] #primary-arm{box-shadow:0 0 14px #b764ff,inset 0 0 14px #5e239c}
+#weapon[data-stance="ice"] #primary-arm{box-shadow:0 0 14px #6fdfff,inset 0 0 14px #156188}

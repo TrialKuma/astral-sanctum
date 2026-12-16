@@ -26,10 +26,16 @@ function makeCombatArt(api){
   // The ribbon follows the posed tip and spine, including during strafing.
   // Interpolate around the shoulder to avoid straight chords at low FPS.
   function blade(e){
+    if(e.ice){
+      const a=fade(e.t,.052,.24),f=heading(e),l=side(e),o=pos(e,1.1);
+      const cut=u=>add(add(add(o,f,e.reach*(.51+.46*sin(PI*u)+e.t)),l,(u-.5)*3.6),up,(u-.5)*e.side);
+      thread(glow,24,cut,u=>.38*sin(PI*u),0x48baff,a*.8);
+      thread(shine,24,cut,u=>.085*sin(PI*u),0xc7ffff,a);
+    }
     const trace=e.trail;
     if(!trace?.length)return;
     const now=e.at+e.t,tip=trace.at(-1).tip,alpha=fade(e.t,.042,.197);
-    const pigment=ric?(e.side>0?purple:orchid):(e.side>0?0xf8ad54:0xffdb93);
+    const pigment=e.ice?0x84e5ff:ric?(e.side>0?purple:orchid):(e.side>0?0xf8ad54:0xffdb93);
     if(!alpha)return;
     if(trace.length<2){
       streak(shine,tip,trace[0].base,.082,ivory,alpha);
@@ -97,9 +103,10 @@ function makeCombatArt(api){
   }
   // The field, skill preview and hand trails share the same hero and palette.
   const hero=globalThis.window?.Grande?.hero,ric=hero==="ric",knibbs=hero==="knibbs";
+  const haart=hero==="haart"&&typeof makeHaartArt==="function"?makeHaartArt(api):null;
   const hues=ric?[0,0xff562c,0,0x6ae5ff,0xb976ff,0xdf88ff,0x8bafff,0xca7bff]:
     knibbs?[0xff8033,0,jade,0xffbc46,0xffcc68,0xff9538,0xff6419,0xffc45a]:colors;
-  const tint=i=>hues[i]||gold;
+  const tint=i=>haart?.tint(i)||hues[i]||gold;
   const purple=0xbc7aff,orchid=0xf6c4ff,ink=0x39155f,cyan=0x95faff;
   function charmPaper(p,r,angle,a){
     sprite(solid,p,r*.42,r,angle,ivory,a,19);
@@ -309,11 +316,55 @@ function makeCombatArt(api){
   }
   // The chain of four ricochets has one primary projectile per trigger
   // pull. Only its terminal split branches across the other affected targets.
+  function ricochet(source,path,t,D){
+    if(!path||t<0||t>D+.155)return;
+    const nodes=path.nodes.map(n=>pos(n,n.y)),m=path.target;
+    const points=[source,...nodes,pos(m,Math.min(1.98,m.site.size*1.04))];
+    const clocks=[0,.31,.67,1],u=sat(t/D),a=fade(t,D,D+.155);
+    muzzle(source,unit(sub(points[1],source)),t,purple,.81);
+    for(let j=0;j<3&&u>=clocks[j];j++){
+      const v=sat((u-clocks[j])/(clocks[j+1]-clocks[j]));
+      const start=points[j],end=blend(start,points[j+1],v);
+      const k=a*(1-.34*(u-clocks[j]));
+      streak(glow,start,end,.58,0x902dff,k);
+      streak(solid,start,end,.176,0x842aff,k);
+      streak(shine,start,end,.069,0xffc658,k);
+      if(v<1||j===2){
+        light(glow,end,.92,purple,a*.88);
+        flare(end,.39+j*.12,ivory,a,t*16);
+      }else{
+        flare(end,.7,gold,k,PI*.25);
+      }
+    }
+  }
+  function refraction(e){
+    const p=pos(e,e.y),a=1-sat(e.t/e.life);
+    light(glow,p,1.15,purple,a);
+    flare(p,.92,gold,a,.7);
+    for(let j=0;j<6;j++){
+      const n=add(mul(frame.right,cos(j*1.047)),frame.top,sin(j*1.047));
+      streak(shine,add(p,n,.26*(1-a)),add(p,n,.77*(1-a)),.046,j%2?gold:orchid,a);
+    }
+  }
   function salvo(e){
     const {sk}=e,count=sk.hits||1,interval=sk.interval||0,hit=sk.delay||.12;
     const f=heading(e),l=side(e),o=pos(e,1.55),half=sk.angle*PI/360;
     const list=e.targets||[];
     for(let j=0;j<count;j++){
+      if(e.paths){
+        const p=e.origins?.[j]||e.gatherPoint||add(o,f,.92);
+        const path=e.paths[j],t=e.t-j*interval;
+        ricochet(p,path,t,Math.max(.001,hit));
+        if(path&&t>=hit&&t<hit+.12){
+          const from=pos(path.target,1.16);
+          for(const m of list)if(m!==path.target){
+            const to=pos(m,1.04*m.site.size);
+            thread(shine,10,u=>add(blend(from,to,u),up,.4*sin(PI*u)),
+              u=>.095*sin(PI*u),gold,1-(t-hit)/.12);
+          }
+        }
+        continue;
+      }
       const start=j===0?min(hit*.82,e.releaseAt??e.drawLead??.071):0;
       const D=max(.001,hit-start),t=e.t-j*interval-start;
       if(t<0)break;
@@ -513,6 +564,22 @@ function makeCombatArt(api){
   function pulse(e){
     const {eye,top,right}=frame,t=e.t,D=e.duration,tip=pos({x:e.X,z:e.Z},e.y);
     const source=e.origin||add(pos(e,1.62),heading(e),1.4);
+    if(e.trick)return ricochet(source,e.trick,t,D);
+    if(e.path==="hitscan"){
+      const a=fade(t,.014,.145),d=unit(sub(tip,source));
+      muzzle(source,d,t,0xff8423,1.27);
+      streak(glow,source,tip,.64,0xff5711,a);
+      streak(solid,source,tip,.178,0xff8f19,a);
+      streak(shine,source,tip,.092,ivory,a);
+      light(glow,tip,1.4,0xff771c,a);
+      flare(tip,1.08,0xffd977,a,t*13);
+      for(let i=0;i<8;i++){
+        const n=add(mul(right,cos(i*2.4)),top,sin(i*2.4));
+        const r=(.52+.69*rng(i+5))*out(t/.155);
+        streak(shine,add(tip,n,.4*r),add(tip,n,r),.072,i%2?gold:ivory,a);
+      }
+      return;
+    }
     if(e.path==="straight"||hero)return straight(source,tip,t,D,e.weapon==="spear");
     const axis=unit(sub(tip,source)),n=unit(cross(eye,axis)),u=sat(t/D);
     const arcHeight=min(.72,.118*hypot(...sub(tip,source)));
@@ -1342,7 +1409,7 @@ function makeCombatArt(api){
   const sail={ink:0x282453,edge:0xff593a,fire:0xffdb87,height:1.19,reach:1.01};
   const rift={ink:0x240d41,edge:0xe332ab,fire:0x89faff,height:1.44,reach:1.38};
   const clock={ink:0x341622,edge:0xff8126,fire:0xafffff,height:1.26,reach:.39};
-  const salvos={ray:shoal,snail:pearl,brute:bell,keeper:bell,warden:dusk,skipper:sail,rift,clock};
+  const salvos={ray:shoal,snail:pearl,jelly:pearl,brute:bell,keeper:bell,warden:dusk,skipper:sail,rift,clock};
   const sourceKind=site=>site.skin||(site.isBoss?site.type:site.kind);
   const marks=new WeakMap(),landings=[];
 
@@ -1820,7 +1887,8 @@ function makeCombatArt(api){
     const t=s.time;
     sources.clear();
     landings.length=0;
-    if(hero){handLight(s);barrier(s);}
+    if(haart)haart.field(s);
+    else if(hero){handLight(s);barrier(s);}
     for(const m of s.mobs||[]){
       if(s.shots?.length&&m.site.ranged)sources.set(m.site.id,m.site);
       if(m.site.skin)guildCast(m,t);
@@ -1836,6 +1904,7 @@ function makeCombatArt(api){
       enemy(pos(o,h),d,kind,o.homing,t,min(1.79,max(0,age)*(o.speed??hypot(o.dx,o.dz))));
     }
     for(const drop of s.drops||[]){
+      if(drop.kind)continue;
       const c=RGB(Coast.resources[drop.loot].color),a=t-drop.spawnAt;
       if(drop.life>.12&&s.player){essence(drop,s.player,c);continue;}
       const h=.84+.2*sin(t*6)+.6*sin(PI*sat(a/.29));
@@ -1856,12 +1925,12 @@ function makeCombatArt(api){
       }
     }
   }
-  const handlers={pulse,wandArc,blade,spear,contact,vortex,fan,meteor,blast,burn,residue,thorns:spines,shatter:spines,evade,
+  const handlers={pulse,refraction,wandArc,blade,spear,contact,vortex,fan,meteor,blast,burn,residue,thorns:spines,shatter:spines,evade,
     break:scatter,ward,gain,wound:enemyHit,release:scatter,ring:scatter,
     bolt(e){
       const p=pos(e,.57),q=groundAt([e.X,0,e.Z],.41),d=sub(q,p);
       const f=sat(e.t/e.life);
       enemy(blend(p,q,f),unit(d),"ray",false,e.t,min(1.79,hypot(...d)*f));
     }};
-  return {draw(e){handlers[e.kind]?.(e);},field,ric,tint,charm,seal,compression,heavyShot,heavyImpact};
+  return {draw(e){handlers[e.kind]?.(e);},field,intercept:haart?.draw,ric,tint,charm,seal,compression,heavyShot,heavyImpact};
 }

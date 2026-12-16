@@ -1,0 +1,310 @@
+"use strict";
+// Shared by the offline game and the Node compiler. CSV is the source of truth.
+function makeCoastTables(){
+  const keys=["skills","weapons","formulas","monsters"],heroes={knibbs:"N",ric:"R",haart:"H"};
+  const palettes={knibbs:["fire","wind","earth"],ric:["dark","ice","fire"],haart:["dark","earth","wind"]};
+  const names={skills:"技能",weapons:"武器",formulas:"公式",monsters:"怪物"};
+  const fixedSkills=["N01","N02","N03","N04","N05","N06","N07","R01","R02","R03","R04","R05","R06","H01","H02","H03","H04"];
+  const fixedWeapons={NW1:["knibbs","wand"],NW2:["knibbs","blade"],RW1:["ric","blade"],RW2:["ric","spear"],HW1:["haart","wand"],HW2:["haart","blade"]};
+  const extras=["return","exploit","weakBreak","sunder","quick"];
+  const passives=["starter","draw","prism","burst"];
+  const traits=["breakDamage","weakDamage","orbs","magic","poise","critDamage","recovery"];
+  const materials=["alloy","eastSteel","marketSeal","scroll","fire","wind","earth","ice","dark"];
+  const int=(low,high)=>[low,high,true],num=(low,high)=>[low,high,false];
+  const word=n=>({limit:n}),pick=(...values)=>({values});
+  const col=(key,label,check)=>({key,label,check});
+  const owner=col("hero","所属角色",pick(...Object.keys(heroes)));
+  const detail=col("description","玩家端一句话简述",word(90));
+  const skills=[
+    col("id","技能ID",pick(...fixedSkills)),owner,col("name","技能名称",word(18)),col("maxLevel","最高等级",int(1,99)),
+    col("cost","耗珠配方",word(48)),col("elements","伤害元素",word(48)),col("type","物理标签",pick("blunt","pierce","slash")),
+    col("shape","指示器形状",pick("circle","line","fan","self")),col("range","射程(m)",num(0,35)),
+    col("radius","半径(m)",num(0,35)),col("width","宽度(m)",num(0,20)),col("angle","扇角(°)",num(0,179)),
+    col("speed","飞行弹速(m/s)",num(0,200)),col("delay","前摇延迟(s)",num(.03,10)),col("hits","段数(hits)",int(1,121)),
+    col("interval","段间隔(s)",num(0,10)),col("duration","持续时长(s)",num(0,60)),
+    col("recovery","施法后摇(s)",num(0,5)),col("heat","染色持续(s)",num(.1,60)),
+    col("baseDamage","Lv1攻击力",num(0,1e6)),col("atkGrowth","每级攻击成长",num(0,1e5)),
+    col("breakPower","Lv1击溃力",num(0,1e5)),col("breakGrowth","每级击溃成长",num(0,1e4)),
+    col("stars","自带暴击星(★)",int(0,10)),col("ignoreDefense","无视防御",int(0,1)),
+    col("push","击退(m)",num(0,15)),col("pull","牵引(m/s)",num(0,35)),
+    col("status","附加状态",pick("none","barrier","slow","root")),col("statusTime","状态时长(s)",num(0,60)),
+    col("slowSpeed","减速后移速(m/s)",num(0,4.2)),col("haste","佩剑攻速(%)",num(0,500)),
+    col("brokenBonus","击溃追伤(%)",num(0,10000)),
+    ...[1,2,3].flatMap(i=>[col("effect"+i,"觉醒"+i+"效果",pick(...extras)),col("value"+i,"觉醒"+i+"参数",num(0,1000)),
+      col("level"+i,"觉醒"+i+"解锁等级",int(1,99)),col("casts"+i,"觉醒"+i+"施放次数",int(1,99999))]),
+    col("passive","常驻珠子被动",pick("none",...passives)),col("color","被动颜色",pick("none","fire","wind","earth","ice","dark")),
+    col("amount","被动参数",num(0,1000)),detail
+  ];
+  const weapons=[
+    col("id","武器ID",pick(...Object.keys(fixedWeapons))),owner,col("name","武器名称",word(18)),
+    col("slot","槽位",pick("wand","blade","spear")),col("type","伤害类型",pick("pierce","slash","blunt","magic")),
+    col("mult","普攻倍率(%)",num(0,1e8)),col("breakScale","击溃倍率(%)",num(0,1e4)),col("magic","魔力加成(%)",num(-99,9900)),
+    col("range","攻击距离(m)",num(.5,35)),col("interval","基础攻击间隔(s)",num(.04,16)),col("windup","出手前摇(s)",num(.01,5)),
+    col("hitStop","命中顿帧(ms)",num(0,500)),col("boltSpeed","弹道速度(m/s)",num(0,200)),
+    col("pierceCount","贯穿数",int(1,20)),col("dye","染色值",num(0,1000)),
+    ...[["crit","暴击"],["defense","防御"],["speed","迅捷"]].flatMap(([k,n])=>[
+      col(k,"初始"+n+"★",int(0,10)),col(k+"Max","最大"+n+"★",int(0,10))]),
+    col("craft","打造所需BOSS材料",pick("none",...materials)),col("craftQty","打造数量",int(0,9999)),
+    col("cost","单次改造材料",pick(...materials)),col("costQty","改造数量",int(1,9999)),
+    ...[1,2,3,4].flatMap(i=>[col("trait"+i,"词条"+i+"类型",pick("none",...traits)),
+      col("start"+i,"词条"+i+"初始值",num(0,1000)),col("max"+i,"词条"+i+"上限",num(0,1000)),col("step"+i,"词条"+i+"步长",num(0,1000))]),detail
+  ];
+  // Display name, validation bounds and unit are schema, never hidden gameplay defaults.
+  const specs={};
+  const rule=(key,name,unit,check)=>specs[key]={name,unit,check};
+  for(const [k,n] of [["crit","暴击率"],["evasion","闪避率"],["block","格挡率"],["blockAmount","格挡减免"]]){
+    rule(k+"K",n+"点数尺度","点",num(.0001,1e9));
+    rule(k+"Factor",n+"低段系数","倍率",num(0,10));
+    rule(k+"Power",n+"低段指数","指数",num(.001,1));
+    if(k==="crit"||k==="evasion"){
+      rule(k+"Pivot",n+"分段点","换算值",num(0,1e9));
+      rule(k+"HighFactor",n+"高段系数","倍率",num(0,10));
+      rule(k+"HighPower",n+"高段指数","指数",num(.001,1));
+      rule(k+"Offset",n+"高段偏移","比例",num(0,1));
+    }
+    rule(k+"Cap",n+"硬上限","%",num(0,100));
+  }
+  for(const [k,n] of [["resist","全抗减伤"],["swift","移速加成"],["super","超暴击率"]]){
+    rule(k+"K",n+"半饱和点","点",num(.0001,1e9));
+    rule(k+"Soft",n+"渐近值","%",num(0,1000));
+    rule(k+"Cap",n+"硬上限","%",num(0,k==="swift"?1000:100));
+  }
+  for(const [key,name,unit,check] of [
+    ["gatherDaily","采集物每日次数","次",int(1,10)],["normalDaily","普通怪每日次数","次",int(1,10)],
+    ["packDaily","怪群每日次数","次",int(1,10)],["bossDaily","领主及首领每日次数","次",int(1,10)],
+    ["resetHour","本地刷新整点","时",int(0,23)],["gatherWait","采集物刷新","秒",num(.1,3600)],
+    ["normalWait","普通怪刷新","秒",num(.1,3600)],["bossWait","领主及首领刷新","秒",num(.1,3600)],
+    ["beaconRadius","信标激活半径","米",num(.5,12)],["travelTime","信标传送时长","秒",num(.05,3)],
+    ["pickupRadius","核心拾取距离","米",num(.3,8)],["forgeRadius","锻造台交互距离","米",num(.5,10)],
+    ["skillCrit","技能每颗暴击星","百分点",num(0,100)],["weaponCrit","武器每颗暴击星","百分点",num(0,100)],
+    ["weaponDefense","武器每颗防御星","百分点",num(0,30)],["weaponSpeed","武器每颗迅捷星","攻速%",num(0,100)],
+    ["weaponDefenseCap","武器星级防御上限","%",num(0,95)],["magicBase","角色基础魔力","点",num(1,100000)],
+    ["magicPerPoint","每点魔力强化","%",num(0,100)],["breakPerPoint","每点击溃力增加","点",num(0,100)],
+    ["scrollBase","卡片首次升级残卷","份",int(0,100)],["scrollStep","每级额外残卷","份",int(0,100)],
+    ["coreBase","卡片首次升级同色核心","枚",int(0,100)],["coreStep","每级额外同色核心","枚",int(0,100)],
+    ["eliteScroll","精英残卷","份",int(1,100)],["lordScroll","首领残卷","份",int(1,100)],
+    ["coreDrop","精英及首领同系核心","枚",int(1,100)],["metalDrop","领主锻材","份",int(1,100)],
+    ["bagCopies","洗牌袋每色基础珠数","颗",int(1,50)],["heroInterval","角色基准攻击间隔","秒",num(.1,5)]
+  ])rule(key,name,unit,check);
+  const formulas=[col("id","参数ID",pick(...Object.keys(specs))),col("name","策划名称",word(40)),col("value","数值",num(0,1e12)),col("unit","单位",word(16))];
+  const monsters=[
+    col("id","怪物ID",word(56)),col("area","区域",word(24)),col("ring","圈层",word(32)),col("name","名称",word(30)),
+    col("hp","生命值",int(1,1e10)),col("poise","韧性",int(1,1e7)),col("power","单次伤害",int(0,1e7)),
+    col("heavyMult","重击倍率",num(0,1000)),col("element","元素属性",pick("fire","wind","ice","earth","dark","none")),
+    col("interval","普攻间隔(s)",num(.05,60)),
+    col("formation","编组模式",pick("swarm","retinue","solo")),col("count","同点怪数",int(1,6))
+  ];
+  const schema={skills,weapons,formulas,monsters};
+  function csv(src){
+    const body=src.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n");
+    if(!body.trim()||body.includes("\uFFFD")||body.includes("\0"))throw Error("请另存为 CSV UTF-8");
+    let cell="",row=[],quote=false,end=false,rows=[];
+    for(let i=0;i<=body.length;i++){
+      const c=i===body.length?"\n":body[i];
+      if(quote){
+        if(c!=='"')cell+=c;
+        else if(body[i+1]==='"'){cell+='"';i++;}
+        else{quote=false;end=true;}
+      }else if(c===","||c==="\n"){
+        row.push(cell.trim());cell="";end=false;
+        if(c==="\n"){if(row.some(Boolean))rows.push(row);row=[];}
+      }else if(c==='"'&&!cell&&!end)quote=true;
+      else if(end||c==='"')throw Error("第 "+(rows.length+1)+" 行引号位置错误");
+      else cell+=c;
+    }
+    if(quote)throw Error("最后一行缺少闭合引号");
+    return rows;
+  }
+  function decode(def,v,caption){
+    if(!v)throw Error(caption+" 不能为空");
+    if(Array.isArray(def.values)){
+      if(!def.values.includes(v))throw Error(caption+" 可选 "+def.values.join(" / "));
+      return v;
+    }
+    if(def.limit){
+      if(v.length>def.limit||/^[=+\-@]|[<>\x00-\x1f]/.test(v))throw Error(caption+" 需为不超过 "+def.limit+" 字的纯文本");
+      return v;
+    }
+    const [lo,hi,whole]=def;
+    if(!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v)||!Number.isFinite(+v)||+v<lo||+v>hi||whole&&!Number.isInteger(+v))
+      throw Error(caption+" 需要 "+lo+"–"+hi+(whole?" 的整数":" 的数值"));
+    return Number(v);
+  }
+  function checkSkill(r){
+    if(r.id[0]!==heroes[r.hero])throw Error("所属角色与技能 ID 不符");
+    for(const k of ["cost","elements"]){
+      const colors=r[k].split("+");
+      if(colors.length>4||colors.some(c=>!palettes[r.hero].includes(c))||k==="elements"&&new Set(colors).size!==colors.length)
+        throw Error(k==="cost"?"配方须为角色可用的 1–4 颗珠，用 + 连接":"伤害元素必须有效且不重复");
+    }
+    if(r.shape==="self"?r.range!==0:r.range<.5&&!(r.id==="R06"&&r.shape==="circle"&&r.range===0))throw Error("检查自身技和定向技的射程");
+    if((r.shape==="circle"||r.shape==="self")&&r.radius<.1||r.shape==="line"&&(r.width<.1||r.speed<1)||r.shape==="fan"&&r.angle<1)throw Error("请填写指示范围及直线弹速");
+    for(const [key,min] of [["interval",.05],["duration",.05],["radius",.1],["width",.1],["speed",1],["angle",1]]){
+      if(r[key]&&r[key]<min)throw Error("非零数值低于引擎范围 · "+key+" 最低 "+min);
+    }
+    if(r.status==="barrier"&&(r.statusTime<.05||r.duration&&r.duration!==r.statusTime))throw Error("障壁只需填写状态时长，持续时长填 0，状态至少 0.05 秒");
+    if(r.hits>1&&r.interval<.05)throw Error("多段命中需填写至少 0.05 秒段间隔");
+    if((r.status==="none")!==(r.statusTime===0)||r.status==="slow"&&!r.slowSpeed||r.status==="root"&&r.slowSpeed)
+      throw Error("检查附加状态、秒数和减速后移速");
+    if(r.haste>0&&r.status!=="barrier")throw Error("佩剑加速须配置障壁");
+    if(r.status==="barrier"&&r.shape!=="self")throw Error("障壁的指示形状须为 self");
+    if(r.pull>0&&(!["circle","self"].includes(r.shape)||!r.duration||r.status==="barrier"))throw Error("牵引须为有持续时长的圆形场地");
+    if(r.shape==="line"&&r.hits>24)throw Error("直线弹道最多 24 段");
+    const seen=new Set();
+    for(let j=1;j<=3;j++){
+      const id=r["effect"+j],val=r["value"+j],lv=r["level"+j];
+      if(seen.has(id)||lv>r.maxLevel||j>1&&lv<=r["level"+(j-1)])throw Error("请检查觉醒效果是否重复、等级是否递增且不超过最高等级");
+      seen.add(id);
+      if(id==="return"&&(!Number.isInteger(val)||val<1||val>10)||["sunder","quick"].includes(id)&&val>100)throw Error("觉醒"+j+" 参数超出范围");
+    }
+    if(["starter","draw"].includes(r.passive)?!palettes[r.hero].includes(r.color):r.color!=="none")throw Error("被动颜色与角色或被动类型不匹配");
+    if(["starter","burst"].includes(r.passive)&&(!Number.isInteger(r.amount)||r.amount<1||r.amount>10)||r.passive==="prism"&&r.amount>100||r.passive==="none"&&r.amount!==0)throw Error("被动参数不合法");
+  }
+  function checkWeapon(r){
+    const [hero,slot]=fixedWeapons[r.id];
+    if(r.hero!==hero||r.slot!==slot)throw Error("角色或动作槽与武器 ID 不符");
+    if((slot!=="blade"&&r.boltSpeed<1)||(slot==="blade"&&r.boltSpeed))throw Error("远程弹速至少 1，近战填 0");
+    if(r.slot!=="spear"&&r.dye)throw Error("染色值只用于咒符，其余武器填 0");
+    if((r.craft==="none")!==(r.craftQty===0)||r.id.endsWith("2")===(r.craft==="none"))throw Error("副武器须有打造材料及数量，主武器填 none 和 0");
+    for(const k of ["crit","defense","speed"])if(r[k]>r[k+"Max"])throw Error("初始星级超过上限");
+    const seen=new Set();
+    for(let j=1;j<=4;j++){
+      const id=r["trait"+j],a=r["start"+j],b=r["max"+j],c=r["step"+j];
+      if(id==="none"){if(a||b||c)throw Error("空词条请填 0");continue;}
+      if(seen.has(id)||a>b||!c||b>100&&["recovery","orbs"].includes(id))throw Error("词条 "+j+" 重复、范围或步长不正确");
+      seen.add(id);
+    }
+  }
+  function read(kind,source){
+    const rows=csv(source),header=rows.shift(),cols=schema[kind],result={};
+    if(!header||!cols)throw Error("未识别表头");
+    const map=cols.map(({label})=>header.indexOf(label));
+    if(map.includes(-1))throw Error("缺列 "+cols[map.indexOf(-1)].label);
+    if(header.length!==cols.length)throw Error("发现重复列或未识别列");
+    for(let i=0;i<rows.length;i++){
+      const row=rows[i],id=row[map[0]];
+      try{
+        if(row.length!==cols.length)throw Error("列数应为 "+cols.length+"，含半角逗号的文本须用英文双引号包裹");
+        if(kind==="monsters"&&!/^[a-z][a-z0-9-]*$/.test(id))throw Error("无效的怪物 ID");
+        if(Object.hasOwn(result,id))throw Error("重复 ID");
+        const r=Object.fromEntries(cols.map(({key,label,check},j)=>[key,decode(check,row[map[j]],label)]));
+        if(kind==="skills")checkSkill(r);
+        if(kind==="weapons")checkWeapon(r);
+        if(kind==="formulas"){
+          const spec=specs[id];
+          if(r.unit!==spec.unit)throw Error("单位应为 "+spec.unit);
+          result[id]=decode(spec.check,row[map[2]],r.name);
+        }else result[id]=r;
+      }catch(e){throw Error(names[kind]+"表第 "+(i+2)+" 行 "+String(id).slice(0,24)+" · "+e.message);}
+    }
+    if(kind==="monsters"){
+      if(!rows.length)throw Error("怪物表为空");
+      for(const r of Object.values(result)){
+        const [min,max]={solo:[1,1],swarm:[4,6],retinue:[3,4]}[r.formation];
+        if(r.count<min||r.count>max)throw Error("编组与同点怪数不匹配 · "+r.id);
+      }
+      return result;
+    }
+    const ids=cols[0].check.values,missing=ids.filter(id=>!Object.hasOwn(result,id));
+    if(missing.length)throw Error(names[kind]+"表缺少 "+missing.join("、"));
+    return Object.fromEntries(ids.map(k=>[k,result[k]]));
+  }
+  // Store only the immutable layout traits for maps that are not loaded.
+  // This lets F3 reject a broken boss on the other shore without fetching
+  // its scenery, character, or AI bundle. Bits: special attack, elite.
+  function catalogue(sites){
+    const groups={};
+    for(const s of sites){
+      if(s.resource)continue;
+      const group=groups[s.home]??={};
+      group[s.monsterId||s.id]=(s.special?1:0)|(s.elite||s.isBoss||s.leader?2:0);
+    }
+    return groups;
+  }
+  function checkMonsters(rows,sites,archive=globalThis.GrandeRoster){
+    const ids=new Set();
+    for(const [area,group] of Object.entries({...archive,...catalogue(sites)})){
+      let count=0,colored=0;
+      for(const [id,traits] of Object.entries(group)){
+        if(ids.has(id))throw Error("跨区重复的怪物 ID · "+id);
+        ids.add(id);
+        const r=rows[id];
+        if(!r)throw Error("怪物表缺少 "+id);
+        if((traits&2)&&r.formation!=="solo")throw Error("领主、精英及关底须独行 · "+id);
+        if((traits&2)&&r.element==="none")throw Error("首领、领主与精英须配置元素 · "+id);
+        if((traits&1)&&r.heavyMult<=0)throw Error("带重击的怪物须填写重击倍率 · "+id);
+        if(!(traits&1)&&r.heavyMult!==0)throw Error("未设重击的怪物倍率填 0 · "+id);
+        count++;if(r.element!=="none")colored++;
+      }
+      if(colored*10<9*count)throw Error("怪物元素覆盖率低于 90% · "+area);
+    }
+    // The worker and the first compiler pass build one map at a time.
+    if(archive)for(const id of Object.keys(rows))if(!ids.has(id))throw Error("未使用的怪物 ID · "+id);
+  }
+  function compile(sources,previous){
+    const d={};
+    for(const k of keys){
+      if(Object.hasOwn(sources,k))d[k]=read(k,sources[k]);
+      else if(previous?.[k])d[k]=previous[k];
+      else throw Error("缺少 "+k+".csv");
+    }
+    if(previous&&d.monsters!==previous.monsters){
+      for(const id of Object.keys(previous.monsters))if(!Object.hasOwn(d.monsters,id))throw Error("怪物表缺少 "+id);
+      for(const id of Object.keys(d.monsters))if(!Object.hasOwn(previous.monsters,id))throw Error("未使用的怪物 ID · "+id);
+    }
+    const f=d.formulas;
+    for(const w of Object.values(d.weapons))if(w.interval/f.heroInterval<.05||w.interval/f.heroInterval>20)
+      throw Error(w.name+" · 攻击间隔需在角色基准间隔的 0.05–20 倍之间");
+    for(const a of Object.values(d.skills))if(a.stars*f.skillCrit>100)throw Error(a.id+" · 星级暴击率超过 100%");
+    if(Math.abs(f.heroInterval*100-Math.round(f.heroInterval*100))>1e-6)throw Error("角色基准攻击间隔须精确到百分之一秒");
+    if(!f.scrollBase&&!f.coreBase)throw Error("首次升级至少需要一种材料");
+    return d;
+  }
+  function stringify(k,items){
+    const cols=schema[k];
+    const field=x=>/[",\n\r]/.test(x)?'"'+String(x).replace(/"/g,'""')+'"':String(x);
+    return "\uFEFF"+[cols.map(c=>c.label),...Object.entries(items).map(([id,r])=>
+      k==="formulas"?[id,specs[id].name,r,specs[id].unit]:cols.map(c=>r[c.key]))]
+      .map(row=>row.map(field).join(",")).join("\r\n")+"\r\n";
+  }
+  function infer(text){
+    const first=csv(text)[0]||[];
+    const k=keys.find(k=>first.includes(schema[k][0].label));
+    if(!k)throw Error("请选择技能、武器、怪物或公式 CSV 文件");
+    return k;
+  }
+  function skill(r,f){
+    const result={...r,cost:r.cost.split("+"),elements:r.elements.split("+"),ignoreDefense:!!r.ignoreDefense,
+      critChanceBonus:r.stars*f.skillCrit,extras:[1,2,3].map(j=>({id:r["effect"+j],value:r["value"+j],level:r["level"+j],required:r["casts"+j]})),
+      passive:r.passive==="none"?null:{id:r.passive,color:r.color,amount:r.amount},role:r.name};
+    if(r.status==="barrier"){result.barrier=true;result.duration=r.statusTime;}
+    if(r.status==="slow"||r.status==="root")result.slow=r.statusTime;
+    if(r.status!=="slow"&&r.status!=="root")delete result.slowSpeed;
+    for(const k of ["radius","angle","speed","width","duration","pull","haste","push","brokenBonus","critChanceBonus"])if(!result[k])delete result[k];
+    const tint={fire:"#ff8a3d",ice:"#84e5ff",wind:"#76efbf",earth:"#fbc167",dark:"#b88aff"};
+    result.tint=({N04:"#ffb340",N05:"#edb965",N06:"#ff804c",N07:"#ffc284",R03:"#ff753e",R04:"#da97ff",R05:"#99bcff",R06:"#af77ff"})[r.id]||tint[result.elements[0]];
+    return result;
+  }
+  function weapon(r,f){
+    return [r.name,r.type,r.mult,r.breakScale,r.interval/f.heroInterval,r.range,r.windup,1+r.magic/100,r];
+  }
+  function rating(key,points,f=globalThis.GrandeData.formulas){
+    const x=Math.max(0,points||0)/f[key+"K"],cap=f[key+"Cap"]/100;
+    if(f[key+"Soft"]!==undefined)return Math.min(cap,f[key+"Soft"]/100*x/(x+1));
+    const high=key==="crit"?x>f.critPivot:key==="evasion"&&x>=f.evasionPivot;
+    return Math.min(cap,high?f[key+"HighFactor"]*Math.pow(x,f[key+"HighPower"])+f[key+"Offset"]:f[key+"Factor"]*Math.pow(x,f[key+"Power"]));
+  }
+  // Compare before reading any balance overrides. Character progress uses a separate save.
+  function prefs(prefix){
+    const stamp=prefix+"tables-hash",hash=globalThis.GrandeData.hash;
+    try{
+      if(!hash||localStorage.getItem(stamp)!==hash){
+        for(const k of ["spells","balance","gm"])localStorage.removeItem(prefix+k);
+        if(hash)localStorage.setItem(stamp,hash);
+      }
+      return true;
+    }catch{return false;}
+  }
+  return {keys,specs,compile,stringify,infer,skill,weapon,rating,prefs,catalogue,checkMonsters};
+}
+globalThis.CoastTables=makeCoastTables();

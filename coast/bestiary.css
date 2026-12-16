@@ -42,3 +42,21 @@ nav img{height:clamp(47px,9.7vh,88px);max-width:96%;object-fit:contain;filter:dr
   nav button{width:79px;font-size:12px;padding:3px 0 6px;letter-spacing:0}nav img{height:47px}
 }
 @media(max-height:460px){nav img{display:none}nav button{padding:6px 0}.eyebrow{display:none}}
+.eyebrow #collection-name{border:0;padding:0;color:var(--gold)}
+.regional nav button{width:clamp(110px,17vw,164px);font-size:13px}
+.regional header>div{min-width:0}
+.regional h1{max-width:80vw;letter-spacing:.055em;text-wrap:balance}
+.regional #variant[aria-pressed=true]{background:#efce91;color:#261f1a}
+@media(max-width:620px){
+  .regional header{display:block}
+  .regional header a{position:absolute;right:0;top:0}
+  .regional h1{font-size:clamp(20px,5.5vw,26px);margin:20px 0 8px;max-width:94vw}
+  .regional .eyebrow{font-size:10px;letter-spacing:.5px;gap:6px}
+  .regional #mode button{padding:8px clamp(4px,1.5vw,8px);font-size:12px}
+  .regional nav button{width:103px;font-size:12px}
+  .regional nav button[data-boss]{width:129px}
+}
+@media(max-height:460px){
+  .regional h1{font-size:19px;margin:0 0 4px}
+  .regional #variant{font-size:11px;padding:4px 7px}
+}

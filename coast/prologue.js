@@ -76,13 +76,47 @@ window.Prologue=(()=>{
     {id:"rift",before:["越界蚀渊兽正顺着左轮共鸣撕开钟楼顶端的深渊裂口！","展开领域，把它彻底轰回门后去！"],
       after:[r("裂口封死了，手里的左轮也总算退了温。"),k("干得漂亮啊雷克老板！我就知道城里交给你准出不了乱子！"),r("少贫嘴。酒给你温在吧台上了，自己滚过来结这趟清场费。")]}
   ];
+  const region=Grande.region;
+  if(region){
+    zones.splice(0,zones.length,...Coast.events);
+    npcs.splice(0,npcs.length,...Coast.npcs);
+    encounters.splice(0,encounters.length,...(region.encounters||[]));
+    // Visitors see the same landmarks from their own point of view.
+    if(region.id==="plorant"&&!Grande.haart){
+      const voice=ric?r:k;
+      const visits={
+        "pl-rising":[voice(ric?"这股雾倒合我的胃口。魔力涨了，剑却沉了几分。":"雾里开枪不够痛快，聚爆弹倒比平时更有劲！"),
+          voice("导魔灯底下雾散得快。顺着灯走，先去三陆集市。")],
+        "pl-air":[voice("上了学院的净雾台，手上总算有力气了。")],
+        "pl-door":[voice("门缝里夹了张给院长的便笺。"),voice("例会取消……看来今天碰不上他了。")],
+        "pl-ledger":[voice("矿工把两种晶面的弱点都记下了，普攻和术法各三次。")],
+        "pl-haze":[voice("孢囊散了。前面就是三陆集市。")],
+        "pl-scales":[voice("找到了，这一路掉的晶石原来是从矿车上偷的。")],
+        "pl-orbit":[voice("星庭的路通了。去采掘斜井看看。")],
+        "pre-pl-giant":[voice("先用术法染红它的韧性，再用普攻砸开外壳。"),voice("核心一露出来，普攻和术法各打三下！")],
+        "pl-giant":[voice("矿道里不再落石了。"),voice("回去告诉矿工们，可以开车了。")]
+      };
+      for(const scene of [...zones,...npcs]){
+        const lines=visits[scene.id];
+        if(!lines)continue;
+        scene.lines=scene.id==="pl-ledger"?[...scene.lines.slice(0,2),...lines]:lines;
+      }
+      for(const scene of encounters){
+        if(visits["pre-"+scene.id])scene.before=visits["pre-"+scene.id];
+        if(visits[scene.id])scene.after=visits[scene.id];
+      }
+    }
+  }
   // Rows may specify [speaker, text, expression]. Stage directions for the
   // current script live separately, so editing a line never requires text matching.
   // Each actor has two common sheets and the leads also have character-specific reactions.
   const common=["neutral","wry","concern","resolve","dry","thoughtful","urgent","relieved"];
   const faces={
     knibbs:[...common,"winded","dare","alert","fond"],
-    ric:[...common,"weary","scorn","worried","tender"]
+    ric:[...common,"weary","scorn","worried","tender"],
+    haart:["neutral","wry","concern","resolve","dry","thoughtful","weary","relieved"],
+    "ne-broker":["neutral","wry","concern","resolve"],
+    "ne-envoy":["thoughtful","concern","resolve","relieved"]
   };
   const sheets=["","-story","-beats"];
   const directions={
@@ -108,15 +142,39 @@ window.Prologue=(()=>{
     "end-market":[ric?"relieved":"dry",ric?"thoughtful":"resolve"],
     "end-stairs":["neutral","resolve"],
     "pre-rift":["concern","urgent"],
-    "end-rift":["relieved","wry","tender"]
+    "end-rift":["relieved","wry","tender"],
+    "pl-door":[null,null,"dry","wry"],
+    "pl-ledger":[null,null,"dry"],
+    "pl-rising":["concern","weary"],
+    "pl-air":["relieved","wry"],
+    "end-pl-haze":["resolve"],
+    "end-pl-scales":["thoughtful"],
+    "end-pl-orbit":["wry"],
+    "pre-pl-giant":["resolve","neutral"],
+    "end-pl-giant":["relieved","weary"],
+    "ne-broker":["neutral","wry","resolve"],
+    "reply-ne-broker":["concern","wry"],
+    "ne-envoy":["thoughtful","concern","resolve"],
+    "reply-ne-envoy":["relieved"],
+    "pre-ne-reefkeeper":[ric?"urgent":"alert"],
+    "end-ne-reefkeeper":["relieved"],
+    "end-ne-lantern":["thoughtful"],
+    "end-ne-warden":["concern"],
+    "pre-ne-leviathan":[ric?"worried":"alert","resolve"],
+    "end-ne-leviathan":["relieved"]
   };
   function readLine(scene,page){
     const row=scene.lines[page];
     const [who,text,override]=Array.isArray(row)?row:[scene.name?scene.id:hero,row];
     const speaker=npcs.find(n=>n.id===who);
     const key=scene.lines===scene.reply?"reply-"+scene.id:scene.id;
-    const id=(speaker||who==="ric"||who==="knibbs")?who:hero;
-    const name=speaker?.name||(id==="ric"?"雷克老板":"尼布斯拉姆");
+    const id=(speaker||Object.hasOwn(faces,who))?who:hero;
+    const name=speaker?.name||(id==="ric"?"雷克老板":id==="haart"?"哈特蒙斯":"尼布斯拉姆");
+    // Written notes carry the location's name. A reply from the reader
+    // restores their own atlas in the same scene.
+    if(region&&speaker&&!faces[id]){
+      return {id,name,text,expression:"neutral",atlas:speaker.portrait||null,cell:0};
+    }
     const list=faces[id]||common;
     const index=Math.max(0,list.indexOf(override??directions[key]?.[page]));
     return {id,name,text,expression:list[index],atlas:id+sheets[Math.floor(index/4)],cell:index%4};
@@ -129,10 +187,11 @@ window.Prologue=(()=>{
       if(m.site.home!==zone)continue;
       if(d[q.id]&&!story["end-"+q.id]){
         const i=m.site.unlockSkill,loot=[];
-        if(i!=null)loot.push("习得 "+Rift.skills[i].name);
-        if(m.site.weapon)loot.push("获得 "+g.weapons[m.site.weapon].name.split("·").at(-1));
+        if(i!=null&&!g.state.unlockedSkills[i])loot.push(Rift.skills[i].name+" · 源质核");
+        if(m.site.weapon&&!g.ownsWeapon(m.site.weapon))loot.push(m.site.id==="east-pack"?"东湾岩钢":"西市印芯");
+        if(region?.id==="north-ebisdo"&&q.id===gate)loot.push("高阶武器改造核心","深海术式残卷");
         const reward=loot.join("　·　");
-        const route=q.id===gate?"西北关道与跨区驿站已开放":"";
+        const route=!region&&q.id===gate?"西北关道与跨区驿站已开放":"";
         return {id:"end-"+q.id,lines:q.after,reward,route};
       }
       if(!d[q.id]&&q.before&&!story["pre-"+q.id]&&Math.hypot(p.x-m.x,p.z-m.z)<(m.site.isBoss?15:10.6))
@@ -141,9 +200,18 @@ window.Prologue=(()=>{
   }
   function task(g){
     const s=g.state,d=s.defeated,flags=s.story,z=g.zone();
+    if(region){
+      const mark=s.drops.find(a=>a.imprint);
+      if(mark)return [region.name,"拾取源质核","drop/"+mark.id];
+      const next=Rift.order.slice(1).map(i=>Coast.sites.find(a=>a.unlockSkill===i&&!d[a.id])).find(Boolean);
+      const target=next||(!d[gate]&&Coast.bySite.get(gate));
+      return [region.name,target?target.name:"巡游",target?.id];
+    }
     if(z!=="port"&&z!=="guild")return ["远行",Coast.byId.get(z).name+" · 探索航线"];
     const guild=z==="guild",title=guild?"钟楼暗影":"浅滩异响";
     const step=(msg,id)=>[title,msg,id];
+    const loot=s.drops?.find(a=>a.home===z&&a.kind&&(a.imprint||a.items?.eastSteel||a.items?.marketSeal));
+    if(loot)return step(loot.kind==="core"?"拾取源质核":"拾取锻材","drop/"+loot.id);
     // A single destination is enough. Combat and rewards teach the mechanics.
     if(guild){
       if(!flags.informant&&!d.alley)return step("找酒吧常客","informant");
@@ -164,9 +232,14 @@ window.Prologue=(()=>{
     const by=id=>document.getElementById(id),s=game.state,p=s.player;
     const layer=by("story-layer"),line=by("line"),quest=by("quest"),talk=by("speak"),stage=by("app");
     const bubbles=npcs.map(n=>{
-      const b=document.createElement("button");b.className="npc";b.hidden=true;b.textContent=n.name;
+      const b=document.createElement("button");b.className="npc";b.hidden=true;b.textContent=n.name;b.setAttribute("aria-label",n.name);
       by("play-hud").append(b);
-      b.onclick=()=>{if(near===n)talk.click();else game.news(n.name+" · "+Math.ceil(Math.hypot(n.x-p.x,n.z-p.z))+" m");};
+      b.onclick=()=>{
+        if(s.aim||!s.running)return;
+        const distance=Math.hypot(n.x-p.x,n.z-p.z);
+        if(distance<4.6)converse(n);
+        else game.news(n.name+" · "+Math.ceil(distance)+" m");
+      };
       return b;
     });
     const station=by("station");
@@ -181,7 +254,7 @@ window.Prologue=(()=>{
       if(!portraits.has(atlas)){
         const img=new Image();
         img.alt="";img.draggable=false;
-        img.src="./coast/assets/dialogue/"+atlas+".webp";
+        img.src=atlas.startsWith("./coast/assets/")?atlas:"./coast/assets/dialogue/"+atlas+".webp";
         portraits.set(atlas,img);
       }
       return portraits.get(atlas);
@@ -191,14 +264,16 @@ window.Prologue=(()=>{
       const last=page===active.lines.length-1;
       speakerName.textContent=name;
       speech.textContent=text;
-      const img=loadPortrait(atlas);
-      if(portrait.firstChild!==img)portrait.replaceChildren(img);
+      const img=atlas?loadPortrait(atlas):null;
+      portrait.hidden=!img;portrait.classList.toggle("single",!!atlas?.startsWith("./coast/assets/"));
+      if(portrait.firstChild!==img)portrait.replaceChildren(...(img?[img]:[]));
       portrait.dataset.speaker=id;
       portrait.dataset.expression=expression;
       portrait.dataset.cell=cell;
       line.querySelector("small").textContent=last?"◆":"▾";
       line.setAttribute("aria-label",name+"，"+text+"　"+(last?"结束对话":"下一句"));
-      if(!last)loadPortrait(readLine(active,page+1).atlas);
+      const upcoming=!last&&readLine(active,page+1).atlas;
+      if(upcoming)loadPortrait(upcoming);
     }
     function start(q){
       if(!q||active||!s.running)return;
@@ -214,29 +289,42 @@ window.Prologue=(()=>{
       by("terrain").focus({preventScroll:true});
     }
     line.onclick=advance;layer.onclick=e=>{if(e.target===layer)advance();};
-    talk.onclick=()=>{if(near)start({...near,lines:s.defeated[near.after]?near.reply:near.lines});};
+    function converse(n){
+      start({...n,lines:s.defeated[n.after]&&n.reply?n.reply:n.lines});
+    }
+    talk.onclick=()=>{if(near&&!s.aim)converse(near);};
     function update(enabled){
       const visible=enabled&&!active;
       quest.hidden=!visible;near=null;
       const z=game.zone(),[x,y]=Coast.warps[z];
       station.hidden=!(visible&&!s.aim&&(z==="port"||z==="guild")&&s.defeated[gate]&&Math.hypot(p.x-x,p.z-y)<Coast.spring.radius);
       if(!station.hidden)station.textContent=z==="port"?"前往联合工会":"前往南埃比斯度";
+      let nearest=4.6;
       npcs.forEach((n,i)=>{
         const b=bubbles[i],d=Math.hypot(n.x-p.x,n.z-p.z);
         b.hidden=!(visible&&d<15);
         if(b.hidden)return;
-        if(d<4.6)near=n;
+        if(d<nearest){nearest=d;near=n;}
         const pt=view.screenPoint(n.x,view.ground(n.x,n.z)+2.85,n.z);
-        b.style.transform="translate("+Math.round(pt.x)+"px,"+Math.round(pt.y)+"px) translate(-50%,-100%)";
+        // The field HUD lays out all nearby interactions against this same anchor.
+        b.anchor=pt;
         b.classList.toggle("known",!!s.story[n.id]);
       });
       talk.hidden=!near||!!s.aim;
-      if(near&&talk.textContent!=="交谈 · "+near.name)talk.textContent="交谈 · "+near.name;
+      if(near){
+        const verb=region&&!near.portrait&&!faces[near.id]?"查看":"交谈";
+        const label=verb+" · "+near.name;
+        if(talk.textContent!==label)talk.textContent=label;
+      }
       if(!visible)return;
       const [title,goal,id]=task(game);
       if(quest.lastChild.textContent!==goal){quest.firstChild.textContent=title;quest.lastChild.textContent=goal;}
       s.goalId=id;s.guide=npcs.find(n=>n.id===id)||s.mobs.find(m=>m.site.id===id&&game.available(m));
-      if(!s.aim&&s.running)start(next(game));
+      if(id?.startsWith("drop/")){
+        const d=s.drops.find(a=>"drop/"+a.id===id);
+        if(d)s.guide={x:d.x,z:d.z,name:d.kind==="core"?"源质核":"锻材"};
+      }
+      if(!s.aim&&!s.travel&&s.running)start(next(game));
     }
     return {update,advance,talk:()=>near&&talk.click(),get active(){return !!active;}};
   }

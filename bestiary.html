@@ -7,17 +7,17 @@
 <title>长明渡 · 猎物图鉴</title>
 <link rel="stylesheet" href="./coast/bestiary.css">
 </head>
-<body>
+<body data-bestiary>
 <main>
   <div class="stage">
     <canvas id="animal" aria-label="猎物模型，可拖动旋转，滚轮或双指缩放" tabindex="0"></canvas>
     <header>
       <div>
-        <div class="eyebrow"><i></i>长明渡 <span>猎物图鉴</span><b id="ordinal"></b></div>
+        <div class="eyebrow"><i></i><span id="collection-name">格朗德</span><span>猎物图鉴</span><b id="ordinal"></b></div>
         <h1 id="name" aria-live="polite"></h1>
         <button id="variant" hidden></button>
       </div>
-      <a href="./index.html">进入猎场 <span>↗</span></a>
+      <a id="return-to-hunt" href="./index.html">进入猎场 <span>↗</span></a>
     </header>
     <aside>
       <span>拖动旋转 · 滚轮缩放</span>
@@ -28,13 +28,16 @@
     <div id="mode">
       <button data-mode="rest">待机</button><button data-mode="move">行进</button>
       <button data-mode="ready">蓄力</button><button data-mode="strike">出手</button>
-      <button data-mode="break">破防</button>
+      <button data-mode="hit" hidden>受击</button><button data-mode="break">破防</button>
     </div>
     <button id="pause" title="空格键">暂停</button>
   </div>
   <nav id="lineup" aria-label="选择猎物"></nav>
 </main>
 <script src="./vendor/three.file.min.js"></script>
+<script src="./coast/config/tables-data.js"></script>
+<script src="./coast/config/table-codec.js"></script>
+<script src="./coast/region-entry.js"></script>
 <script src="./coast/grande.js"></script>
 <script src="./coast/chart.js"></script>
 <script src="./coast/fauna.js"></script>
