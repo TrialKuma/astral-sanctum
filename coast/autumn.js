@@ -153,45 +153,58 @@ const AutumnCoast=(()=>{
     const r=CoastArt.rng(2721),tiles=new Map();
     const tile=(x,z)=>{
       const a=Math.floor(x/14),b=Math.floor(z/14),index=a*1024+b;
-      if(!tiles.has(index))tiles.set(index,{x:a*14+7,z:b*14+7,...geometry(T)});
+      if(!tiles.has(index))tiles.set(index,{x:a*14+7,z:b*14+7,patches:[],mesh:null});
       return tiles.get(index);
     };
     const straw=["#ffdfa0","#ebbd61","#e9c558","#adc05e","#90a94b"].map(v=>new T.Color(v));
     const litter=["#d4682d","#fbb534","#f8d05d","#ae531b"].map(v=>new T.Color(v));
-    const pick=a=>a[Math.floor(r()*a.length)];
-    const up=[0,1,0],port=Coast.byId.get("port");
+    // Reserve the same five random draws for each leaf or blade in the
+    // original world order. Off-screen tiles keep only scatter parameters,
+    // not vertex arrays. Zooming or visiting a new tile cannot change a seed.
+    const up=[0,1,0],port=Coast.byId.get("port"),leaves=115,blades=28;
     for(const p of landscape.props){
-      if(p.zone!=="port"||!["thrift","grove","pine"].includes(p.key))continue;
-      const {vertex,face}=tile(p.x,p.z);
-      if(p.key==="grove")for(let j=0;j<115;j++){
-        const t=tau*r(),d=(.4+r()*3.1)*p.scale;
-        const x=p.x+d*cos(t)+.82,z=p.z+d*sin(t),y=surfaceAt(x,z)+.048;
-        const a=r()*tau,u=.075+r()*.12,dx=cos(a)*u,dz=sin(a)*u,col=pick(litter);
-        const first=vertex(x-dx,y,z-dz,up,col,.66);
-        vertex(x+dz*.53,y+.023,z-dx*.53,up,col,.89);
-        vertex(x+dx,y+.046,z+dz,up,col,1.21);
-        vertex(x-dz*.53,y,z+dx*.53,up,col);
-        face(first,first+1,first+2,first,first+2,first+3);
-      }
-      if(p.key==="pine")continue;
+      if(p.zone!=="port"||(p.key!=="thrift"&&p.key!=="grove"))continue;
+      const {patches}=tile(p.x,p.z);
+      if(p.key==="grove")patches.push({tree:p,seed:r.reserve(leaves*5)});
       for(let q=0;q<3;q++){
         const x=p.x+r()*2.9-1.45,z=p.z+r()*1.7-.85;
         if(Coast.norm(port,x,z)>.98 || surfaceAt(x,z)>Coast.height(port,x,z)+.078)continue;
-        const h=.12+r()*.28,col=pick(straw);
-        for(let j=0;j<28;j++){
-          const X=x+(r()-.5)*2.16,Z=z+r()-.5,Y=Coast.height(port,X,Z)-.035;
-          const height=h*(r()*.77+.54),bend=(.14+.55*r())*height,w=.023+r()*.037;
+        const h=.12+r()*.28,col=straw[Math.floor(r()*straw.length)];
+        patches.push({x,z,h,col,seed:r.reserve(blades*5)});
+      }
+    }
+    const undergrowth=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
+    function buildTile(t){
+      const {vertex,face,build}=geometry(T);
+      for(const patch of t.patches){
+        const rand=CoastArt.rng(patch.seed),p=patch.tree;
+        if(p){
+          for(let j=0;j<leaves;j++){
+            const t=tau*rand(),d=(.4+rand()*3.1)*p.scale;
+            const x=p.x+d*cos(t)+.82,z=p.z+d*sin(t),y=surfaceAt(x,z)+.048;
+            const a=rand()*tau,u=.075+rand()*.12,dx=cos(a)*u,dz=sin(a)*u,col=litter[Math.floor(rand()*litter.length)];
+            const first=vertex(x-dx,y,z-dz,up,col,.66);
+            vertex(x+dz*.53,y+.023,z-dx*.53,up,col,.89);
+            vertex(x+dx,y+.046,z+dz,up,col,1.21);
+            vertex(x-dz*.53,y,z+dx*.53,up,col);
+            face(first,first+1,first+2,first,first+2,first+3);
+          }
+          continue;
+        }
+        const {x,z,h,col}=patch;
+        for(let j=0;j<blades;j++){
+          const X=x+(rand()-.5)*2.16,Z=z+rand()-.5;
+          const height=h*(rand()*.77+.54),bend=(.14+.55*rand())*height,w=.023+rand()*.037;
           if(CoastArt.onPaving(X,Z,.08))continue;
+          const Y=Coast.height(port,X,Z)-.035;
           const i=vertex(X-w*.62,Y,Z,up,col,.29);
           vertex(X+w*.62,Y,Z+.01,up,col,.42);
           vertex(X+bend,Y+height,Z-.03,up,col,1.28);
           face(i,i+1,i+2);
         }
       }
-    }
-    const undergrowth=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
-    for(const t of tiles.values()){
-      t.mesh=new T.Mesh(t.build(),undergrowth);t.mesh.receiveShadow=true;
+      t.patches=null;
+      t.mesh=new T.Mesh(build(),undergrowth);t.mesh.receiveShadow=true;
       scene.add(t.mesh);
     }
     // A few drifting leaves provide motion at rest. The air is clear of the
@@ -204,7 +217,11 @@ const AutumnCoast=(()=>{
       return {x:r(),z:r(),y:r(),speed:.7+r()*.5,phase:r()*tau};
     });
     return (time,atlas,focus,inView)=>{
-      for(const t of tiles.values())t.mesh.visible=!atlas&&inView(t.x,t.z);
+      for(const t of tiles.values()){
+        const visible=!atlas&&inView(t.x,t.z);
+        if(visible&&!t.mesh)buildTile(t);
+        if(t.mesh)t.mesh.visible=visible;
+      }
       wind.visible=!atlas && Coast.norm(port,focus.x,focus.z)<1.04;
       if(!wind.visible)return;
       const wrap=(v,w)=>v-w*Math.floor(v/w+.5);

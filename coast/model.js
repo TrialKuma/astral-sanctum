@@ -16,7 +16,16 @@ function makeCoastArt(){
     }
     return palette.get(hex);
   }
-  function rng(seed){return ()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};}
+  function rng(seed){
+    const next=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
+    // Save the start of a deterministic patch for materialization later.
+    next.reserve=count=>{
+      const start=seed;
+      for(let i=0;i<count;i++)next();
+      return start;
+    };
+    return next;
+  }
   const add=(a,b)=>a.map((x,i)=>x+b[i]), sub=(a,b)=>a.map((x,i)=>x-b[i]), scale=(a,k)=>a.map(x=>x*k);
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const unit=a=>scale(a,1/(Math.hypot(...a)||1));

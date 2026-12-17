@@ -25,6 +25,9 @@ const ElementVFX=(()=>{
   class Stream {
     constructor(T,scene,uniforms,order,capacity,additive){
       const g=this.geo=new T.BufferGeometry();
+      // These world-space streams have explicit renderOrder and no frustum
+      // culling. A sort anchor avoids scanning unused capacity on first hit.
+      g.boundingSphere=new T.Sphere(new T.Vector3(),0);
       this.capacity=capacity;
       const buf=this.buf=new T.InterleavedBuffer(new Float32Array(capacity*12),12);
       buf.setUsage(T.DynamicDrawUsage);
@@ -88,6 +91,7 @@ const ElementVFX=(()=>{
     const models=globalThis.window?.Grande&&typeof makeSpellReliefs==="function"?makeSpellReliefs(T,scene,uniforms.haartMap?.value):null;
     if(models)tasks.push(models.ready);
     const ready=Promise.all(tasks);
+    let disposed=false;
     const floor=new Stream(T,scene,uniforms,7,16000,false);
     const mist=new Stream(T,scene,uniforms,8,14000,false);
     const glow=new Stream(T,scene,uniforms,9,10000,true);
@@ -638,6 +642,19 @@ const ElementVFX=(()=>{
         // so WebGLRenderer can reuse the program on the first real attack.
         renderer.compile(floor.mesh,camera,scene);
         finish?.preload(renderer);
+        // Upload one field texture at a time in idle slots after decoding.
+        // The ordinary render path also handles an immediate first attack.
+        if(typeof requestIdleCallback==="function"&&renderer.initTexture){
+          ready.then(()=>{
+            const queue=Object.keys(maps).map(key=>uniforms[maps[key]].value);
+            const warm=()=>{
+              if(disposed||!queue.length||renderer.getContext().isContextLost())return;
+              renderer.initTexture(queue.shift());
+              if(queue.length)requestIdleCallback(warm);
+            };
+            requestIdleCallback(warm);
+          },()=>{});
+        }
       },
       bind(actor){weave?.bind(actor);},
       render(renderer){if(finish)finish.render(renderer);else renderer.render(scene,camera);},
@@ -648,7 +665,7 @@ const ElementVFX=(()=>{
           clipped:streams.some(b=>b.trimmed)||!!extra?.clipped,
           bloom:finish?.stats(),light:lamp.intensity};
       },
-      dispose(){finish?.dispose();weave?.dispose();models?.dispose();lamp.removeFromParent();streams.forEach(b=>b.dispose());Object.values(uniforms).forEach(u=>u.value.dispose());}
+      dispose(){disposed=true;finish?.dispose();weave?.dispose();models?.dispose();lamp.removeFromParent();streams.forEach(b=>b.dispose());Object.values(uniforms).forEach(u=>u.value.dispose());}
     };
   }
   return {create};

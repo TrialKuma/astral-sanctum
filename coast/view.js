@@ -7,6 +7,10 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const scene=new T.Scene(),mapCamera=new T.OrthographicCamera(-20,20,20,-20,.1,2000);
+  // The root stays at the origin. Only visible branches need a transform
+  // pass. Each such branch still traverses its full skeleton and sockets.
+  scene.matrixAutoUpdate=false;
+  scene.matrixWorldAutoUpdate=false;
   const playCamera=new T.PerspectiveCamera(20,1,.25,850);
   let camera=playCamera;
   scene.background=new T.Color("#275762");
@@ -39,7 +43,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   }
   const stone=new T.MeshStandardMaterial({vertexColors:true,roughness:.94,metalness:.025,side:T.DoubleSide});
   const ground=stone.clone(),trail=stone.clone();
-  ground.map=groundTexture(false);trail.map=groundTexture(true);
+  if(!region){ground.map=groundTexture(false);trail.map=groundTexture(true);}
   const tideClock={value:0},waveStrength={value:1},water=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
   water.onBeforeCompile=shader=>{
     shader.uniforms.tideClock=tideClock;shader.uniforms.waveStrength=waveStrength;
@@ -69,21 +73,17 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       runner?"diffuseColor.rgb=vColor.rgb*vec3(1.,.966,.94)*(.65+diffuseColor.g*.89);":
         "diffuseColor.rgb=vColor.rgb*(.405+diffuseColor.g*1.428);");
   };
-  if(autumn)AutumnCoast.paint(T,portGrass,portPath);
+  if(autumn&&!region)AutumnCoast.paint(T,portGrass,portPath);
   const surfaces={ground,trail,structure:stone,timber,water,foam};
   function mesh(part){
     const geo=new T.BufferGeometry();
     geo.setAttribute("position",new T.BufferAttribute(part.vertices,3));
     geo.setAttribute("color",new T.BufferAttribute(part.colors,3));
     if(part.indices)geo.setIndex(new T.BufferAttribute(part.indices,1));
-    if(part.uvs)geo.setAttribute("uv",new T.Float32BufferAttribute(part.uvs,2));
-    if(part.kind==="ground"||part.kind==="trail"){
-      const uv=[];
-      const pitch=part.zone==="port"?(part.kind==="ground"?16:5.4):4;
-      for(let i=0;i<part.vertices.length;i+=3)uv.push(part.vertices[i]/pitch,part.vertices[i+2]/pitch);
-      geo.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
-    }
-    geo.computeVertexNormals();geo.computeBoundingSphere();
+    if(part.uvs)geo.setAttribute("uv",new T.BufferAttribute(part.uvs,2));
+    geo.setAttribute("normal",new T.BufferAttribute(part.normals,3));
+    const [x,y,z,r]=part.sphere;
+    geo.boundingSphere=new T.Sphere(new T.Vector3(x,y,z),r);
     const port=part.zone==="port";
     const surface=port&&part.kind==="ground"?portGrass:port&&part.kind==="trail"?portPath:surfaces[part.kind];
     const o=new T.Mesh(geo,surface);o.name=part.name;
@@ -167,23 +167,28 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   }
   const windowCenter={value:new T.Vector3()},quarry={value:new T.Vector4()};
   function attachIslands(){
-  const portCover={nets:[2.6,2.6],logpile:[1.8,1.55],cargo:[1.45,1.65],minecart:[1.5,1.8]};
-  for(const p of landscape.props){
-    const cover=runner&&p.zone==="port"&&portCover[p.key];
-    if(silhouettes[p.key]||cover){
-      const o=library.figure(p.model||p.key);o.position.set(p.x,p.y,p.z);o.rotation.y=p.yaw;o.scale.setScalar(p.scale);
-      if(autumn&&p.zone==="port")window.HarborStreet?.dress(T,o,p);
-      const [r,h]=cover||silhouettes[p.model]||silhouettes[p.key];
-      frontProps.push({o,r:r*p.scale,h:h*p.scale,depth:cover?1.8*p.scale:.45,faded:false});
-      landmarks.push(o);scene.add(o);continue;
+    const portCover={nets:[2.6,2.6],logpile:[1.8,1.55],cargo:[1.45,1.65],minecart:[1.5,1.8]};
+    for(const p of landscape.props){
+      const cover=runner&&p.zone==="port"&&portCover[p.key];
+      if(silhouettes[p.key]||cover){
+        const o=library.figure(p.model||p.key);o.position.set(p.x,p.y,p.z);o.rotation.y=p.yaw;o.scale.setScalar(p.scale);
+        if(autumn&&p.zone==="port")window.HarborStreet?.dress(T,o,p);
+        const [r,h]=cover||silhouettes[p.model]||silhouettes[p.key];
+        frontProps.push({o,r:r*p.scale,h:h*p.scale,depth:cover?1.8*p.scale:.45,faded:false});
+        landmarks.push(o);scene.add(o);continue;
+      }
+      const tx=Math.floor(p.x/22),tz=Math.floor(p.z/22),closeOnly=p.detail||p.key in distant,id=[tx,tz,closeOnly].join(",");
+      if(!tiles.has(id))tiles.set(id,{x:(tx+.5)*22,z:(tz+.5)*22,closeOnly,items:new Map(),group:null});
+      const {items}=tiles.get(id);
+      if(!items.has(p.key))items.set(p.key,[]);items.get(p.key).push(p);
     }
-    const tx=Math.floor(p.x/22),tz=Math.floor(p.z/22),closeOnly=p.detail||p.key in distant,id=[tx,tz,closeOnly].join(",");
-    if(!tiles.has(id))tiles.set(id,{x:(tx+.5)*22,z:(tz+.5)*22,closeOnly,items:new Map(),group:new T.Group()});
-    const {items}=tiles.get(id);
-    if(!items.has(p.key))items.set(p.key,[]);items.get(p.key).push(p);
+    landscape.props.length=0;
+    timber.map=library.brushwork;timber.needsUpdate=true;
   }
-
-  for(const tile of tiles.values()){
+  // Reuse the same tile and instance buffers on return visits. The view
+  // margin brings each tile in well before it can enter the camera frustum.
+  function materializeTile(tile){
+    tile.group=new T.Group();
     for(const [key,list] of tile.items){
       const variant=(autumn||list[0].zone==="port")&&({pine:"shoreFir",grove:"shoreOak"})[key];
       const group=library.instances(variant||key,list);
@@ -198,10 +203,8 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       }
       tile.group.add(group);
     }
-    tile.items.clear();scene.add(tile.group);
-  }
-  landscape.props.length=0;
-  timber.map=library.brushwork;timber.needsUpdate=true;
+    tile.items=null;
+    scene.add(tile.group);
   }
   landscape.groups.length=0;
   let islandsReady=!library.preloadIslands,islandsPending=false;
@@ -216,8 +219,20 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   const pilot=runner?new T.Group():library.figure("pilot");pilot.scale.setScalar(1.12);scene.add(pilot);
   if(runner)scene.add(runner.actor);
   const fauna=region?null:TideFauna.create(T);
+  // These rigs already have explicit visibility bounds. Three still asks
+  // for a sphere for depth sorting. Use the GLB's rest centre instead of
+  // skinning every vertex on the CPU when a new enemy first enters view.
+  function useRigBounds(mesh){
+    if(mesh.isSkinnedMesh&&!mesh.frustumCulled&&!mesh.boundingSphere&&mesh.geometry.boundingSphere)
+      mesh.boundingSphere=mesh.geometry.boundingSphere.clone();
+  }
+  runner?.actor.traverse(useRigBounds);
   function spawn(site){
-    if(region)return region.spawn(T,site);
+    if(region){
+      const o=region.spawn(T,site);
+      o.traverse(useRigBounds);
+      return o;
+    }
     if(site.home==="guild"&&site.resource)return GrandeCity.pickup(T,site.kind);
     if(site.skin&&window.GrandeFoes)return GrandeFoes.spawn(T,site);
     return fauna.spawn(site.id==="chime"&&site.kind==="bellcrab"||site.skin?{...site,isBoss:false}:site);
@@ -456,10 +471,33 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   position.id="you-are-here";position.setAttribute("aria-label","当前位置");
   mapLabels.after(position);
   const textFx=new Map();
-  const eliteIcon=new T.OctahedronGeometry(.76),preyIcon=new T.SphereGeometry(.64,10,7);
-  const symbols=Coast.sites.map(s=>{
-    const o=new T.Mesh(s.seal||s.type==="warden"?eliteIcon:preyIcon,material(Coast.resources[s.loot].color));scene.add(o);return o;
-  });
+  // The atlas needs one symbol per site, regardless of pack size. Sharing
+  // two draws also keeps hidden map symbols out of the live scene tree.
+  let symbols;
+  function drawSymbols(mobs,game,atlas){
+    if(!atlas){if(symbols)for(const batch of symbols)batch.visible=false;return;}
+    if(!symbols){
+      symbols=[new T.SphereGeometry(.64,10,7),new T.OctahedronGeometry(.76)].map(geo=>{
+        const batch=new T.InstancedMesh(geo,material("#ffffff"),Coast.sites.length);
+        batch.frustumCulled=false;scene.add(batch);return batch;
+      });
+    }
+    for(const batch of symbols)batch.count=0;
+    const matrix=new T.Matrix4(),tint=new T.Color();
+    for(let j=0;j<Coast.sites.length;j++){
+      const m=mobs[j];
+      if(!m||!game.available(m)&&!m.awaitClear)continue;
+      const enemy=m.group?.find(q=>!q.dead)||m,site=m.site;
+      const elite=site.seal||site.type==="warden",batch=symbols[elite?1:0],k=batch.count++;
+      const scale=elite?1.85:.8;
+      matrix.makeScale(scale,scale,scale).setPosition(enemy.x,Coast.floor(enemy.x,enemy.z)+2.7,enemy.z);
+      batch.setMatrixAt(k,matrix);batch.setColorAt(k,tint.set(Coast.resources[site.loot].color));
+    }
+    for(const batch of symbols){
+      batch.visible=batch.count>0;
+      if(batch.visible)batch.instanceMatrix.needsUpdate=batch.instanceColor.needsUpdate=true;
+    }
+  }
   const routeLine=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:"#fff0a9",transparent:true,opacity:.75}));
   scene.add(routeLine);let lastRoute=null;
   const mapRoutes=Coast.bridges.map(b=>{
@@ -616,7 +654,11 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     flora?.(focus,atlas,halfWidth,halfDepth);
     if(quay)quay.visible=!atlas;
     chartScenery.visible=atlas;
-    for(const tile of tiles.values())tile.group.visible=atlas?!tile.closeOnly:inView(tile.x,tile.z);
+    for(const tile of tiles.values()){
+      const visible=atlas?!tile.closeOnly:inView(tile.x,tile.z);
+      if(visible&&!tile.group)materializeTile(tile);
+      if(tile.group)tile.group.visible=visible;
+    }
     for(const o of guides)o.visible=!atlas&&inView(o.position.x,o.position.z);
     for(const o of landmarks){
       o.visible=atlas||inView(o.position.x,o.position.z);
@@ -700,13 +742,15 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       for(const o of creatures.splice(Coast.sites.length))if(o?.parent)scene.remove(o);
       creatures.length=s.mobs.length;
     }
+    drawSymbols(s.mobs,game,atlas);
     for(let j=0;j<creatures.length;j++){
       const m=s.mobs[j];
       let o=creatures[j];
       const pad=3*m.site.size;
+      const dx=Math.abs(m.x-focus.x)-halfWidth,dz=m.z-focus.z;
+      if(!o&&(atlas||dx>=Math.max(pad,18)||Math.abs(dz)>=halfDepth+Math.max(2*pad,18)))continue;
       const falling=m.dead&&m.fall!=null&&t-m.fall<.38;
-      if(!atlas&&(game.available(m)||falling)&&Math.abs(m.x-focus.x)<halfWidth+pad &&
-          m.z-focus.z>-halfDepth-pad && m.z-focus.z<halfDepth+pad*2){
+      if(!atlas&&dx<pad&&dz> -halfDepth-pad&&dz<halfDepth+pad*2&&(game.available(m)||falling)){
         if(!o)o=creatures[j]=spawn(m.site);
         if(!o.parent)scene.add(o);
         if(region)region.updateMob(o,m,t,surfaceAt(m.x,m.z),height/cameraHeight);
@@ -731,13 +775,9 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
         if(autumn&&(o.onBeforeShadow!==beforeShadow||!shadowIndices.has(o.geometry)))prepareShadow(o);
       }else if(o?.parent)scene.remove(o);
       else if(!atlas&&!o&&game.available(m)){
-        const range=Math.max(Math.abs(m.x-focus.x)-halfWidth,Math.abs(m.z-focus.z)-halfDepth);
+        const range=Math.max(dx,Math.abs(dz)-halfDepth);
         if(range<18&&range<nextRange){nextRange=range;nextSpawn=j;spawnSite=m.site;}
       }
-      const mark=symbols[j];
-      if(!mark)continue;
-      mark.visible=atlas&&(game.available(m)||m.awaitClear);
-      if(mark.visible){mark.position.set(m.x,Coast.floor(m.x,m.z)+2.7,m.z);mark.scale.setScalar(m.site.seal||m.site.type==="warden"?1.85:.8);}
     }
     if(nextSpawn>=0&&!queued){
       queued=true;
@@ -752,7 +792,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     contacts?.(hero,creatures,atlas);
     markEdge(!atlas&&s.aim,p);
     spellView(s,p,prey,atlas);
-    sync(warnings,atlas?[]:s.mobs.filter(m=>game.available(m)&&m.warn),warning,(mark,m)=>{
+    sync(warnings,atlas?[]:s.mobs.filter(m=>m.warn&&game.available(m)),warning,(mark,m)=>{
       const warn=m.warn,c=warn.radius?warn:m;
       groundMark(mark,c.x,c.z,.28);
       mark.scale.setScalar(warn.radius||m.site.size*1.42);
@@ -882,6 +922,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
         placed.push({x:pt.x,y,w});break;
       }
     });
+    for(const node of scene.children)if(node.visible)node.updateMatrixWorld();
     if(atlas)renderer.render(scene,mapCamera);
     else spellView.render(renderer);
   }};

@@ -6,13 +6,20 @@ let knibbsPacket;
 async function loadKnibbs(decode,field=false) {
   // The offline packets declare a page-scoped constant. Reuse the load for
   // subsequent actors in this scene so a reset cannot redeclare it.
-  await (knibbsPacket??=new Promise((resolve,reject)=>{
+  knibbsPacket??=new Promise((resolve,reject)=>{
     const asset=document.createElement("script");
     asset.src="./coast/assets/"+(field?"knibbs-field.glb.js":"knibbs.glb.js");
+    if(/^https?:$/.test(window.location?.protocol))asset.src+="?v=11b";
     asset.onload=resolve;
     asset.onerror=()=>{knibbsPacket=null;reject(new Error("尼布斯模型文件载入失败"));};
     document.head.append(asset);
-  }));
+  });
+  // Begin loading the two props and gloves alongside the body. Sharing
+  // grandeAsset's promises leaves offline previews and the bind step intact.
+  if(typeof grandeProps!=="undefined"&&typeof grandeAsset==="function"){
+    await Promise.all([knibbsPacket,...grandeProps.knibbs.map(([id,key])=>grandeAsset(id,key)),
+      grandeAsset("knibbs-grips","KnibbsGripsGLB")]);
+  }else await knibbsPacket;
   return bindCoastRunner(decode,NavigatorGLB,false);
 }
 

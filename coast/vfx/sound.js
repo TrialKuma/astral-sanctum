@@ -117,11 +117,38 @@ const BattleSound=(()=>{
   function create(button,{automatic=false,onChange}={}){
     const key="astral-coast-sfx";
     const bank=new Map(),seen=new WeakSet(),limiter=new Map();
+    // Generate the same PCM off the interaction path. This does not open an
+    // AudioContext, unlock sound, or play anything before a user gesture.
+    const prepared=new Map();
+    let started=false;
+    function precompute(){
+      if(started||typeof Worker==="undefined")return;
+      started=true;
+      let worker,url;
+      const done=()=>{worker?.terminate();if(url)URL.revokeObjectURL(url);};
+      try{
+        const program=[
+          '"use strict";const {min,max,sin,exp}=Math,tau=Math.PI*2;let sounds,rate;',
+          synth,
+          'self.onmessage=({data})=>{({sounds,rate}=data);for(const name of Object.keys(sounds)){const pcm=synth(name);self.postMessage({name,pcm},[pcm.buffer]);}self.postMessage(null);};'
+        ].join("\n");
+        url=URL.createObjectURL(new Blob([program],{type:"text/javascript"}));
+        worker=new Worker(url);
+        worker.onmessage=({data})=>{
+          if(!data){done();return;}
+          if(!bank.has(data.name))prepared.set(data.name,data.pcm);
+        };
+        worker.onerror=e=>{e.preventDefault();done();};
+        worker.onmessageerror=done;
+        worker.postMessage({sounds,rate});
+      }catch{done();} // Direct synthesis remains available for local files.
+    }
     let ctx,bus,enabled=false;
     if(automatic){
       enabled=true;
       try {enabled=localStorage.getItem(key)!=="off";}catch{}
     }
+    if(enabled)precompute();
     function describe(){
       button.setAttribute("aria-pressed",String(enabled));
       button.textContent=enabled?"音效 开":"音效 关";
@@ -129,6 +156,7 @@ const BattleSound=(()=>{
     describe();
     function toggle(on,save=false){
       try{
+        if(on)precompute();
         if(on&&!ctx){
           ctx=new AudioContext();
           bus=ctx.createGain();
@@ -166,7 +194,8 @@ const BattleSound=(()=>{
         if(limiter.has(name)&&now-limiter.get(name)<.036)continue;
         limiter.set(name,now);
         if(!bank.has(name)){
-          const pcm=synth(name),buffer=ctx.createBuffer(1,pcm.length,rate);
+          const pcm=prepared.get(name)||synth(name),buffer=ctx.createBuffer(1,pcm.length,rate);
+          prepared.delete(name);
           buffer.getChannelData(0).set(pcm);bank.set(name,buffer);
         }
         const source=ctx.createBufferSource(),amp=ctx.createGain(),pan=ctx.createStereoPanner();

@@ -69,17 +69,17 @@
         neTime:clock,neMap:atlas});
       shader.vertexShader=`attribute vec2 survey;
         varying vec3 neGround;
-        varying vec2 neSurvey;
+        varying vec4 neSurvey;
       `+shader.vertexShader.replace("#include <begin_vertex>",`
         #include <begin_vertex>
         neGround=(modelMatrix*vec4(position,1.)).xyz-vec3(${r.x}.,0.,${r.z}.);
-        neSurvey=survey;
+        neSurvey=vec4(survey,abs(normal.xz));
       `);
       shader.fragmentShader=`
         uniform sampler2D neSlate,neBasalt,neMosaic;
         uniform float neTime,neMap;
         varying vec3 neGround;
-        varying vec2 neSurvey;
+        varying vec4 neSurvey;
         ${noise}
       `+shader.fragmentShader.replace("#include <color_fragment>",`
         #include <color_fragment>
@@ -91,7 +91,18 @@
         float court=1.-smoothstep(28.,42.,distance(tile,vec2(19.,6.))+grout*4.);
         float arena=1.-smoothstep(14.,22.,distance(tile,vec2(181.,-141.))+grout*4.);
         vec3 stone=texture2D(neSlate,tile/8.74).rgb;
-        vec3 reef=texture2D(neBasalt,(tile+vec2(-.47,.92)*neGround.y)/7.42).rgb;
+        vec3 cliffUV=neGround/7.42;
+        vec3 reef=texture2D(neBasalt,cliffUV.xz+vec2(-.47,.92)*cliffUV.y).rgb;
+        // Near the waterline the oblique UVs can collapse into a line.
+        // Use vertical planes on steep faces, preserving the path texture.
+        float cliff=max(neSurvey.z,neSurvey.w);
+        vec3 dx=dFdx(cliffUV),dy=dFdy(cliffUV);
+        if(cliff>.19){
+          vec3 south=textureGrad(neBasalt,cliffUV.xy,dx.xy,dy.xy).rgb;
+          vec3 east=textureGrad(neBasalt,cliffUV.zy,dx.zy,dy.zy).rgb;
+          vec3 face=mix(south,east,smoothstep(-.32,.32,neSurvey.z-neSurvey.w));
+          reef=mix(reef,face,smoothstep(.19,.51,cliff));
+        }
         vec2 stoneUV=tile*.068;
         stoneUV+=.009*vec2(waveNoise( tile*.81),waveNoise(-tile*.74));
         vec3 pavers=texture2D(neMosaic,stoneUV).rgb;
@@ -852,11 +863,17 @@
   // mineral channel to the water wall. Keep the cross-section upright even
   // where the flow turns ninety degrees above the service window.
   function waterway({T,world,full,clock,atlas,origin,traffic}){
-    const {flows,trade}=r.landscape;
+    const {flows,trade,canals}=r.landscape;
+    const [inlet,,lane]=canals;
+    const bridgeStart=inlet[1]+inlet[3],bridgeEnd=lane[1]-lane[3];
     const channels=[];
     for(const {name,width,points} of flows){
       const curve=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)));
       const well=!channels.length;
+      // Clip at the same two openings as the deck. The upper branches
+      // never pass under the crosswalk and keep their original shader.
+      const cover=well||points===flows.at(-1).points
+        ?`if(neLocal.z>${bridgeStart}&&neLocal.z<${bridgeEnd})discard;`:"";
       const length=curve.getLength(),rings=Math.ceil(length*(full?2.4:1.69)),sides=full?30:18;
       const g=new T.BufferGeometry(),pos=[],normal=[],field=[],indices=[];
       const up=new T.Vector3(1,0,0),across=new T.Vector3();
@@ -909,6 +926,7 @@
           varying float rim;
           ${noise}
           void main(){
+            ${cover}
             float travel=trace.z-time*3.83;
             float x=trace.x*4.38+.36*trace.y;
             vec2 coord=vec2(x,travel);
@@ -983,7 +1001,7 @@
         o.position.y+=.135-.089*cos(4.8*t+j*.75);
         o.position.x+=.62*sin(1.6*t+3.83*j);
         o.rotation.set(well?-.13:-1.19,.17*cos(1.95*t+j),.28*sin(t*3.3+j));
-        o.visible=(o.position.z>2.29||o.position.z< -9.25)&&u<.972;
+        o.visible=(o.position.z>bridgeEnd+.13||o.position.z<bridgeStart-.13)&&u<.972;
         if(o.visible)pulse(t);
       }
       for(let i=0;i<count;i++){

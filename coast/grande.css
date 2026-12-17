@@ -64,7 +64,9 @@
 #line:has([data-speaker="ne-envoy"]){--crop:calc(var(--bust) * .2)}
 #line:has([data-speaker="haart"]){--crop:calc(var(--bust) * .21)}
 #line-art{display:block;position:absolute;left:calc(-1 * var(--crop));bottom:0;width:var(--bust);aspect-ratio:1;overflow:hidden;pointer-events:none;
-  clip-path:inset(0 0 0 var(--crop));mask-image:linear-gradient(transparent 2%,#000 3%)}
+  clip-path:inset(0 0 0 var(--crop))}
+/* Leave the sprite gutter outside both rows on Android and iOS. */
+#line-art:not(.single){clip-path:inset(2.3% 0 0 var(--crop))}
 #line-art img{display:block;position:relative;top:1.8%;width:200%;height:200%;max-width:none;transform:translate(var(--face-x,0),var(--face-y,0))}
 #line-art:is([data-cell="1"],[data-cell="3"]){--face-x:-50%}
 #line-art:is([data-cell="2"],[data-cell="3"]){--face-y:-50%}

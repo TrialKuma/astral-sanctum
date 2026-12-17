@@ -101,7 +101,7 @@
   const runCamera=by("run-camera");
   runCamera.hidden=false;
   function changeDistance(delta){
-    if(gmUI.isOpen)return;
+    if(gmUI?.isOpen)return;
     if(atlas)setMode(false);
     const near=view.zoomRun(delta);
     runCamera.firstChild.textContent=near?"切到远景 ":"切到近景 ";
@@ -109,7 +109,7 @@
   }
   runCamera.onclick=()=>changeDistance(0);
   canvas.addEventListener("wheel",e=>{
-    if(gmUI.isOpen||e.ctrlKey||!e.deltaY)return;
+    if(gmUI?.isOpen||e.ctrlKey||!e.deltaY)return;
     e.preventDefault();
     if(atlas){chartZoom(Math.sign(-e.deltaY)*.24);return;}
     changeDistance(Math.max(-.32,Math.min(.32,e.deltaY*(e.deltaMode ? .05 : .002))));
@@ -240,7 +240,7 @@
   by("chart-in").onclick=()=>chartZoom(.42);
   by("chart-out").onclick=()=>chartZoom(-.42);
   canvas.addEventListener("pointerdown",e=>{
-    if(!atlas||chartPointer||gmUI.isOpen||e.button!==0)return;
+    if(!atlas||chartPointer||gmUI?.isOpen||e.button!==0)return;
     chartPointer={id:e.pointerId,x:e.clientX,y:e.clientY};
     canvas.setPointerCapture(e.pointerId);
   });
@@ -453,7 +453,7 @@
       clearInput();s.building=true;s.running=false;
     },
     close(){
-      s.building=false;s.running=!atlas&&!gmUI.isOpen;
+      s.building=false;s.running=!atlas&&!gmUI?.isOpen;
       renderDeck();uiAt=0;canvas.focus({preventScroll:true});
     }
   });
@@ -468,7 +468,7 @@
       trialGame?.applyBalance(patch);
       if(game!==ordinaryGame&&game!==trialGame)game.applyBalance(patch);
       if(Object.keys(patch).length){
-        gmUI.syncBase(patch,initialProfile);
+        gmUI?.syncBase(patch,initialProfile);
         Object.assign(initialProfile,patch);
         if(!CoastTuning.save(initialProfile))stored=false;
       }
@@ -480,7 +480,7 @@
       if(practice){
         if(buildView.open)buildView.close();
         const source=game;
-        if(!gmUI.isOpen)openGM();
+        if(!gmUI?.isOpen)openGM();
         resumeTrial();
         const scratch=Expedition.create({trialProfile:CoastTuning.defaults(),previewState:source.state,emptyBag:practice.empty});
         switchGame(scratch,false);
@@ -490,7 +490,7 @@
       }else{
         if(buildView.open)build.refresh();
         if(atlas&&s.localAtlas){listHunts();selectHunt(selected);}
-        if(gmUI.isOpen)gmUI.refresh();
+        if(gmUI?.isOpen)gmUI.refresh();
       }
       renderDeck();uiAt=0;gmRedraw=true;
       game.news(!stored?"本次已应用，浏览器未能保存":practice?(practice.weapon&&practice.index==null?"GM 试打 · "+game.stats().weapon.name+" · F3 继续调校":"GM 试打 · 首槽免耗 · F3 继续调校"):"战斗配置已保存");
@@ -521,13 +521,13 @@
       if(k==="c"||k==="escape"){e.preventDefault();if(!e.repeat)buildView.close();}
       return;
     }
-    if(!gmUI.isOpen&&!atlas&&k==="c"){e.preventDefault();if(!e.repeat)build.open();return;}
+    if(!gmUI?.isOpen&&!atlas&&k==="c"){e.preventDefault();if(!e.repeat)build.open();return;}
     if (k === "f2") {
       e.preventDefault();
-      if (!e.repeat) { if (gmUI.isOpen) resumeTrial(); else openGM(); }
+      if (!e.repeat) { if (gmUI?.isOpen) resumeTrial(); else openGM(); }
       return;
     }
-    if (gmUI.isOpen) return;
+    if (gmUI?.isOpen) return;
     if (k === "escape" && cardPointer) { cancelAim(); return; }
     if (k === "m" || k === "escape") { e.preventDefault(); if (!e.repeat) setMode(!atlas); return; }
     if (atlas) return;
@@ -543,11 +543,11 @@
     if (game.gm?.flags.legacyDrive&&!e.repeat && !cardPointer && ["q","e","r"].includes(k)) game.drive(Rift.palette["qer".indexOf(k)]);
     if (!e.repeat && !cardPointer && ["1", "2", "3", "4"].includes(k))quick(s.deck[Number(k)-1]);
   });
-  window.addEventListener("keyup", e => { if (!gmUI.isOpen) { keys.delete(e.key.toLowerCase()); keyVector(); } });
+  window.addEventListener("keyup", e => { if (!gmUI?.isOpen) { keys.delete(e.key.toLowerCase()); keyVector(); } });
   window.addEventListener("blur", clearInput);
 
   canvas.addEventListener("pointerdown", e => {
-    if (gmUI.isOpen || atlas || stick || e.button !== 0) return;
+    if (gmUI?.isOpen || atlas || stick || e.button !== 0) return;
     stick = { id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dz:0,
       flick:Rift.flick(e.clientX,e.clientY,e.timeStamp,{ms:CoastBalance.live.motion.flickTime,pixels:CoastBalance.live.motion.flickDistance}) };
     canvas.setPointerCapture(e.pointerId);
@@ -775,6 +775,8 @@
     gmRedraw=true;
   }
   function openGM() {
+    gmUI??=createCoastGM({current:()=>game,resume:resumeTrial,leave:leaveTrial,restart:restartTrial,
+      invalidate:()=>{gmRedraw=true;uiAt=0;}});
     const fresh=!game.gm;
     if (fresh) {
       ordinaryAtlas=atlas ? { zone: selected, local:s.localAtlas,
@@ -809,15 +811,13 @@
     gmUI.open(initialProfile, { startTab:"inspect", resetForm:true, resetTarget:true,
       message:stored ? "已应用并保存开局配置。试跑暂停在第 0 秒。" : "已应用本次配置。浏览器未能保存模板，可导出 JSON 留存。" });
   }
-  gmUI=createCoastGM({current:()=>game,resume:resumeTrial,leave:leaveTrial,restart:restartTrial,
-    invalidate:()=>{gmRedraw=true;uiAt=0;}});
   const tablesLab=GrandeTablesLab.mount({changed(patch){
     clearInput();
     for(const run of new Set([ordinaryGame,trialGame,game]))run?.applyBalance(patch,true);
-    gmUI.syncBase(patch,initialProfile);Object.assign(initialProfile,patch);
+    gmUI?.syncBase(patch,initialProfile);Object.assign(initialProfile,patch);
     lab.refreshTables();
     if(buildView.open)build.refresh();
-    if(gmUI.isOpen)gmUI.refresh();
+    if(gmUI?.isOpen)gmUI.refresh();
     if(atlas&&s.localAtlas){listHunts();selectHunt(selected);}
     for(const el of bar.querySelectorAll("[data-skill]")){
       const sk=Rift.skills[+el.dataset.skill],row=el.querySelector(".sk-cost");
@@ -836,7 +836,7 @@
     else lab.open(location.hash==="#formula"?"formula":undefined);
     try { history.replaceState(null,"",location.href.split("#")[0]); } catch {}
   } else if (restoreTrial) openGM();
-  if(lab.isOpen||gmUI.isOpen)by("loading").hidden=true;
+  if(lab.isOpen||gmUI?.isOpen)by("loading").hidden=true;
 
   let last = performance.now(),dateCheck=0;
   function frame(now) {
@@ -861,12 +861,12 @@
         }
       }
       if(!atlas&&s.orbSerial!==orbSerial)renderDeck();
-      if (!gmUI.isOpen || s.running || gmRedraw) {
+      if (!gmUI?.isOpen || s.running || gmRedraw) {
         view.render(game,atlas,selected,dt,story.active);
         if(!by("loading").hidden){by("loading").hidden=true;performance.mark("grande-first-frame");}
       }
-      story.update(game===ordinaryGame&&!atlas&&!gmUI.isOpen);
-      if(!atlas && (!gmUI.isOpen || gmRedraw)){
+      story.update(game===ordinaryGame&&!atlas&&!gmUI?.isOpen);
+      if(!atlas && (!gmUI?.isOpen || gmRedraw)){
         shore.field(game);
         sound.listen(s.effects,p,s.running?1:0);
       }
@@ -874,8 +874,8 @@
       if (!atlas && now > uiAt) {
         if(cardPointer?.moved&&!s.aim)cancelAim();
         hud(now);
-        if (gmUI.isOpen) gmUI.refresh();
-        uiAt = now + (gmUI.isOpen?180:75);
+        if (gmUI?.isOpen) gmUI.refresh();
+        uiAt = now + (gmUI?.isOpen?180:75);
       }
     }
     requestAnimationFrame(frame);

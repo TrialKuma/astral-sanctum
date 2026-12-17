@@ -7,9 +7,9 @@ const TideMarks=window.GrandeInsignia;
 function nearestOpponent(game,p){
   let nearest,range=14*14;
   for(const m of game.state.mobs){
-    if(m.site.resource||!game.available(m))continue;
+    if(m.site.resource)continue;
     const d=(m.x-p.x)**2+(m.z-p.z)**2;
-    if(d<=range){nearest=m;range=d;}
+    if(d<=range&&game.available(m)){nearest=m;range=d;}
   }
   return nearest;
 }
@@ -234,25 +234,29 @@ function makeShoreHUD(view){
     health(hero,p.hp/stat.maxHp);
     hero.prize.hidden=hero.extra.hidden=hero.label.hidden=true;
     hero.node.classList.toggle("barrier",p.barrierTime>0);
-    const feet=anchor.y;
-    anchor.y=project(p,2.65).y-7;
+    // The 4.2 m forward shot crosses an overhead player bar. Reserve a
+    // fixed strip below the feet so aiming never moves the health readout.
+    const feet=anchor.y,headY=project(p,2.65).y-7;
+    anchor.y=feet+36;
     track(hero.node,anchor.x,anchor.y);
     const nearest=nearestOpponent(game,p),target=game.target(),list=[],seen=new Set();
     const top=tiny?29:h<500?41:56,now=performance.now()*.001;
     const height=Math.max(18,feet-project(p,2.78).y);
     const px=view.screenPoint(p.x+1,view.ground(p.x,p.z),p.z).x-anchor.x;
     const dock=dockBounds(w,h).slice();
-    landmarks(game,top,dock,anchor,w);
-    const rectangles=[...dock,[anchor.x,anchor.y-12,50,16],
+    dock.push([anchor.x,anchor.y-12,50,16]);
+    landmarks(game,top,dock,{x:anchor.x,y:headY},w);
+    const rectangles=[...dock,
       [anchor.x,feet-height/2,Math.max(19,px*.86),height/2+6]];
     for(const set of [timers,dots]){
       if(set.size&&!s.mobs.includes(set.keys().next().value)){for(const el of set.values())el.remove();set.clear();}
     }
     for(const m of s.mobs){
       // A pack pays once. Show the target's HP or that of a living neighbour.
+      const dx=m.x-p.x,dz=m.z-p.z,dist2=dx*dx+dz*dz;
       if(!m.member){
         const remaining=s.cooldowns[m.site.id]-s.time;
-        const close=Math.hypot(m.site.x-p.x,m.site.z-p.z)<28;
+        const close=(m.site.x-p.x)**2+(m.site.z-p.z)**2<28*28;
         if(close||dots.has(m))anchorDots(m,close&&m.site.charges&&!m.comboDummy?project(m.site,.05):null,w,h,top,rectangles);
         // Keep the clock anchored. A physical reward on the pedestal gets the foreground until collected.
         const coveredByLoot=m.dead&&close&&s.drops.some(d=>d.kind&&Math.hypot(d.x-m.site.x,d.z-m.site.z)<2.1);
@@ -263,7 +267,7 @@ function makeShoreHUD(view){
           }
           const v=project(m.site,.16),seconds=Math.ceil(remaining);
           // Stay on the spawn point, even while the player crosses it.
-          timer.classList.toggle("covered",Math.abs(v.x-anchor.x)<22&&v.y<feet+9&&v.y>anchor.y-8);
+          timer.classList.toggle("covered",Math.abs(v.x-anchor.x)<22&&v.y<feet+9&&v.y>headY-8);
           timer.hidden=v.x<12||v.x>w-12||v.y<top||v.y>h-12||
             Math.abs(v.x-anchor.x)<68&&Math.abs(v.y-anchor.y+12)<27||
             dock.some(([x,y,b,c])=>Math.abs(x-v.x)<b+18&&Math.abs(y-v.y)<c+13);
@@ -274,14 +278,12 @@ function makeShoreHUD(view){
         }
         if(timers.has(m)){timers.get(m).remove();timers.delete(m);}
       }
-      if(!game.available(m))continue;
+      const priority=keepVitals(m,nearest)||m===target;
+      if((!priority&&dist2>38*38)||!game.available(m))continue;
       if(m.group){
         const face=target?.group===m.group?target:nearest?.group===m.group?nearest:m.group.find(b=>!b.dead);
         if(m!==face)continue;
       }
-      const d=Math.hypot(p.x-m.x,p.z-m.z);
-      const priority=keepVitals(m,nearest)||m===target;
-      if(!priority&&d>38)continue;
       const a=m.site,fixed=a.resource&&a.home==="guild";
       const h0=(head[a.skin]||head[a.kind]||2.5)*(fixed?1:a.size);
       const vitals=window.GrandeRegion?.combat?.vitals?.(m);
@@ -294,7 +296,7 @@ function makeShoreHUD(view){
         if(dock.some(([x,y,b,c])=>Math.abs(x-pt.x)<b+(a.resource?34:58)&&Math.abs(y-(pt.y-22))<c+21))continue;
       }
       // Keep the order stable across weapon swaps and target changes.
-      list.push({m,a,pt,vitals,priority,order:priority?-1:d});
+      list.push({m,a,pt,vitals,priority,order:priority?-1:dist2});
     }
     for(const {m,a,pt,vitals,priority} of list.sort((l,r)=>l.order-r.order)){
       if(!pins.has(m))pins.set(m,make(false,a));
@@ -353,21 +355,25 @@ function makeShoreHUD(view){
       el.classList.toggle("danger",!!m.warn);
       const half=Math.max(a.isBoss?48:a.resource?34:42,skill?62:0,Math.min(w*.45,info.length*5.5));
       const x=Math.min(w-half-3,Math.max(t.crest?Math.max(half,tiny?51:a.isBoss?71:62):half+3,pt.x));
-      const end=pt.y-3,hh=tiny?17:m.maxSt?25:19;
-      const cramped=rectangles.some(([u,v,b,c])=>Math.abs(u-x)<b+half&&Math.abs(v-end+hh)<c+hh);
+      const end=pt.y-3,left=t.crest?11:0,below=info?20:4;
+      const rail=a.isBoss?38:m.maxSt?34:25,fullHeight=rail+(t.split?16:0);
+      const cramped=rectangles.some(([u,v,b,c])=>Math.abs(u-x+left)<b+half+left&&end+below>v-c&&end-fullHeight<v+c);
       const overHero=Math.abs(x-anchor.x)<half+46&&end>anchor.y-(info?41:24)&&end<anchor.y+38;
       if(!priority&&(overHero||w<735&&pt.x>w-94&&end<213))continue;
-      const compact=cramped||end<top+39;
-      const above=(compact?0:t.split?16:0)+(a.isBoss?38:m.maxSt?34:25),below=info?20:4;
-      const left=t.crest?11:0;
-      const wanted=priority?clearPin(x-left,end,half+left,above,below,rectangles,top,h-3):end;
+      const compact=cramped||end<top+fullHeight;
+      const above=compact?rail:fullHeight;
+      const wanted=priority||cramped?clearPin(x-left,end,half+left,above,below,rectangles,top,h-3):end;
+      // Keep reward and health attached to their model. If dropping the
+      // reward alone cannot fit an idle prop, let the combat rail win.
+      // Never cull a current, injured, marked or nearest opponent.
+      if(!priority&&cramped&&Math.abs(end-wanted)>(a.resource?10:28))continue;
       // Ease only avoidance, not movement of the projected point. The hard
       // bounds keep a fast dodge at the edge of the viewport readable.
       const step=Math.max(0,now-(t.tick??now));
       const lift=end-wanted;
       t.lift=t.lift==null?lift:t.lift+(lift-t.lift)*(1-Math.exp(-step*27));
       t.tick=now;
-      const settled=priority?Math.min(h-3-below,Math.max(top+above,end-t.lift)):end;
+      const settled=priority?Math.min(h-3-below,Math.max(top+above,end-t.lift)):wanted;
       el.classList.toggle("compact",!!compact);
       el.classList.toggle("crowded",!!(cramped&&!priority));
       el.classList.toggle("protected",!!priority);

@@ -29,7 +29,7 @@
   if(!review&&key==="north-ebisdo"){
     document.write('<script src="./coast/north-ebisdo.js"><\/script>');
     document.write('<script src="./coast/north-ebisdo-actors.js"><\/script>');
-    if(!gallery)document.write('<script src="./coast/north-ebisdo-scene.js"><\/script>');
+    if(!gallery)document.write('<script src="./coast/north-ebisdo-scene.js?v=11b"><\/script>');
   }
 })();
 
