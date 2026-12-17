@@ -612,6 +612,8 @@ const Expedition = (() => {
     }
     function gainLabel(loot,n){
       const g=rules.growth;
+      if(campaign&&loot==="mana")return "魔力 +"+ +(n*GrandeData.formulas.magicPerPoint).toFixed(4)+"%";
+      if(campaign&&loot==="focus")return "击溃力 +"+ +(n*GrandeData.formulas.breakPerPoint).toFixed(4);
       if(campaign?.byReward[loot])return campaign.byReward[loot].stat+" +"+n;
       if(campaign&&loot==="pearl")return "暴击值 +"+n;
       if(campaign&&loot==="ember")return "超暴击值 +"+n;

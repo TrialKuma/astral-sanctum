@@ -214,7 +214,8 @@ function createFormulaEditor({table,game,nav,params,output,read}){
     const source=basic?"角色":`卡片 Lv.${action.level}`;
     table+=row(basic?"baseAtk":"baseDamage","基础值",`${source}攻击力 ${n(r.base)} ＋ 固定值 ${n(r.flat)}`,n(rawBase));
     table+=basic?factor("mult","武器",`武器攻击力 ${n(data.hero.baseAtk*action.mult)} ÷ 角色基础 ${n(data.hero.baseAtk)}`,r.mult):
-      factor("skillMult","魔力",st.rows.find(x=>x.key==="magic").flat.map(x=>x.name+" "+pct(x.value)).join(" ＋ ")+` ＋ 角色 ${pct(data.hero.skillMult)}`,r.mult);
+      factor("skillMult","魔力",Math.abs(r.mult-st.skillMult)<1e-8?`1 ＋ 魔力 ${pct(st.magic)}`:
+        `（1 ＋ 魔力 ${pct(st.magic)}）× 本段系数 ${n(r.mult/st.skillMult)}`,r.mult);
     const adds=tags.map(t=>[Rift.tagNames[t],st["bonus_"+t]]).filter(([,v])=>v);
     const extra=tags.filter(t=>data.more[t]!==1).map(t=>Rift.tagNames[t]+" ×"+n(data.more[t]));
     table+=factor("bonus_"+tag,"属性强化","100% ＋ "+(adds.map(([name,v])=>name+" "+pct(v)).join(" ＋ ")||"匹配标签合计 0%"),1+r.percent);
@@ -276,8 +277,9 @@ function createFormulaEditor({table,game,nav,params,output,read}){
       ledger+=label("角色攻击力 ＋ 绯盐核",`${n(data.hero.baseAtk)} ＋ ${bag.salt} × ${n(data.growth.salt)}`)+
         label("武器攻击力",`${n(r.base)} × ${n(r.mult)} ＝ ${n(r.base*r.mult)}`);
     }else{
+      const magic=st.rows.find(row=>row.key==="magic");
       ledger+=label("卡片 Lv."+action.level+" 攻击力",`${n(draft[action.id].baseDamage)} ＋ ${action.level-1} × ${n(action.atkGrowth)} ＝ ${n(action.baseDamage)}`)+
-        label("魔力 · 基础 / 加成",n(st.baseMagic)+" / "+pct(st.magic))+
+        label("魔力 "+pct(st.magic),["角色 "+pct(magic.base),...magic.flat.map(x=>x.name+" "+pct(x.value))].join(" ＋ "))+
         label("技能暴击 / 觉醒加成",n(action.critChanceBonus-(action.extra.sunder||0)||0)+"% / "+n(action.extra.sunder||0)+"%");
     }
     ledger+=bonusSource("击溃","break")+bonusSource("弱点","weak")+bonusSource("暴击","crit");

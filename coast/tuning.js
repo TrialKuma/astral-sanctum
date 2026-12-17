@@ -473,11 +473,18 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   const [startAtk,startHp,startMana]=({guild:[5,25,12],plorant:[10,50,30],"north-ebisdo":[22,110,60]})[state.origin]||[0,0,0];
   row("baseAtk","进攻","角色攻击力","",profile.baseAtk+startAtk,{flat:[drop("salt",g.salt)],note:"只强化普攻，技能各有独立的基础伤害。"});
   st.baseBreakPower=st.baseBreak=profile.breakPower+(cfg?(bag.focus||0)*cfg.breakPerPoint:0);
-  st.baseMagic=cfg?cfg.magicBase+startMana+(bag.mana||0):100;
+  // Character magic is expressed in percentage points. Only the combat
+  // multiplier includes the neutral 1×, never the bag or equipment bonus.
+  st.baseMagic=CoastUnits.show("skillMult",profile.skillMult)+
+    (cfg?cfg.magicBase+(startMana+(bag.mana||0))*cfg.magicPerPoint:0);
+  st.weaponMagic=CoastUnits.show("skillMult",weapon.skillMult)+(perks.magic||0);
   row("breakPower","进攻","击溃力","",st.baseBreak,{more:[{name:weapon.name+" · 击溃力",value:weapon.breakScale}],
     note:"只影响普攻击溃槽。红槽优先，剩余击溃力按 "+combat.goldRate+"% 扣除黄槽。"});
   row("skillBreakMult","进攻","技能染色效率","%",profile.skillBreakMult,{note:"增加技能染红的韧性量，独立于伤害。"});
-  row("magic","进攻","魔力","%",profile.skillMult-1,{flat:[...(law==="mist"?[{name:"紫雾魔素潮",value:.35}]:[]),{name:weapon.name,value:weapon.skillMult-1+(perks.magic||0)/100},...(cfg?[{name:"基础魔力",value:st.baseMagic*cfg.magicPerPoint/100-1}]:[])],min:-.99,
+  row("magic","进攻","魔力","%",st.baseMagic/100,{flat:[
+    {name:weapon.name,value:st.weaponMagic/100},
+    ...(law==="mist"?[{name:"紫雾魔素潮",value:.35}]:[])
+  ],min:-.99,
     note:"魔力同时提高卡片的攻击力和击溃力。技能出手时锁定。"});
   st.skillMult=1+st.magic;
   st.enemyDefense=profile.enemyDefense/100;
@@ -530,6 +537,10 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
     if(add||fixed||factor!==1)modifiers.push({name,tags:[tag],add,flat:fixed,factor});
   }
   const basic=Rift.resolveDamage(st,weapon);
+  // Equipped totals use the actual outgoing action before hit rounding,
+  // target defense, elemental affinity and the red/yellow gauge conversion.
+  st.attackPower=basic.panel;
+  st.effectiveBreakPower=basic.budget;
   st.basicDamage=basic.damage;
   st.basicDps=Math.round(st.basicDamage/interval);
   return st;

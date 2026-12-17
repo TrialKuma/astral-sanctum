@@ -230,8 +230,8 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     if (active!=="inspect") return;
     const st=g.stats(),stock=g.counts(),hit=gm.lastHit;
     metrics("gm-values",[
-      ["生命",Math.ceil(p.hp)+" / "+st.maxHp],["障壁",p.barrierTime>0?"减伤 "+CoastBalance.live.formula.barrierReduction+"% · "+p.barrierTime.toFixed(1)+" 秒":"—"],["攻击力",fixed(st.baseAtk*st.weapon.mult)],["击溃力",fixed(st.breakPower)],["魔力 / 防御",pct(st.magic)+" / "+pct(st.defense)],["技能染色效率",pct(st.skillBreakMult)],["每秒回复",st.regen],["武器射程",st.weapon.name+" · "+st.range+" m"],
-      ["基础攻击 / 魔力 / 击溃",fixed(st.baseAtk)+" / "+fixed(st.baseMagic)+" / "+fixed(st.baseBreak)],
+      ["生命",Math.ceil(p.hp)+" / "+st.maxHp],["障壁",p.barrierTime>0?"减伤 "+CoastBalance.live.formula.barrierReduction+"% · "+p.barrierTime.toFixed(1)+" 秒":"—"],["攻击力",fixed(st.attackPower)],["击溃力",fixed(st.effectiveBreakPower)],["魔力 / 防御",pct(st.magic)+" / "+pct(st.defense)],["技能染色效率",pct(st.skillBreakMult)],["每秒回复",st.regen],["武器射程",st.weapon.name+" · "+st.range+" m"],
+      ["角色攻击 / 击溃 / 魔力",fixed(st.baseAtk)+" / "+fixed(st.baseBreak)+" / "+fixed(st.baseMagic)+"%"],
       ["闪避率 / 全抗减伤",pct(st.evasion)+" / "+pct(st.resist)],
       ["格挡率 / 格挡减免",pct(st.blockChance)+" / "+pct(st.blockAmount)],
       ["有效普攻间隔",fixed(st.attackInterval)+" 秒"],["移动速度",fixed(st.moveSpeed)+" 米/秒"],

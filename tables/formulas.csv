@@ -55,7 +55,7 @@ weaponCrit,武器每颗暴击星,2,百分点
 weaponDefense,武器每颗防御星,2,百分点
 weaponSpeed,武器每颗迅捷星,3,攻速%
 weaponDefenseCap,武器星级防御上限,30,%
-magicBase,角色基础魔力,100,点
+magicBase,初始魔力,0,%
 magicPerPoint,每点魔力强化,1,%
 breakPerPoint,每点击溃力增加,1,点
 scrollBase,卡片首次升级残卷,1,份

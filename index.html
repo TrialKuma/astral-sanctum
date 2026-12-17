@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="./coast/coast.css">
   <link rel="stylesheet" href="./coast/gm.css">
   <link rel="stylesheet" href="./coast/shore.css?v=11d">
-  <link rel="stylesheet" href="./coast/build.css">
+  <link rel="stylesheet" href="./coast/build.css?v=11f">
   <link rel="stylesheet" href="./coast/editor.css">
   <link rel="stylesheet" href="./coast/formula.css">
   <link rel="stylesheet" href="./coast/insignia.css">
@@ -51,7 +51,7 @@
         <a class="arena-link" id="bestiary-link" href="./bestiary.html">猎物图鉴</a>
         <a class="arena-link" id="spell-link" href="./vfx.html">战斗演示</a>
           <a class="arena-link" id="detail-switch" title="重新载入猎场，回到营地并保留已保存的进度">切换模型精度</a>
-        <button id="change-hero" class="arena-link">切换主角</button>
+        <button id="change-hero" class="arena-link" aria-haspopup="dialog" aria-controls="hero-view">切换角色</button>
         <button id="run-camera" class="arena-link">切到近景 <kbd>V</kbd></button>
         <button id="combat-audio" class="arena-link" aria-pressed="true">音效 开</button>
       </div>
@@ -131,6 +131,10 @@
   <nav aria-label="角色面板"><button data-build-tab="gear">角色</button><button data-build-tab="deck">技能卡册</button><button data-build-tab="forge">锻造台</button></nav>
   <div id="build-body"></div>
   <button id="reset-gear" class="progress-reset" aria-haspopup="dialog">重置进度</button>
+</dialog>
+<dialog id="hero-view" aria-labelledby="hero-title">
+  <header><h2 id="hero-title">切换角色</h2><button id="hero-back" type="button" aria-label="关闭" autofocus>×</button></header>
+  <div id="hero-options"></div>
 </dialog>
 <dialog id="reset-view" aria-labelledby="reset-title" aria-describedby="reset-hint">
   <h2 id="reset-title">重置进度</h2>
@@ -224,10 +228,10 @@
 <script src="./vendor/gltf.file.js"></script>
 <script src="./coast/autumn.js?v=11b"></script>
 <script src="./coast/harbor-street.js"></script>
-<script src="./coast/config/tables-data.js?v=11e"></script>
-<script src="./coast/config/table-codec.js?v=11e"></script>
+<script src="./coast/config/tables-data.js?v=11f"></script>
+<script src="./coast/config/table-codec.js?v=11f"></script>
 <script src="./coast/region-entry.js?v=11e"></script>
-<script src="./coast/grande.js?v=11e"></script>
+<script src="./coast/grande.js?v=11f"></script>
 <script src="./coast/spells.js"></script>
 <script src="./coast/guild-kit.js"></script>
 <script src="./coast/guild-models.js"></script>
@@ -236,7 +240,7 @@
 <script src="./coast/guild-guide.js"></script>
 <script src="./coast/guild.js?v=11c"></script>
 <script src="./coast/chart.js"></script>
-<script src="./coast/tuning.js?v=11e"></script>
+<script src="./coast/tuning.js?v=11f"></script>
 <script src="./coast/model.js?v=11b"></script>
 <script src="./coast/scenery.js?v=11b"></script>
 <script src="./coast/armament.js"></script>
@@ -251,8 +255,8 @@
 <script src="./coast/crustacea.js"></script>
 <script src="./coast/pelagic.js"></script>
 <script src="./coast/guardians.js"></script>
-<script src="./coast/progression.js?v=11e"></script>
-<script src="./coast/hunt.js?v=11e"></script>
+<script src="./coast/progression.js?v=11f"></script>
+<script src="./coast/hunt.js?v=11f"></script>
 <script src="./coast/vfx/fields.js"></script>
 <script src="./coast/vfx/shaders.js"></script>
 <script src="./coast/vfx/reliquary.js"></script>
@@ -265,15 +269,15 @@
 <script src="./coast/denizens.js"></script>
 <script src="./coast/townsfolk.js"></script>
 <script src="./coast/view.js?v=11b"></script>
-<script src="./coast/gm.js?v=11d"></script>
+<script src="./coast/gm.js?v=11f"></script>
 <script src="./coast/insignia.js"></script>
-<script src="./coast/shore.js?v=11e"></script>
-<script src="./coast/build.js"></script>
-<script src="./coast/formula.js"></script>
+<script src="./coast/shore.js?v=11f"></script>
+<script src="./coast/build.js?v=11f"></script>
+<script src="./coast/formula.js?v=11f"></script>
 <script src="./coast/editor.js?v=11e"></script>
 <script src="./coast/table-lab.js?v=11e"></script>
 <script src="./coast/prologue.js"></script>
 <script src="./coast/minimap.js?v=11c"></script>
-<script src="./coast/app.js?v=11c"></script>
+<script src="./coast/app.js?v=11f"></script>
 </body>
 </html>

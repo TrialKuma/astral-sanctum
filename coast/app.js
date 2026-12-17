@@ -17,7 +17,6 @@
   const region=Grande.region;
   document.title=region?Grande.title+" · "+region.name+" | 格朗德":(Grande.ric?"雷克老板 · 联合工会":"尼布斯拉姆 · 南埃比斯度")+" | 格朗德";
   by("spell-link").href=Grande.pageLink("vfx");
-  if(Grande.haart)by("change-hero").hidden=true;
   // Carry the character sheet across atlas links. World events stay local.
   const atlasBook=by("expedition-list");
   for(const [id,name] of [["","返回主线"],["plorant","博洛伦"],["north-ebisdo","北埃比斯度"]]){
@@ -38,7 +37,33 @@
     start.href=url.href;start.textContent="哈特蒙斯序章";
     atlasBook.append(start);
   }
-  by("change-hero").onclick=()=>{ordinaryGame.save();Grande.select(Grande.ric?"knibbs":"ric");};
+  const heroView=by("hero-view"),heroOptions=by("hero-options");
+  function chooseHero(){
+    if(heroView.open)return;
+    // Only request other full portraits once the player opens the roster.
+    if(!heroOptions.childElementCount){
+      for(const {id,name,portrait} of Grande.roster){
+        const button=document.createElement("button"),active=id===Grande.hero;
+        button.type="button";button.dataset.pickHero=id;button.disabled=active;
+        button.innerHTML=`<img src="${portrait}" alt=""><strong>${name}</strong>`+
+          (active?'<span>已出战</span>':'<span aria-hidden="true">›</span>');
+        button.onclick=()=>{
+          ordinaryGame.save();
+          Grande.select(id,!!game.gm);
+        };
+        heroOptions.append(button);
+      }
+    }
+    clearInput();
+    heroView.showModal();
+  }
+  by("change-hero").onclick=chooseHero;
+  by("hero-back").onclick=()=>heroView.close();
+  heroView.addEventListener("click",e=>{
+    if(e.target!==heroView)return;
+    const r=heroView.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)heroView.close();
+  });
   try{
     document.body.classList.add("autumn");
     const requested=new URLSearchParams(location.search).get("detail");
@@ -450,7 +475,7 @@
     by("skillbar").append(btn);
   }
   const buildView=by("build-view");
-  const build=createBuildPanel({dialog:buildView,getGame:()=>game,edit:i=>lab.open(i),orbPips,
+  const build=createBuildPanel({dialog:buildView,chooseHero,getGame:()=>game,edit:i=>lab.open(i),orbPips,
     show(){
       clearInput();s.building=true;s.running=false;
     },
@@ -509,7 +534,7 @@
     s.manual=view.moveVector(x,z);
   }
   window.addEventListener("keydown", e => {
-    if(resetView.open)return;
+    if(resetView.open||heroView.open)return;
     if (e.ctrlKey || e.metaKey || e.altKey || tablesLab.isOpen) return;
     const k = e.key.toLowerCase();
     if(story.active){
@@ -834,7 +859,12 @@
   let restoreTrial=false;
   try { restoreTrial=sessionStorage.getItem(sessionKey)==="1"; } catch {}
   setMode(false);
-  if (["#gm","#tune","#formula"].includes(location.hash)) {
+  if(location.hash==="#trial"||location.hash==="#play"){
+    // A character switch carries the chosen mode, never the other hero's GM bag.
+    if(location.hash==="#trial"){openGM();resumeTrial();}
+    else rememberTrial(false);
+    try { history.replaceState(null,"",location.href.split("#")[0]); } catch {}
+  } else if (["#gm","#tune","#formula"].includes(location.hash)) {
     if(location.hash==="#gm")openGM();
     else lab.open(location.hash==="#formula"?"formula":undefined);
     try { history.replaceState(null,"",location.href.split("#")[0]); } catch {}
@@ -854,7 +884,7 @@
         uiAt=0;gmRedraw=true;
       }
     }
-    if (!document.hidden&&!resetView.open&&!buildView.open&&!lab.isOpen&&!tablesLab.isOpen) {
+    if (!document.hidden&&!resetView.open&&!heroView.open&&!buildView.open&&!lab.isOpen&&!tablesLab.isOpen) {
       if (s.running) {
         let rem = dt;
         while (rem > 0.0001) {

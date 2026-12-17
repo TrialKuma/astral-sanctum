@@ -8,10 +8,15 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   const haart=destination==="plorant"?(!crossing||fromURL==="haart"):destination==="north-ebisdo"&&fromURL==="haart";
   // The combat gallery uses its own flat practice stage, never a region save.
   const region=rehearsal?undefined:globalThis.GrandeRegion;
+  const roster=[
+    {id:"knibbs",name:"尼布斯拉姆",portrait:"./coast/assets/collection/knibbs.webp"},
+    {id:"ric",name:"雷克老板",portrait:"./coast/assets/collection/ric.webp"},
+    {id:"haart",name:"哈特蒙斯",portrait:"./coast/assets/haart-portrait.webp"}
+  ];
   const heroes=["knibbs","ric"];
   const hero=haart?"haart":heroes.includes(fromURL)?fromURL:"knibbs";
   const ric=hero==="ric",home=region?.id||(ric?"guild":"port"),gate=region?.gate||(ric?"rift":"chime");
-  const title=haart?"哈特蒙斯":ric?"雷克老板":"尼布斯拉姆";
+  const title=roster.find(r=>r.id===hero).name;
   const primary=ric?"blade":"wand",secondary=ric?"spear":"blade";
   // A named playtest can follow both chapters without touching ordinary slots
   // or importing custom balance settings into a default-value run.
@@ -27,12 +32,31 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     return ["","plorant","north-ebisdo"].flatMap(area=>ids.map(id=>slotKey(id,area)));
   }
   const pageLink=(page,id=hero)=>"./"+page+".html?hero="+id+(crossing?"&travel=1":"")+(region?"&region="+region.id:"")+(run?"&run="+run:"")+(kit?"&kit="+kit:"");
-  function select(id){
-    if(!heroes.includes(id))return;
+  // Resume the selected hero's own journal. An expedition can share a hero's
+  // progression across areas, but never borrow the departing hero's save.
+  function heroLink(id,trial=false){
+    if(!roster.some(r=>r.id===id)||id===hero)return null;
     const url=new URL(location.href);
-    if(haart)url.searchParams.delete("region");
-    url.searchParams.set("hero",id);url.hash="";
-    if(location.href===url.href)location.reload();else location.assign(url.href);
+    let area=id==="haart"?"plorant":"",last=0,linked=false;
+    if(!trial)for(const key of ["","plorant","north-ebisdo"]){
+      if(!key&&id==="haart")continue;
+      try{
+        const journal=JSON.parse(localStorage.getItem(slotKey(id,key)));
+        if(journal?.savedAt>last){
+          area=key;last=journal.savedAt;linked=!!journal.linked;
+        }
+      }catch{}
+    }
+    for(const k of ["visit","region","travel"])url.searchParams.delete(k);
+    url.searchParams.set("hero",id);
+    if(area)url.searchParams.set("region",area);
+    if(linked||(area==="plorant"&&id!=="haart"))url.searchParams.set("travel","1");
+    url.hash=trial?"trial":"play";
+    return url.href;
+  }
+  function select(id,trial=false){
+    const target=heroLink(id,trial);
+    if(target)location.assign(target);
   }
   const palette=haart?["dark","earth","wind"]:ric?["dark","ice","fire"]:["fire","wind","earth"];
   const order=haart?[1,3,4,7]:ric?[4,3,1,5,6,7]:[0,2,3,5,4,6,7];
@@ -267,7 +291,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
       daily(s);
     }
   }
-  return {region,haart,title,addRoutes,applyMonsters,daily,hubs,byReward,select,pageLink,hero,home,gate,ric,portPoint,guildX,plan,watch,tower,west,market,primary,secondary,slotKey,saveKeys,palette,order,cardId,cards,weapons,islands,populate,
+  return {region,haart,title,addRoutes,applyMonsters,daily,hubs,byReward,roster,heroLink,select,pageLink,hero,home,gate,ric,portPoint,guildX,plan,watch,tower,west,market,primary,secondary,slotKey,saveKeys,palette,order,cardId,cards,weapons,islands,populate,
     run,kit,crossing,storage,preferences,refreshWeapons};
 }
 window.Grande=(()=>{

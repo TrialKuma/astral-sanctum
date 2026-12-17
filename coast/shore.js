@@ -351,7 +351,7 @@ function makeShoreHUD(view){
         t.rules=CoastBalance.live;
         const icon=badge[a.loot],n=+(qty*(icon?CoastBalance.live.growth[a.loot]:1)).toFixed(3);
         const label=icon?'<svg viewBox="0 0 22 22"><path fill-rule="evenodd" d="'+icon[1]+'"/></svg>+'+n:
-          (status[a.loot]||"✦")+" +"+n;
+          a.loot==="mana"||a.loot==="focus"?game.gainLabel(a.loot,qty):(status[a.loot]||"✦")+" +"+n;
         const material=a.home==="north-ebisdo"?"核心 · 深海残卷":"源质核 · 锻材";
         const bonus=a.elite?GrandeProgression.eliteLabel(a,true):skill?skill.name+"核":arm||(!qty&&(a.leader||a.isBoss)?material:!qty?a.name:null);
         t.prize.innerHTML=(m.group?"×"+m.group.filter(b=>!b.dead).length+" ":"")+(qty?label:"")+(bonus?"<u>"+bonus+"</u>":"");

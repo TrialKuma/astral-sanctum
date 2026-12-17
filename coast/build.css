@@ -259,8 +259,14 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
  display:flex;align-items:center;justify-content:space-between;gap:8px}
 .bp-person h3{font:500 clamp(29px,4.8cqw,56px)/1.25 "Harbor Ink",var(--title);color:#fff3d3;
  text-shadow:0 2px 8px #020b17,0 0 14px #001020;letter-spacing:.08em}
-.bp-model{font:500 14px/2 var(--font);color:#ffedc7;text-decoration:none;
- border-bottom:1px solid #ddc3898c;letter-spacing:.1em;text-shadow:0 1px 3px #05141d}
+.bp-studio .bp-model,.bp-person [data-act=heroes]{
+ display:inline-flex;align-items:center;justify-content:center;color:#ffedc7;white-space:nowrap;
+ background:#071825bb;border:1px solid #eed09385;border-radius:4px;
+ letter-spacing:.04em;font:500 14px/1.3 var(--font);padding:0 13px;min-height:39px}
+.bp-studio .bp-model{position:absolute;top:11px;right:12px;min-height:33px;
+ padding-inline:10px;text-decoration:none;background:#06172499;border-color:#f3d6a145;font-size:13px}
+.bp-person [data-act=heroes]{gap:9px}
+.bp-person [data-act=heroes]::before{content:"⇄";font:500 18px/1 system-ui;color:var(--gold)}
 .bp-arms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .bp-arms>button{position:relative;justify-content:center;gap:clamp(6px,1.1cqw,12px);min-height:clamp(66px,11.8cqh,95px);
  padding:7px;min-width:0;text-align:left;color:#f6e5bf;
@@ -291,8 +297,11 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
 .bp-ratings{display:flex;gap:clamp(8px,1.3cqw,17px);font-size:clamp(12px,1.3cqw,14px);color:#d7e0df}
 .bp-ratings b{font:600 1.14em var(--number);color:var(--gold)}
 .bp-ratings .bp-star{margin-left:1px;font-size:.94em}
-.bp-magic{color:#bdced0;font-size:clamp(13px,1.45cqw,16px)}
-.bp-magic b{color:var(--gold);margin-left:.5em;font:600 1.3em var(--number)}
+.bp-gear .bp-arm-info{border-top:0;margin-top:0;padding-top:0}
+.bp-arm-name .bp-btn{min-width:84px;min-height:38px;font-size:14px;padding:6px 13px}
+.bp-gear .bp-coefficients{grid-template-columns:repeat(3,minmax(0,1fr));border:0;padding-top:0}
+.bp-gear .bp-coefficients dd{font-size:clamp(17px,2.05cqw,23px)}
+.bp-gear .bp-subhead [data-act=stats]{min-height:36px;margin-block:-5px}
 
 /* The workshop uses the same game atlas as the equipped item in the HUD. */
 .bp-bench{background:url("./assets/collection/forge.webp") center/100% 100% no-repeat}
@@ -344,6 +353,49 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
 .bp-prompt [data-act=dismiss]{position:absolute;top:9px;right:10px;font:400 28px/1 var(--font);
  color:var(--dim);height:36px;width:36px}
 .bp-prompt .bp-stats{grid-template-columns:1fr;gap:8px}
+.bp-prompt:has(.bp-expanded){padding-top:0;width:min(452px,94cqw);overscroll-behavior:contain}
+.bp-prompt:has(.bp-expanded) h3{grid-area:1/1;position:sticky;top:0;min-height:53px;z-index:1;background:#142e3a;
+ padding:0 42px 0 0;border-bottom:1px solid var(--line)}
+.bp-prompt:has(.bp-expanded) [data-act=dismiss]{position:sticky;grid-area:1/1;top:6px;
+ justify-self:end;align-self:start;z-index:2;right:auto;min-width:42px;height:42px}
+.bp-expanded h4{margin:0 0 8px;font-size:14px;font-weight:600;color:var(--gold)}
+.bp-expanded section+section{margin-top:14px;border-top:1px solid var(--line);padding-top:11px}
+.bp-prompt .bp-expanded .bp-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px}
+.bp-expanded .bp-stats dt{font-size:13px}
+.bp-expanded .bp-stats dd{font-size:15px}
+.bp-expanded .bp-ratings{justify-content:flex-start;gap:18px;margin-top:10px}
+@container build (width < 375px){
+ .bp-prompt .bp-expanded .bp-stats{gap:6px 12px}
+ .bp-expanded .bp-stats>div{gap:3px}
+ .bp-expanded .bp-stats dt{font-size:12px}
+ .bp-expanded .bp-stats dd{font-size:14px}
+}
+#hero-view{width:min(368px,92vw);max-height:92dvh;overflow:auto;margin:auto;
+ padding:0 15px 16px;color:#f6ecd5;border:1px solid #b89964;border-radius:6px;
+ background:linear-gradient(130deg,#173845,#0a1924 84%);box-shadow:0 16px 70px #000a}
+#hero-view::backdrop{background:#020e1bb0;backdrop-filter:blur(5px)}
+#hero-view header{display:flex;align-items:center;justify-content:space-between;min-height:55px}
+#hero-view h2{font:600 19px/1.3 var(--book);letter-spacing:.08em;color:#f4d492;margin:0 0 0 3px}
+#hero-back{width:44px;height:44px;font:400 27px/1 system-ui;color:#dddecf;margin-right:-8px}
+#hero-options{display:grid;gap:9px}
+#hero-options button{position:relative;isolation:isolate;overflow:hidden;text-align:left;display:flex;
+ align-items:center;gap:5px;justify-content:space-between;color:#fff1d3;background:#102633;
+ min-height:clamp(65px,12dvh,98px);border:1px solid #bcaf8954;border-radius:4px;
+ padding:4px 13px 4px 40%;touch-action:manipulation}
+#hero-options img{position:absolute;inset:0 auto 0 0;width:39%;height:100%;z-index:-1;
+ object-fit:cover;object-position:50% 16%;
+ -webkit-mask-image:linear-gradient(to right,#000 66%,transparent);
+ mask-image:linear-gradient(to right,#000 66%,transparent)}
+#hero-options strong{font:600 clamp(15px,4.8vw,20px)/1.3 var(--book);letter-spacing:.02em;white-space:nowrap}
+#hero-options span{font:400 25px/1 system-ui;color:#ebd6ae}
+#hero-options button:disabled{border-color:#e3be7b;background:#3e3529;opacity:1}
+#hero-options button:disabled span{font:500 12px/1.2 system-ui;color:#f5d28d}
+#hero-options button:enabled:is(:focus-visible,:hover){border-color:#f5d28d;background:#21414a}
+@media(max-width:365px){
+ #hero-options button{padding-inline:40% 8px}
+ .bp-person [data-act=heroes]{font-size:13px;padding-inline:9px;gap:5px}
+}
+
 .bp-track{display:flex;align-items:center;gap:9px;color:#ffde99;flex-wrap:wrap}
 .bp-track progress{width:100%;height:6px;border:none;border-radius:3px;background:#07151c;
  appearance:none;overflow:hidden;box-shadow:0 0 0 1px #86abb542;accent-color:#f1c578}
@@ -421,11 +473,15 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
  .bp-awake{width:clamp(40px,11cqw,50px)}
  .bp-passive{font-size:clamp(13px,3.55cqw,16px);max-width:52%}
  .bp-studio{height:clamp(205px,38cqh,390px);border:0}
+ /* Let the portrait take the space vacated by the secondary stats. A
+    constant action row prevents the portrait jumping when previewing gear. */
+ #build-body[data-page=gear]>.bp-studio{flex:1 0 0;min-height:clamp(159px,31cqh,214px);max-height:min(55cqh,125cqw)}
+ #build-body[data-page=gear]>.bp-gear{flex:0 0 auto}
+ .bp-gear .bp-arm-name{min-height:38px}
  .bp-studio>img{object-position:50% 13%}
  .bp-studio::before{background:linear-gradient(0deg,#091722f5,#06142285 32%,transparent 68%)}
  .bp-platform{padding:0 4cqw 14px;gap:10px}
  .bp-person h3{font-size:clamp(26px,7.7cqw,38px)}
- .bp-person .bp-model{font-size:13px}
  .bp-arms>button{min-height:62px;gap:9px}
  .bp-arms .weapon-icon{width:clamp(42px,12cqw,62px)}
  .bp-arms strong{font-size:clamp(14px,3.6cqw,17px)}
@@ -445,10 +501,19 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
  .bp-btn{min-height:44px;font-size:16px}
  .bp-toast{font-size:14px;top:calc(var(--bar) + 2px)}
 }
+@container build (width < 530px) and (height >= 600px){
+ .bp-gear .bp-arm-info{gap:clamp(8px,1.55cqh,15px)}
+ .bp-gear .bp-metrics>div{gap:clamp(5px,1cqh,10px)}
+ .bp-gear .bp-base dd{font-size:clamp(20px,6cqw,28px)}
+ .bp-gear .bp-base{padding-bottom:clamp(13px,2.5cqh,23px)}
+ .bp-gear .bp-coefficients dd{font-size:clamp(17px,5cqw,23px)}
+ .bp-gear .bp-coefficients{margin-top:4px}
+}
 @container build (width >= 530px) and (height < 505px){
  .bp-awake{width:38px}
  .bp-star-row{gap:0}
- .bp-person h3{font-size:30px}
+ .bp-person h3{font-size:clamp(19px,4.1cqw,30px)}
+ .bp-person [data-act=heroes]{font-size:13px;gap:4px;padding-inline:9px}
  .bp-studio>img{object-position:center 2%}
  .bp-marks .sigil,.bp-shape{width:22px}
  .bp-arm-info{padding-top:8px}
@@ -515,10 +580,8 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
 @container build (width >= 530px) and (height < 450px){
  .bp-pane{padding:7px 12px}
  .bp-gear,.bp-arm-info{gap:5px}
- .bp-gear .bp-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 11px}
  .bp-stats dt{font-size:12px}
  .bp-stats dd{font-size:14px}
- .bp-gear .bp-stats>div{gap:2px}
  .bp-track,.bp-next,.bp-materials{font-size:12px}
  .bp-materials img{width:22px;height:20px}
  .bp-metrics{padding-block:6px}
@@ -556,9 +619,6 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
  .bp-pane{padding:5px 9px}
  .bp-gear,.bp-arm-info,.bp-smith,.bp-gains,.bp-smith-foot{gap:3px}
  .bp-arm-info,.bp-smith-foot{padding-top:4px}
- .bp-gear .bp-stats{gap:3px 5px}
- .bp-gear .bp-stats dd{font-size:12px}
- .bp-gear .bp-stats dt{white-space:nowrap}
  .bp-metrics{padding-block:4px}
  .bp-metrics>div{gap:2px}
  .bp-star-row,.bp-trait{min-height:35px}

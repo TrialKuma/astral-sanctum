@@ -134,7 +134,8 @@ const GrandeProgression=(()=>{
         (Object.values(stars).some(([a,b])=>a<b)||traits.some(t=>t.value<t.max));
       const sheet=ctx.sheet(slot);
       return {id:v.id,name:w.name,description:row.description,stars,traits,owned,atForge,craft,modify,
-        attack:sheet.basicDamage,breakPower:sheet.breakPower,magic:+((w.skillMult-1)*100+(v.perks.magic||0)).toFixed(4),
+        attackRate:w.mult,breakRate:w.breakScale,
+        attack:sheet.basicDamage,breakPower:sheet.breakPower,magic:sheet.weaponMagic,
         interval:sheet.attackInterval,range:w.range};
     }
     function craftWeapon(slot){

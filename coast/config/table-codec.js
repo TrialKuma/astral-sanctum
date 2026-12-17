@@ -83,7 +83,7 @@ function makeCoastTables(){
     ["pickupRadius","核心拾取距离","米",num(.3,8)],["forgeRadius","锻造台交互距离","米",num(.5,10)],
     ["skillCrit","技能每颗暴击星","百分点",num(0,100)],["weaponCrit","武器每颗暴击星","百分点",num(0,100)],
     ["weaponDefense","武器每颗防御星","百分点",num(0,30)],["weaponSpeed","武器每颗迅捷星","攻速%",num(0,100)],
-    ["weaponDefenseCap","武器星级防御上限","%",num(0,95)],["magicBase","角色基础魔力","点",num(1,100000)],
+    ["weaponDefenseCap","武器星级防御上限","%",num(0,95)],["magicBase","初始魔力","%",num(-100,100000)],
     ["magicPerPoint","每点魔力强化","%",num(0,100)],["breakPerPoint","每点击溃力增加","点",num(0,100)],
     ["scrollBase","卡片首次升级残卷","份",int(0,100)],["scrollStep","每级额外残卷","份",int(0,100)],
     ["coreBase","卡片首次升级同色核心","枚",int(0,100)],["coreStep","每级额外同色核心","枚",int(0,100)],
@@ -92,7 +92,7 @@ function makeCoastTables(){
     ["coreDrop","精英及首领同系核心","枚",int(1,100)],["metalDrop","领主锻材","份",int(1,100)],
     ["bagCopies","洗牌袋每色基础珠数","颗",int(1,50)],["heroInterval","角色基准攻击间隔","秒",num(.1,5)]
   ])rule(key,name,unit,check);
-  const formulas=[col("id","参数ID",pick(...Object.keys(specs))),col("name","策划名称",word(40)),col("value","数值",num(0,1e12)),col("unit","单位",word(16))];
+  const formulas=[col("id","参数ID",pick(...Object.keys(specs))),col("name","策划名称",word(40)),col("value","数值",num(-100,1e12)),col("unit","单位",word(16))];
   const monsters=[
     col("id","怪物ID",word(56)),col("area","区域",word(24)),col("ring","圈层",word(32)),col("name","名称",word(30)),
     col("hp","生命值",int(1,1e10)),col("poise","韧性",int(1,1e7)),col("power","单次伤害",int(0,1e7)),
@@ -184,6 +184,7 @@ function makeCoastTables(){
   function read(kind,source,previous){
     const rows=csv(source),header=rows.shift(),cols=schema[kind],result={};
     if(!header||!cols)throw Error("未识别表头");
+    let legacyMagic=false;
     const map=cols.map(({label})=>header.indexOf(label));
     if(map.includes(-1))throw Error("缺列 "+cols[map.indexOf(-1)].label);
     if(header.length!==cols.length)throw Error("发现重复列或未识别列");
@@ -198,7 +199,8 @@ function makeCoastTables(){
         if(kind==="weapons")checkWeapon(r);
         if(kind==="formulas"){
           const spec=specs[id];
-          if(r.unit!==spec.unit)throw Error("单位应为 "+spec.unit);
+          if(id==="magicBase"&&r.unit==="点")legacyMagic=true;
+          else if(r.unit!==spec.unit)throw Error("单位应为 "+spec.unit);
           result[id]=decode(spec.check,row[map[2]],r.name);
         }else result[id]=r;
       }catch(e){throw Error(names[kind]+"表第 "+(i+2)+" 行 "+String(id).slice(0,24)+" · "+e.message);}
@@ -220,6 +222,12 @@ function makeCoastTables(){
       missing.length=0;
     }
     if(missing.length)throw Error(names[kind]+"表缺少 "+missing.join("、"));
+    // Legacy CSV counted the neutral 1× in magic points. Convert once,
+    // after reading the entire sheet so reordered rows work as well.
+    if(legacyMagic){
+      const bonus=+(result.magicBase*result.magicPerPoint-100).toFixed(8);
+      result.magicBase=decode(specs.magicBase.check,String(bonus),specs.magicBase.name);
+    }
     return Object.fromEntries(ids.map(k=>[k,result[k]]));
   }
   // Store only the immutable layout traits for maps that are not loaded.

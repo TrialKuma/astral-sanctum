@@ -1,6 +1,6 @@
 "use strict";
 
-function createBuildPanel({dialog,getGame,show,close,orbPips}){
+function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   const body=dialog.querySelector("#build-body");
   const tabs=dialog.querySelectorAll("[data-build-tab]");
   dialog.style.setProperty("--roster",Rift.order.length);
@@ -264,32 +264,40 @@ function createBuildPanel({dialog,getGame,show,close,orbPips}){
   }
   function stats(st){
     return `<dl class="bp-metrics bp-base">
-      ${metric("基础攻击力",num(st.baseAtk))}${metric("基础魔力",num(st.baseMagic))}
-      ${metric("基础击溃力",num(st.baseBreak))}${metric("最大生命",num(st.maxHp))}
-    </dl>
-    <dl class="bp-stats">
-      ${metric("暴击率",rate(st.critRate))}${metric("闪避率",rate(st.evasion))}
-      ${metric("格挡率",rate(st.blockChance))}${metric("格挡减免",rate(st.blockAmount))}
-      ${metric("全抗性",rate(st.resist))}${metric("移动速度",num(st.moveSpeed)+" m/s")}
+      ${metric("血量",num(st.maxHp))}${metric("攻击力",num(st.attackPower))}
+      ${metric("击溃力",num(st.effectiveBreakPower))}${metric("魔力",rate(st.magic))}
     </dl>`;
   }
-  function showStats(st){
-    const result=[["防御",st.defense],["暴击伤害",st.critMult],["击溃伤害",st.breakMult],["弱点伤害",st.weakMult],
-      ["超暴击率",st.sCritRate],["超暴击伤害",st.sCritMult],["普攻产珠率",st.orbChance],["生命回复",st.regen," / 秒"]];
-    const rows=result.filter(([,n])=>Number.isFinite(n)).map(([title,n,unit])=>
+  function showStats(g){
+    const st=g.stats(),arm=g.gearInfo(g.state.weapon);
+    const magic=st.rows.find(row=>row.key==="magic");
+    const groups=[
+      ["进攻",[["暴击率",st.critRate],["暴击伤害",st.critMult],["超暴击率",st.sCritRate],
+        ["超暴击伤害",st.sCritMult],["击溃伤害",st.breakMult],["弱点伤害",st.weakMult],
+        ["击溃力强化",st.poiseBonus],["普攻产珠率",st.orbChance]]],
+      ["魔力",[["角色",magic.base],...magic.flat.map(x=>[x.name===st.weapon.name?"武器":x.name,x.value])]],
+      ["生存与行动",[["闪避率",st.evasion],["防御",st.defense],["格挡率",st.blockChance],
+        ["格挡减免",st.blockAmount],["全抗性",st.resist],["生命回复",st.regen," / 秒"],
+        ["移动速度",st.moveSpeed," m/s"]]],
+      [html(arm.name),[["射程",st.range," m"],["攻击间隔",st.attackInterval," s"]]]
+    ];
+    const rows=group=>group.filter(([,n])=>Number.isFinite(n)).map(([title,n,unit])=>
       metric(title,unit?num(n)+unit:rate(n))).join("");
-    ask("战斗属性",`<dl class="bp-stats">${rows}</dl>`);
+    ask("更多属性",`<div class="bp-expanded">${groups.map(([label,items])=>
+      `<section><h4>${label}</h4><dl class="bp-stats">${rows(items)}</dl></section>`).join("")}
+      ${ratings(arm)}</div>`);
   }
   const ratings=({stars})=>`<div class="bp-ratings">${Object.entries(starTypes).map(([key,label])=>
     `<span>${label} <b>${num(stars[key][0])}</b><span class="bp-star">★</span></span>`).join("")}</div>`;
   function studio(g,forge=false){
-    const portrait=profile==="haart"?window.GrandeRegion?.portrait:`./coast/assets/collection/${profile}.webp`;
+    const portrait=Grande.roster.find(r=>r.id===profile).portrait;
     return `<section class="bp-studio" data-hero="${html(profile)}">
       ${forge?`<div class="bp-bench">${illustration(`./coast/assets/collection/${profile}-${weapon}.webp`)}</div>`:illustration(portrait)}
+      ${forge?"":`<a class="bp-model" target="_blank" rel="noopener" href="${html(Grande.pageLink("atelier"))}&amp;gear=${weapon}">近览 ↗</a>`}
       <div class="bp-platform">
         ${forge?"":`<div class="bp-person">
           <h3>${html(name)}</h3>
-          <a class="bp-model" target="_blank" rel="noopener" href="${html(Grande.pageLink("atelier"))}&amp;gear=${weapon}">近览 ↗</a>
+          <button type="button" data-act="heroes" aria-controls="hero-view" aria-haspopup="dialog">切换角色</button>
         </div>`}
         ${armList(g)}
       </div>
@@ -297,21 +305,18 @@ function createBuildPanel({dialog,getGame,show,close,orbPips}){
   }
   function equipment(g){
     const info=g.gearInfo(weapon),equipped=weapon===g.state.weapon;
-    const button=!info.owned?action("forge",info.atForge?"前往打造":"查看打造"):action("equip",equipped?"已装备":"装备",equipped);
+    const button=!info.owned?action("forge",info.atForge?"前往打造":"查看打造"):equipped?"":action("equip","装备");
     return `${studio(g)}
       <section class="bp-pane bp-gear" data-scroll="detail">
         ${section("角色属性",'<button data-act="stats" aria-haspopup="dialog">更多属性 〉</button>')}
         ${stats(g.stats())}
         <div class="bp-arm-info">
-          <div class="bp-arm-name"><h3>${html(info.name)}</h3>${ratings(info)}</div>
+          <div class="bp-arm-name"><h3>${html(info.name)}</h3>${button}</div>
           <p class="bp-sentence">${html(info.description)}</p>
-          <dl class="bp-metrics">
-            ${metric("普攻",num(info.attack))}${metric("击溃力",num(info.breakPower))}
-            ${metric("射程",num(info.range)+"<small> m</small>")}${metric("间隔",num(info.interval)+"<small> s</small>")}
+          <dl class="bp-metrics bp-coefficients">
+            ${metric("攻击系数",rate(info.attackRate))}${metric("击溃系数",rate(info.breakRate))}
+            ${metric("魔力加成",(info.magic>0?"+":"")+num(info.magic)+"%")}
           </dl>
-          <div class="bp-actions">
-            <span class="bp-magic">魔力加成 <b>${info.magic>0?"+":""}${num(info.magic)}%</b></span>${button}
-          </div>
         </div>
       </section>`;
   }
@@ -489,7 +494,8 @@ function createBuildPanel({dialog,getGame,show,close,orbPips}){
     if(q.extra!=null){showEffect(g,+q.extra);return;}
     switch(q.act){
       case "passive":showEffect(g);return;
-      case "stats":showStats(g.stats());return;
+      case "heroes":chooseHero();return;
+      case "stats":showStats(g);return;
       case "upgrade":showUpgrade(g);return;
       case "resonate":
         if(g.resonate(card)){
