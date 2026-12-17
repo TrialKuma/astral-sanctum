@@ -29,9 +29,15 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inl
     }
     return {map,normalMap};
   }
-  function loadIslands(){return Promise.all([typeof CoastGLB!=="undefined"?CoastGLB:include("isles.glb.js").then(()=>CoastGLB),
-      include(field?"harbor-field.glb.js":"harbor.glb.js").then(()=>HarborGLB)].map(async data =>
-      new CoastGLTFLoader().parseAsync(decode(await data).buffer, "")));}
+  function loadIslands(){
+    const harbor=field?"harbor-field.glb.js":"harbor.glb.js";
+    const packets=typeof CoastPacket==="function"?[
+      CoastPacket("./coast/assets/isles.glb.js","CoastGLB"),
+      CoastPacket("./coast/assets/"+harbor,"HarborGLB")
+    ]:[typeof CoastGLB!=="undefined"?CoastGLB:include("isles.glb.js").then(()=>CoastGLB),
+      include(harbor).then(()=>HarborGLB)];
+    return Promise.all(packets.map(async data=>new CoastGLTFLoader().parseAsync(decode(await data).buffer,"")));
+  }
   const [terrain,libraries,runner]=await Promise.all([
     autumn ? [] : include("shore_tex.js").then(()=>Promise.all(["grass","gravel"].map(stoneAndGrass))),
     inland?[]:loadIslands(),

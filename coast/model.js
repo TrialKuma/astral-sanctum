@@ -88,7 +88,9 @@ function makeCoastArt(){
       const g=batch(name);g.zone=zone;g.kind=kind;groups.push(g);return g;
     }
     const bounds=Coast.bounds,sea=take(null,"water","Offshore water");
-    const x0=bounds.minX-340,x1=bounds.maxX+340,z0=bounds.minZ-340,z1=bounds.maxZ+340;
+    // Cover the full ±928 m guild relief, including its submerged corners.
+    const pad=Coast.islands.some(i=>i.survey)?520:340;
+    const x0=bounds.minX-340,x1=bounds.maxX+340,z0=bounds.minZ-pad,z1=bounds.maxZ+pad;
     quad(sea,[x0,-1.58,z0],[x0,-1.58,z1],[x1,-1.58,z1],[x1,-1.58,z0],"#275762");
     // A single bathymetry mesh blends adjacent island shelves in the channels.
     const depths=[[.99,"#CCD6B6"],[1.045,"#B9D9C0"],[1.10,"#91CABA"],[1.17,"#6EB4A9"],[1.30,"#448E93"],[1.55,"#306E79"],[1.74,"#275762"]].map(([r,c])=>[r,color(c)]);

@@ -457,7 +457,7 @@ function makeGuildLand(T,world,plan,api){
   // Neighbouring patches use identical height samples, including one guard
   // row for normals. Streets and the three stair landings meet on whole metres.
   const college=globalThis.GrandeWorld?.get("plorant");
-  function surface(x0,z0,cols,rows,step){
+  function surface(x0,z0,cols,rows,step,atlas=false){
     const g=new T.BufferGeometry(),width=cols+1,total=width*(rows+1);
     const pos=new Float32Array(total*3),normal=new Float32Array(total*3);
     const idx=new Uint16Array(cols*rows*6),stride=width+2;
@@ -473,6 +473,15 @@ function makeGuildLand(T,world,plan,api){
         const d=Math.hypot(dx/college.rx,dz/college.rz);
         const cut=max(0,min(1,(1.16-d)/.14));
         level-=(level+4)*cut*cut*(3-2*cut);
+      }
+      // Let the outer headlands dip below the tide before the mesh ends.
+      if(atlas&&college&&(abs(z)>330||x< -846)){
+        const gap=max(0,abs(z)-330);
+        const turn=max(0,x-414+gap*.53),west=max(0,-x-846);
+        const front=Math.hypot(turn*1.8+west*2,gap);
+        const weather=68*sin(x*.012+z*.008)+36*sin(x*.031-z*.017)+21*sin(x*.047+z*.033);
+        const fade=max(0,min(1,(front+weather-415)/50));
+        level-=(level+6)*fade*fade*(3-2*fade);
       }
       if(x>445){
         // The inland plateau reaches the South Ebisdo causeway. Only its
@@ -503,6 +512,25 @@ function makeGuildLand(T,world,plan,api){
     mesh.receiveShadow=true;mesh.matrixAutoUpdate=false;
     return mesh;
   }
+  // A thin band of sea haze hides the last water samples as well as the
+  // far side of the hills. The playable plateau and its roads stay clear.
+  function horizon(){
+    const g=new T.PlaneGeometry(3600,2220,40,40),p=g.attributes.position;
+    const color=new Uint8Array(p.count*4).fill(255);
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),z=-p.getY(i);
+      const fold=32*sin(.012*x+z*.007)+24*cos(x*.022-z*.013);
+      const rx=max(0,-x-748,x-1150)*2.35;
+      const rim=Math.hypot(rx,z)+fold;
+      const a=max(0,min(1,(rim-445)/355));
+      color[4*i+3]=Math.round(255*a*a*(3-2*a));
+    }
+    g.setAttribute("color",new T.BufferAttribute(color,4,true));
+    const haze=new T.Mesh(g,new T.MeshBasicMaterial({color:0x275762,vertexColors:true,transparent:true,depthWrite:false}));
+    haze.position.set(0,46,46*652.5/975);haze.rotation.x=-PI/2;
+    haze.renderOrder=1;
+    return haze;
+  }
   const tiles=new Map(),span=36,close=new T.Group();
   let chart,previous;
   root.add(close);
@@ -510,7 +538,8 @@ function makeGuildLand(T,world,plan,api){
     close.visible=!atlas;overview.value=atlas?1:0;
     if(atlas&&!chart){
       // Leave room east of the caravan approach for the other chapter.
-      chart=surface(-1168,-928,220,232,8);root.add(chart);
+      chart=surface(-1168,-928,220,232,8,true);root.add(chart);
+      if(college)chart.add(horizon());
     }
     if(chart)chart.visible=atlas;
     if(atlas)return;

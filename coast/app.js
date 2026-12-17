@@ -100,7 +100,10 @@
     window.__COAST_GAME__ = game;
   } catch (error) {
     console.error(error);
-    by("loading").textContent = "群岛场景载入失败。请检查本地资源是否完整，并使用支持 WebGL 2 的浏览器。";
+    const veil=by("loading"),retry=document.createElement("button");
+    veil.textContent="场景载入失败，请检查网络和 WebGL 2 支持。";
+    retry.type="button";retry.textContent="重新载入";
+    retry.onclick=()=>location.reload();veil.append(retry);
     return;
   }
 

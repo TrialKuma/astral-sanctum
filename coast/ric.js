@@ -8,6 +8,7 @@ const grandeAsset=(()=>{
       const tag=document.createElement("script");
       tag.src="./coast/assets/"+id+".glb.js";
       if((id==="haart"||id==="haart-field")&&/^https?:$/.test(window.location?.protocol))tag.src+="?v=12d";
+      if(typeof CoastPacket==="function")return CoastPacket(tag.src,key);
       const load=new Promise((resolve,reject)=>{
         tag.onload=resolve;
         tag.onerror=()=>{

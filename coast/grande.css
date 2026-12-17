@@ -140,6 +140,30 @@
 /* Preserve destination access in a simulated portrait viewport on a landscape screen. */
 .atlas .ledger{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .atlas .ledger-body{flex:1 0 108px}
+.atlas:not(.port-atlas) .ledger-body{flex-basis:126px}
+.atlas #zone-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+.atlas #zone-list .zone-card{gap:6px;min-height:44px;padding:4px 6px}
+.atlas #zone-list .zone-glyph{width:24px;height:24px;font-size:13px}
+.atlas #zone-list .zone-copy strong{font-size:13px}
+.atlas #zone-list .zone-copy small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+@container stage (max-height:760px){
+  .atlas:not(.port-atlas) .ledger .masthead{display:none}
+  .atlas:not(.port-atlas) .ledger .ledger-body{flex-basis:102px}
+  .atlas:not(.port-atlas) .ledger #zone-panel>.section-heading{display:none}
+  .atlas:not(.port-atlas) .ledger #destination{padding:5px 1px 3px}
+  .atlas:not(.port-atlas) .ledger #dest-exits{margin-top:2px;gap:2px 4px}
+  .atlas:not(.port-atlas) .ledger .ledger-links{margin-top:3px}
+  .atlas:not(.port-atlas) .ledger .map-actions{margin-top:3px}
+}
+@container stage (max-width:345px){
+  .atlas #zone-list .zone-glyph{display:none}
+  .atlas #zone-list .zone-copy strong{font-size:12px}
+}
+@container stage (max-width:275px){
+  .atlas #zone-list .zone-card{display:grid;gap:2px;padding:3px}
+  .atlas #zone-list .zone-state{margin:0}
+  .atlas #zone-list .zone-copy small{display:none}
+}
 .atlas .ledger-foot{container:ledger-actions / inline-size}
 .atlas .ledger-links{
   display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:0;

@@ -6,7 +6,11 @@ let knibbsPacket;
 async function loadKnibbs(decode,field=false) {
   // The offline packets declare a page-scoped constant. Reuse the load for
   // subsequent actors in this scene so a reset cannot redeclare it.
-  knibbsPacket??=new Promise((resolve,reject)=>{
+  const online=typeof CoastPacket==="function";
+  if(online){
+    const src=field?"knibbs-field":"knibbs";
+    knibbsPacket=CoastPacket("./coast/assets/"+src+".glb.js?v=11b","NavigatorGLB");
+  }else knibbsPacket??=new Promise((resolve,reject)=>{
     const asset=document.createElement("script");
     asset.src="./coast/assets/"+(field?"knibbs-field.glb.js":"knibbs.glb.js");
     if(/^https?:$/.test(window.location?.protocol))asset.src+="?v=11b";
@@ -20,7 +24,7 @@ async function loadKnibbs(decode,field=false) {
     await Promise.all([knibbsPacket,...grandeProps.knibbs.map(([id,key])=>grandeAsset(id,key)),
       grandeAsset("knibbs-grips","KnibbsGripsGLB")]);
   }else await knibbsPacket;
-  return bindCoastRunner(decode,NavigatorGLB,false);
+  return bindCoastRunner(decode,online?await knibbsPacket:NavigatorGLB,false);
 }
 
 // Both costumes have the same animation channels. Each GLB supplies its
