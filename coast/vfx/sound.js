@@ -143,7 +143,11 @@ const BattleSound=(()=>{
         worker.postMessage({sounds,rate});
       }catch{done();} // Direct synthesis remains available for local files.
     }
-    let ctx,bus,enabled=false;
+    let ctx,bus,enabled=false,level=.67;
+    // Music and effects share one device clock but have independent output gains.
+    function context(){
+      return ctx??=new (window.AudioContext||window.webkitAudioContext)();
+    }
     if(automatic){
       enabled=true;
       try {enabled=localStorage.getItem(key)!=="off";}catch{}
@@ -157,15 +161,15 @@ const BattleSound=(()=>{
     function toggle(on,save=false){
       try{
         if(on)precompute();
-        if(on&&!ctx){
-          ctx=new AudioContext();
+        if(on&&!bus){
+          context();
           bus=ctx.createGain();
           const comp=ctx.createDynamicsCompressor();
           comp.threshold.value=-15;comp.ratio.value=4;comp.attack.value=.002;comp.release.value=.16;
           bus.connect(comp);comp.connect(ctx.destination);
         }
         if(on)ctx.resume().catch(()=>toggle(false));
-        if(bus)bus.gain.setTargetAtTime(on?.67:0,ctx.currentTime,.008);
+        if(bus)bus.gain.setTargetAtTime(on?level:0,ctx.currentTime,.008);
         enabled=on;
         if(save)try{localStorage.setItem(key,on?"on":"off");}catch{}
         describe();
@@ -178,9 +182,9 @@ const BattleSound=(()=>{
     if(automatic){
       // A user gesture can resume Web Audio. Do not queue old effects before it.
       function unlock(e){
-        if(enabled&&ctx?.state!=="running"&&!button.contains(e.target))toggle(true);
+        if(enabled&&(!bus||ctx.state!=="running")&&!button.contains(e.target))toggle(true);
       }
-      for(const type of ["pointerdown","pointerup","keydown"])window.addEventListener(type,unlock,true);
+      for(const type of ["pointerdown","pointerup","touchend","keydown"])window.addEventListener(type,unlock,true);
     }
     function listen(events,player,speed=1){
       for(const event of events){
@@ -204,7 +208,11 @@ const BattleSound=(()=>{
         source.connect(amp);amp.connect(pan);pan.connect(bus);source.start();
       }
     }
-    return {listen,toggle,awaken(){listen([{kind:"awaken",x:0,t:0}],{x:0});},get enabled(){return enabled;}};
+    function setVolume(value){
+      level=value*.8375;
+      if(enabled&&bus)bus.gain.setTargetAtTime(level,ctx.currentTime,.012);
+    }
+    return {listen,toggle,context,setVolume,awaken(){listen([{kind:"awaken",x:0,t:0}],{x:0});},get enabled(){return enabled;}};
   }
   return {create,cue,synth,rate};
 })();

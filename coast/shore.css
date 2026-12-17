@@ -25,8 +25,6 @@
 .cancelling #aim-pad i{background:#ff8173;box-shadow:0 0 12px #ef5134}
 .cancelling .bt-veil{box-shadow:inset 0 0 80px #96263697}
 .aiming #field-labels .catch-tag,.aiming #bearing,.aiming #awakening-banner{display:none}
-#combat-audio{padding:5px 10px;color:#e2decd;font-size:12px;letter-spacing:.04em}
-#combat-audio[aria-pressed=true]{color:#ffdc88;border-color:#bc9d62}
 #numbers .damage{font:800 16px/1.1 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;
  text-shadow:0 1px 2px #091826,0 2px 5px #071420,0 0 3px #091826}
 #numbers .travelling-bead{width:16px;height:16px;border-radius:50%;box-shadow:0 0 6px 2px var(--ink),0 0 14px var(--ink);border:1px solid #fff6dc;
@@ -47,7 +45,6 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 .ledger-links{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .ledger-links>*{font-size:11px}
 .ledger-links a{text-decoration:none}
-.ledger-links #combat-audio{padding:0}
 .ledger .map-actions button{font-size:12px}
 @container stage (max-width:700px){
  .atlas .ledger{inset:auto 0 0;width:100%;height:61%;border:0;border-top:1px solid #c9ad72;
@@ -100,7 +97,6 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 #tools button:hover,#tools .trial{color:#82ffeb}
 #tools svg{width:22px;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:2}
 #tools #build-open{color:#96ffe1}
-.wide #orientation svg{transform:rotate(90deg)}
 .rack{position:absolute;left:50%;top:var(--inset);transform:translateX(-50%);isolation:isolate;
  padding:6px 10px;border-radius:16px;background:#0b1e2cda;backdrop-filter:blur(8px);
  box-shadow:0 3px 10px #01152244,inset 0 0 0 1px #d6faff30}

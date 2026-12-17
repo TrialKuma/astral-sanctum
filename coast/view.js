@@ -550,7 +550,9 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     const gain=len/(Math.hypot(x,z/groundRatio)||1);
     return groundVector(x*gain,z*gain/groundRatio);
   }
+  let shakeEnabled=true;
   return {resize:size,worldPoint,zoomRun,zoomChart,dragChart,
+    setShake(enabled){shakeEnabled=enabled;},
     groundVector,moveVector,groundScale:()=>groundRatio,
     bearing:(x,z)=>Math.atan2((x*sn+z*cs)*groundRatio,x*cs-z*sn),
     ground:surfaceAt,screenPoint:(x,y,z)=>pos(x,y,z),render(game,atlas,selection,dt,dialogue=false){
@@ -626,7 +628,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       }
     }
     if(atlas||lastMode!==atlas||focus.distanceToSquared(desired)>25*25)focus.copy(desired);else focus.lerp(desired,1-Math.exp(-dt*9));
-    const shake=atlas||s.aim?0:Math.min(.25,s.shake)*cameraHeight/height*26;
+    const shake=!shakeEnabled||atlas||s.aim?0:Math.min(.25,s.shake)*cameraHeight/height*26;
     const shakeX=Math.sin(s.time*114)*shake,shakeZ=Math.cos(s.time*79)*shake*.62;
     camera.position.set(focus.x+camOffset[0]+shakeX,focus.y+camOffset[1],focus.z+camOffset[2]+shakeZ);
     camera.lookAt(focus.x+shakeX,focus.y,focus.z+shakeZ);camera.updateMatrixWorld();

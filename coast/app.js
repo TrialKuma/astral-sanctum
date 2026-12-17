@@ -2,19 +2,20 @@
 (async () => {
   const by = id => document.getElementById(id);
   const canvas = by("terrain"), tags = by("tags");
-  let game,view;
-  const orientation=by("orientation"),stage=by("app"),stageKey="astral-coast-aspect";
+  let game,view,detail;
+  const stage=by("app"),stageKey="astral-coast-aspect";
   function layout(wide){
     stage.classList.toggle("wide",wide);
-    orientation.title=wide?"切换竖屏 9∶16":"切换横屏 16∶9";
-    orientation.setAttribute("aria-label",orientation.title);
-    orientation.setAttribute("aria-pressed",String(wide));
+    by("portrait").setAttribute("aria-pressed",String(!wide));
+    by("orientation").setAttribute("aria-pressed",String(wide));
     view?.resize();
   }
   let remembered=false;
   try{remembered=localStorage.getItem(stageKey)==="wide";}catch{}
   layout(remembered);
   const region=Grande.region;
+  const sound=BattleSound.create(by("combat-audio"),{automatic:true});
+  const music=CoastMusic.create(by("music-audio"),sound.context);
   document.title=region?Grande.title+" · "+region.name+" | 格朗德":(Grande.ric?"雷克老板 · 联合工会":"尼布斯拉姆 · 南埃比斯度")+" | 格朗德";
   by("spell-link").href=Grande.pageLink("vfx");
   // Carry the character sheet across atlas links. World events stay local.
@@ -74,11 +75,8 @@
       if(["full","light"].includes(requested)&&!Grande.run&&!Grande.kit)localStorage.setItem(key,requested);
       preferred=localStorage.getItem(key);
     }catch{}
-    const detail=[requested,preferred].find(q=>q==="full"||q==="light")||(desktop?"full":"light");
+    detail=[requested,preferred].find(q=>q==="full"||q==="light")||(desktop?"full":"light");
     by("bestiary-link").href=Grande.pageLink("bestiary")+"&detail="+detail;
-    const mode=by("detail-switch");
-    mode.textContent=detail==="full"?"切换轻量模型":"切换精细模型";
-    mode.href=Grande.pageLink("index")+"&detail="+(detail==="full"?"light":"full");
     const zoneName=Coast.byId.get(Grande.home).name;
     by("loading").textContent="正在载入角色与"+zoneName+"地形…";
     game=Expedition.create();
@@ -118,7 +116,6 @@
 
   const shore=makeShoreHUD(view);
   const minimap=makeMinimap(by("mini-map"),view);
-  const sound=BattleSound.create(by("combat-audio"),{automatic:true});
   const ordinaryGame = game, ordinaryTitle = document.title;
   let s = game.state, p = s.player, trialGame = null, ordinaryAtlas = null, gmUI;
   let initialProfile = CoastTuning.load(), gmRedraw = false;
@@ -330,13 +327,20 @@
     const name=Coast.waypoints.find(a=>a.id===id)?.name||"";
     by("dest-note").textContent=name+" · "+(!s.beacons[id]?"尚未点亮":game.inCombat()?"脱战后可传送":"暂不可传送");
   };
-  orientation.onclick=()=>{
-    clearInput();
-    const wide=!stage.classList.contains("wide");
-    layout(wide);
-    try{localStorage.setItem(stageKey,wide?"wide":"tall");}catch{}
-    canvas.focus({preventScroll:true});
-  };
+  const settings=makeCoastSettings({detail,view,music,sound,clearInput,
+    orient(wide){
+      layout(wide);
+      try{localStorage.setItem(stageKey,wide?"wide":"tall");}catch{}
+    },
+    reload(level){
+      ordinaryGame.save();
+      const url=new URL(location.href);
+      url.searchParams.set("detail",level);
+      url.searchParams.delete("visit");
+      if(game.gm)url.hash="trial";
+      location.assign(url);
+    }
+  });
   // The two circles share one gesture target. The large one always represents
   // the equipped weapon. Commit at most once, on release, even after a reversal.
   by("primary-arm").innerHTML=GrandeInsignia.weapon(Grande.primary);
@@ -534,7 +538,7 @@
     s.manual=view.moveVector(x,z);
   }
   window.addEventListener("keydown", e => {
-    if(resetView.open||heroView.open)return;
+    if(settings.open||resetView.open||heroView.open)return;
     if (e.ctrlKey || e.metaKey || e.altKey || tablesLab.isOpen) return;
     const k = e.key.toLowerCase();
     if(story.active){
@@ -884,7 +888,7 @@
         uiAt=0;gmRedraw=true;
       }
     }
-    if (!document.hidden&&!resetView.open&&!heroView.open&&!buildView.open&&!lab.isOpen&&!tablesLab.isOpen) {
+    if (!document.hidden&&!settings.open&&!resetView.open&&!heroView.open&&!buildView.open&&!lab.isOpen&&!tablesLab.isOpen) {
       if (s.running) {
         let rem = dt;
         while (rem > 0.0001) {
@@ -912,6 +916,7 @@
         uiAt = now + (gmUI?.isOpen?180:75);
       }
     }
+    music.update(game,now);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
