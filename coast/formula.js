@@ -16,6 +16,8 @@ function createCombatTable(){
     breakExtra:"加到击溃伤害上，20% 使 200% 变为 220%",weakExtra:"加到弱点伤害上，只对克制生效",critExtra:"加到基础暴伤上，只对暴击生效",
     critStage:"进入该猎区阶段后启用暴击",superStage:"进入该猎区阶段后启用超暴击",
     atkMult:"普攻和技能共同乘算，1 为原值",minDamage:"仅作用于大于零的命中",rounding:"各段独立取整，再累加总伤害",
+    swarmHp:"每只按怪物表中的血量折算",swarmPoise:"按表中韧性折算后，由整群平分",
+    escortHp:"每只按主怪血量折算",escortPoise:"按主怪韧性折算后，由所有侍从平分",
     chaseDistance:"怪物与玩家超过该距离，结束追击",homeDistance:"玩家离怪物出生点超过该距离，结束追击",
     disengageTime:"从该目标上次造成或受到有效伤害算起",mobRegen:"未持有仇恨目标且超时后，按自身生命上限回复",
     armorMult:"与障壁减伤相乘，最后取整",minIncoming:"应用防御、障壁后的最低正伤害",
@@ -96,7 +98,8 @@ function createCombatTable(){
   const layout={
     hero:[["角色基础","maxHp baseAtk breakPower skillMult"],["行动","moveSpeed attackInterval regen orbChance rollCooldown"],["技能","skillBreakMult"]],
     motion:[["翻滚","rollTravel rollTime rollExtra hurtGrace"],["触控与瞄准","flickDistance flickTime stickDead aimStart aimReach aimTime"]],
-    combat:[["基础规则 · 共用","breakMult weakMult critMult enemyDefense resistMult"],["进阶属性","breakExtra weakExtra critExtra critChance"],["击溃槽","breakTime poiseEff goldRate"],["怪物追击与回复","chaseDistance homeDistance disengageTime mobRegen"],["本作扩展","superChance superMult"]],
+    combat:[["基础规则 · 共用","breakMult weakMult critMult enemyDefense resistMult"],["进阶属性","breakExtra weakExtra critExtra critChance"],["击溃槽","breakTime poiseEff goldRate"],["怪物追击与回复","chaseDistance homeDistance disengageTime mobRegen"],
+      ...(window.Grande?[["怪群血量与韧性","swarmHp swarmPoise escortHp escortPoise"]]:[]),["本作扩展","superChance superMult"]],
     growth:[["角色成长 · 每枚","salt bud dew bronze"],["速度与产珠","silkMove silkDecay silk gale orb"],["伤害增益","fault echo"]],
     extra:[["属性强化 · 每枚","slash pierce magic blunt"],["产珠上限","orbCap"]]
   };

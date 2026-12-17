@@ -356,7 +356,8 @@ const Expedition = (() => {
       // One pool divided into independent bars. A larger pack no longer
       // asks for the same break work four, five or six times in a row.
       const budget=swarm?rules.combat.swarmPoise/base.count:rules.combat.escortPoise/(base.count-1);
-      const site={...base,hp:base.hp*(swarm?.35:.30),poise:Math.max(1,base.poise*budget/100),
+      const health=swarm?rules.combat.swarmHp:rules.combat.escortHp;
+      const site={...base,hp:Math.max(1,base.hp*health/100),poise:Math.max(1,base.poise*budget/100),
         power:base.power*(swarm?.35:.30),size:base.size*(swarm?.74:.66),special:null};
       if(!swarm)Object.assign(site,{name:base.name+" · 侍从",ranged:true,reach:7.6,shotSpeed:12,notice:Math.min(base.notice,6.2)});
       return site;
@@ -778,20 +779,12 @@ const Expedition = (() => {
       if(!available(m))return;
       const st=sheet||source?.sheet||stats(),basic=action.tags.includes("basic");
       const defense=m.site.resource?0:st.enemyDefense;
-      let isBrk=m.broken>0;
+      const isBrk=m.broken>0;
       const crit=m.simCrit!=null?m.simCrit!=="normal":!m.practice&&Math.random()<Rift.critChance(st,action);
       const superCrit=m.simCrit!=null?m.simCrit==="super":crit&&Math.random()<st.sCritRate;
       const options={power,poise,defense,target:m.site.element,broken:isBrk,crit,superCrit,red:m.red};
-      let result=Rift.resolveDamage(st,action,options);
-      // A fully marked lesser foe shatters on the area hit that fills the bar.
-      // Captains and lone enemies still require a basic attack to cash it in.
-      const lesser=m.member||m.site.formation==="swarm";
-      if(lesser&&!basic&&!isBrk&&result.poise>0&&m.red+result.poise>=m.st){
-        m.broken=m.breakDuration=rules.combat.breakTime;
-        m.st=m.red=m.heat=m.windup=0;m.warn=m.action=m.dash=null;
-        isBrk=true;
-        result=Rift.resolveDamage(st,action,{...options,broken:true});
-      }
+      // Use the pre-hit BREAK state. Only basic attacks below can deplete the bar.
+      const result=Rift.resolveDamage(st,action,options);
       if(m.site.regionSite)mechanics(m)?.beforeHit?.(m,action,result,encounter);
       const {damage,attack,elementFactor:mWeak,breakFactor:mBrk,critFactor,superFactor}=result;
       if(trial){
@@ -1267,10 +1260,8 @@ const Expedition = (() => {
       }
       const within=state.fallenAt==null&&d<=f.chaseDistance&&dist(site,p)<=f.homeDistance;
       if(m.aggressive&&!within)disengage(m);
+      // Shared rewards never transfer threat. Each member must see the hero or be hit.
       if(!m.aggressive&&within&&d<=site.notice&&inSight(m)){
-        m.aggressive=true;m.returning=false;
-      }
-      if(m.group&&!m.aggressive&&within&&m.group.some(b=>!b.dead&&b.aggressive)&&inSight(m)){
         m.aggressive=true;m.returning=false;
       }
       if(!m.aggressive){

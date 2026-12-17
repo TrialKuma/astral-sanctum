@@ -207,8 +207,10 @@ const CoastBalance = (() => {
     number("disengageTime","脱战等待","秒",6,0,180),
     number("mobRegen","脱战每秒回复最大生命","%",10,0,100),
     ...(window.Grande?[
+      number("swarmHp","群怪单只血量","%",25,1,500),
+      number("escortHp","侍从单只血量","%",20,1,500),
       number("swarmPoise","整群合计韧性","%",100,1,500),
-      number("escortPoise","随从合计韧性","%",30,1,500)
+      number("escortPoise","侍从合计韧性","%",30,1,500)
     ]:[]),
     ...take("weakMult resistMult critChance critMult breakExtra weakExtra critExtra superChance superMult")
   ]);
