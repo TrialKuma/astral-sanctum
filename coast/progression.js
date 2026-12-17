@@ -277,7 +277,7 @@ const GrandeProgression=(()=>{
     }
     function canTeleport(id){
       const a=Coast.waypoints.find(v=>v.id===id);
-      return !!(a&&s.beacons[id]&&canTravel(a.home)&&!s.travel&&!inCombat()&&!s.aim&&!p.roll);
+      return !!(a&&s.fallenAt==null&&s.beacons[id]&&canTravel(a.home)&&!s.travel&&!inCombat()&&!s.aim&&!p.roll);
     }
     function teleport(id){
       if(!canTeleport(id))return false;

@@ -15,8 +15,8 @@
   if(key==="plorant"){
     if(!studio&&!gallery)document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
     if(!studio&&!gallery)document.write('<script src="./coast/vfx/haart.js"><\/script>');
-    document.write('<script src="./coast/plorant.js?v=11e"><\/script>');
-    document.write('<script src="./coast/plorant-actors.js?v=11c"><\/script>');
+    document.write('<script src="./coast/plorant.js?v=12d"><\/script>');
+    document.write('<script src="./coast/plorant-actors.js?v=12d"><\/script>');
     if(!review&&!gallery)document.write('<script src="./coast/plorant-view.js"><\/script>');
   }
   if(key==="north-ebisdo"&&params.get("hero")==="haart"){
@@ -24,7 +24,7 @@
       document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
       document.write('<script src="./coast/vfx/haart.js"><\/script>');
     }
-    document.write('<script src="./coast/plorant-actors.js?v=11c"><\/script>');
+    document.write('<script src="./coast/plorant-actors.js?v=12d"><\/script>');
   }
   if(!review&&key==="north-ebisdo"){
     document.write('<script src="./coast/north-ebisdo.js?v=11e"><\/script>');

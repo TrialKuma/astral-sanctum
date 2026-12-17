@@ -206,6 +206,10 @@ const CoastBalance = (() => {
     number("homeDistance","目标离出生点最远距离","米",24,1,500),
     number("disengageTime","脱战等待","秒",6,0,180),
     number("mobRegen","脱战每秒回复最大生命","%",10,0,100),
+    ...(window.Grande?[
+      number("swarmPoise","整群合计韧性","%",100,1,500),
+      number("escortPoise","随从合计韧性","%",30,1,500)
+    ]:[]),
     ...take("weakMult resistMult critChance critMult breakExtra weakExtra critExtra superChance superMult")
   ]);
   group("tags","属性强化",profileFields.filter(f=>f.key.startsWith("bonus_")));
@@ -256,6 +260,13 @@ const CoastBalance = (() => {
         const field=fields.find(f=>f.key===k);
         if(field){field.value=meta[k];if(k==="boltSpeed")field.max=200;}
         else if(k==="hitStop"||k==="pierceCount")fields.push(k==="hitStop"?number(k,"命中顿帧","ms",meta[k],0,500):number(k,"贯穿目标","个",meta[k],1,20,1));
+      }
+      if(!window.Grande.haart){
+        if(id==="blade"){
+          fields.find(f=>f.key==="pierceCount").label="横扫目标上限";
+          fields.push(number("sweepAngle","横扫角度","°",135,1,360));
+        }
+        if(id!=="blade"||window.Grande.ric)fields.push(number("pierceWidth",id==="blade"?"诡弹贯穿宽度":"贯穿宽度","米",1.6,.1,10));
       }
     }
     group(id,name,fields);

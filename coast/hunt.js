@@ -108,7 +108,7 @@ const Expedition = (() => {
       forged,day,story:saved.story||{},drawBag:saved.drawBag||{key:"",beads:[]},
       inheritedSeal:inherited,weapon:ownsWeapon(saved.weapon)?saved.weapon:primary,hitstop:0,orbSerial:0,
       stage:start,deck,slots,firstBreak:!!saved.firstBreak,guideTime:0,burst:null,
-      dangerUntil:0,deaths:0,lastGain:null,bag,defeated,cooldowns,unlockedSkills,worldTier,bestHit,drops:[],
+      dangerUntil:0,deaths:0,fallenAt:null,respawnAt:null,lastGain:null,bag,defeated,cooldowns,unlockedSkills,worldTier,bestHit,drops:[],
       orbs:trial?CoastTuning.startingOrbs(profile):Array.isArray(saved.orbs)?saved.orbs.filter(e=>elementNames.includes(e)||campaign&&e==="prism").slice(-10):[],
       orbCapacity:10,bolts:[],projectiles:[],fields:[],shots:[],
       effects: [],
@@ -127,7 +127,8 @@ const Expedition = (() => {
 
 
     function switchWeapon(id){
-      if(campaign?.ric&&(p.domain||p.hasteTime>0)&&id!=="blade")return false;
+      if(state.fallenAt!=null)return false;
+      if(campaign?.ric&&(p.territory||p.hasteTime>0)&&id!=="blade")return false;
       if(!ownsWeapon(id)||state.aim||(!state.running&&!state.building))return false;
       if(state.weapon===id)return true;
       const canceledWindup=p.swing?.pending,oldHp=stats().maxHp;
@@ -145,6 +146,22 @@ const Expedition = (() => {
       // The temporary revolver inherits blade investments, never a forge or save slot.
       return {...w,name:"折跃左轮",range:7.2,type:"pierce",tags:["basic","pierce","dark"],
         elements:["dark"],windup:.14,hitStop:0,boltSpeed:40,trick:true};
+    }
+    // The field lives on the ground. The gun exists only while Ric is in
+    // that field, even when the centre was cast at a distant target.
+    function syncDomain(){
+      const field=p.territory;
+      if(!field)return;
+      if(state.time+1e-8>=field.until)p.territory=null;
+      const next=p.territory&&dist(p,field)<=field.radius+1e-8?field:null;
+      if(p.domain===next)return;
+      p.domain=next;
+      if(p.swing?.pending){
+        p.shotCd=Math.min(p.shotCd,rules.formula.swapDelay);
+      }
+      p.swing=null;
+      // Projectiles already past the muzzle own their path and snapshot.
+      p.shotCd=Math.min(p.shotCd,stats().attackInterval);
     }
     let cached,cacheKey;
     function stats(){
@@ -169,7 +186,13 @@ const Expedition = (() => {
         const old=m.site;
         const original=fromTables&&campaign&&!old.resource?Coast.bySite.get(old.id):null;
         m.site=CoastBalance.site(original?{...old,name:original.name,ring:original.ring,ringLabel:original.ringLabel}:old,rules);
-        if(m.group)m.site=memberStats(m.site,m.member);
+        if(m.group){
+          // Never scale an already scaled follower or move it on a GM edit.
+          const base=Coast.bySite.get(old.id);
+          const unit=memberStats(CoastBalance.site(base,rules),m.member);
+          m.site={...unit,x:old.x,z:old.z};
+          if(m.member)limitNotice(m.site);
+        }
         if(m.practiceElement!=null)m.site.element=m.practiceElement;
         if(!m.comboDummy&&(tierChanged||old.hp!==m.site.hp||old.poise!==m.site.poise)){
           const red=m.maxSt?m.red/m.maxSt:0;
@@ -194,7 +217,7 @@ const Expedition = (() => {
     const opened=()=>seals.every(site=>defeated[site.id]>0);
     const canTravel=id=>Coast.zones[id]<=state.stage&&(id!=="star"||opened())&&
       (!campaign||trial||id===campaign.home||!!defeated[campaign.gate]);
-    const canDrive=e=>trial&&flags.legacyDrive&&elementNames.includes(e);
+    const canDrive=e=>state.fallenAt==null&&trial&&flags.legacyDrive&&elementNames.includes(e);
     const reachable=m=>m.site.zone<=state.stage&&(!campaign||trial||canTravel(m.site.home));
     const available=m=>!m.dead&&reachable(m);
     const spawn=trial?profile.zone:canTravel(saved.camp)?saved.camp:(campaign?.home||"port");
@@ -277,7 +300,7 @@ const Expedition = (() => {
       m.heat = m.red = 0;
       m.practice=m.waitForSkill=m.comboDummy=false;m.simCrit=null;
       m.broken = 0;
-      m.slow=m.rooted=0;
+      m.slow=m.rooted=m.pulledUntil=0;
       m.flash = 0;
       m.tagResume=0;m.reaction=m.fall=m.slide=null;m.contactIndex=0;
       m.windup = 0;
@@ -315,10 +338,40 @@ const Expedition = (() => {
     function memberStats(base,index){
       const swarm=base.formation==="swarm";
       if(!index&&!swarm)return base;
-      const site={...base,hp:base.hp*(swarm?.35:.30),poise:base.poise*(swarm?.40:.30),
+      // One pool divided into independent bars. A larger pack no longer
+      // asks for the same break work four, five or six times in a row.
+      const budget=swarm?rules.combat.swarmPoise/base.count:rules.combat.escortPoise/(base.count-1);
+      const site={...base,hp:base.hp*(swarm?.35:.30),poise:Math.max(1,base.poise*budget/100),
         power:base.power*(swarm?.35:.30),size:base.size*(swarm?.74:.66),special:null};
       if(!swarm)Object.assign(site,{name:base.name+" · 侍从",ranged:true,reach:7.6,shotSpeed:12,notice:Math.min(base.notice,6.2)});
       return site;
+    }
+    function limitNotice(site){
+      for(const beacon of Coast.waypoints)if(beacon.home===site.home)
+        site.notice=Math.max(1,Math.min(site.notice,dist(site,beacon)-1.6));
+    }
+    function placeMate(head,site,i,k){
+      const base=head.site,n=base.count,swarm=base.formation==="swarm";
+      // Keep the authored encounter anchor. Scatter followers in a loose
+      // arc facing the lane, preferring clear sight and room for nameplates.
+      const gap=swarm?3.15:4.15;
+      const angle=(i*2.39996+k*2*Math.PI/(n-1))+.23*Math.sin(3.1*i+1.7*k);
+      let best=null,score=-Infinity;
+      for(let step=0;step<64;step++){
+        const turn=step%16,ring=step>>4;
+        const a=angle+Math.ceil(turn/2)*(turn%2?1:-1)*Math.PI/8;
+        const r=gap*(ring===0?1+.09*Math.sin(i+k*2):ring===1?1.19:ring===2?.79:.52);
+        const q={x:base.x+Math.sin(a)*r,z:base.z+Math.cos(a)*r};
+        let space=Infinity;
+        for(const m of head.group)space=Math.min(space,dist(m.site,q));
+        const value=Math.min(space,gap)-ring*.19-turn*.046;
+        if(value<=score||!Coast.walkable(q.x,q.z,true)||region&&!Coast.clear(base,q))continue;
+        if(base.home==="guild"&&globalThis.GrandeCity?.clear&&!GrandeCity.clear(base.x-campaign.guildX,base.z,q.x-campaign.guildX,q.z))continue;
+        best=q;score=value;
+        if(space>=gap*.89)break;
+      }
+      if(best)Object.assign(site,best);
+      limitNotice(site);
     }
     function assembleGroups(rebuild=false){
       if(rebuild){
@@ -335,18 +388,7 @@ const Expedition = (() => {
         head.site=memberStats(raw,0);resetMob(head);
         for(let k=1;k<n;k++){
           const site=memberStats(raw,k);
-          const span=base.formation==="swarm"?1.24:2.08;
-          // Rotate and contract near a wall. No follower is born across a canal.
-          for(let step=0;step<36;step++){
-            const a=2*Math.PI*(k/(n-1)+i*.17+step/12),r=span*(1-.28*Math.floor(step/12));
-            const q={x:base.x+Math.sin(a)*r,z:base.z+Math.cos(a)*r};
-            if(!Coast.walkable(q.x,q.z,true)||region&&!Coast.clear(base,q))continue;
-            if(base.home==="guild"&&globalThis.GrandeCity?.clear&&!GrandeCity.clear(base.x-campaign.guildX,base.z,q.x-campaign.guildX,q.z))continue;
-            if(head.group.some(m=>dist(m.site,q)<Math.min(.84,r*.8)))continue;
-            Object.assign(site,q);break;
-          }
-          for(const beacon of Coast.waypoints)if(beacon.home===site.home)
-            site.notice=Math.max(1,Math.min(site.notice,dist(site,beacon)-1.6));
+          placeMate(head,site,i,k);
           const child={site,member:k,group:head.group,phase:head.phase+k*1.19,dir:head.dir+k,
             remaining:head.remaining,used:head.used,dead:head.dead};
           resetMob(child);mobs.push(child);head.group.push(child);
@@ -425,7 +467,7 @@ const Expedition = (() => {
     }
 
     function clearSpells(){
-      state.projectiles=[];state.fields=[];state.bolts=[];p.domain=null;p.evade=null;p.roll=0;
+      state.projectiles=[];state.fields=[];state.bolts=[];p.territory=p.domain=null;p.evade=null;p.roll=0;
       state.effects=[];
       p.pulse=p.swing=p.gesture=null;state.hitstop=0;p.stunUntil=p.silenceUntil=0;
       for(const m of mobs)m.reaction=m.fall=m.slide=null;
@@ -456,6 +498,7 @@ const Expedition = (() => {
       for (let j = 0; j < 10; j++) move(body, dx * step, dz * step);
     }
     function warpToZone(zoneId,gmPass=false){
+      if(state.fallenAt!=null)return false;
       if(career&&!gmPass&&(career.inCombat()||state.travel))return false;
       if(!canTravel(zoneId)&&!(trial&&gmPass))return false;
       const pt = Coast.warps[zoneId];
@@ -477,6 +520,7 @@ const Expedition = (() => {
     }
 
     function roll(vector=state.manual) {
+      if(state.fallenAt!=null)return false;
       if(p.stunUntil>state.time||state.travel||!state.running||p.rollCd>0||p.roll>0||state.aim)return false;
       const d=Math.hypot(vector.x,vector.z);
       if(d>.01){p.dirX=vector.x/d;p.dirZ=vector.z/d;}
@@ -521,16 +565,19 @@ const Expedition = (() => {
     }
 
     function canCast(i) {
+      if(state.fallenAt!=null)return false;
       return p.stunUntil<=state.time&&p.silenceUntil<=state.time&&!state.travel&&state.deck.includes(i)&&!!state.unlockedSkills[i]&&!!Rift.skills[i]&&!missingOrbs(i).length;
     }
 
-    function inSight(m){
-      if(region)return Coast.clear(p,m);
+    const inSight=m=>clearShot(p,m);
+    function clearShot(from,m){
+      if(region)return Coast.clear(from,m);
       if(m.site.home!=="guild"||!globalThis.GrandeCity?.clear)return true;
       const origin=campaign.guildX;
-      return GrandeCity.clear(p.x-origin,p.z,m.x-origin,m.z);
+      return GrandeCity.clear(from.x-origin,from.z,m.x-origin,m.z);
     }
     function target(range=stats().range){
+      if(state.fallenAt!=null)return null;
       let best=null,nearest=range*range,engaged=false;
       for(const m of mobs){
         const dx=m.x-p.x,dz=m.z-p.z,d=dx*dx+dz*dz;
@@ -767,6 +814,12 @@ const Expedition = (() => {
         number=fx("number", m.x + (Math.random() - .5) * 1.0, m.z, { text: fmtDmg, color: mWeak>1?"#93ffd1":mWeak<1?"#ffb09b":"#f8fafc", size: 13.5, life: 0.72 });
       }
       if(!damage)number.text="";
+      // A multi-hit area cast can generate dozens of numbers in a single
+      // second. Replace the previous tick on this body only.
+      if(m.group&&!crit&&!superCrit){
+        if(m.readout)m.readout.life=Math.min(m.readout.life,state.time-m.readout.at);
+        m.readout=number;number.life=Math.min(number.life,.47);number.size=11;
+      }
       number.weight=cue.weight;number.side=cue.side;number.y=cue.y;number.skill=cue.i;number.crit=crit;
       if(m.site.regionSite)mechanics?.afterHit?.(m,action,result,encounter);
       if(!m.hp){kill(m);return;}
@@ -813,10 +866,11 @@ const Expedition = (() => {
         switchWeapon("blade");
         state.fields=state.fields.filter(field=>field.sk.id!=="R01");
         state.effects=state.effects.filter(e=>e.kind!=="vortex"||e.sk?.id!=="R01");
-        p.domain=null;
+        p.territory=p.domain=null;
         if(sk.id==="R01"){
           p.barrierTime=p.hasteTime=0;
-          p.domain={x:end.x,z:end.z,radius:sk.radius,until:state.time+sk.duration};
+          p.territory={x:end.x,z:end.z,radius:sk.radius,until:state.time+sk.duration};
+          syncDomain();
         }
       }
       const token={card:sk,counted:false,paid:!flags.freeCast};
@@ -949,7 +1003,10 @@ const Expedition = (() => {
       if(vortex&&o.t+1e-8>=(sk.delay||0)&&o.t<=end+1e-8){
         for(const m of mobs)if(!m.site.resource&&available(m)&&Rift.contains(sk,o,m)){
           slow(m,sk,o.t);
-          if(!m.rooted&&!m.site.isBoss&&sk.pull)lunge(m,o,dt*sk.pull);
+          if(!m.rooted&&!m.site.isBoss&&sk.pull){
+            lunge(m,o,dt*sk.pull);
+            m.pulledUntil=state.time+.35;
+          }
         }
       }
       if(o.count>=Rift.ticks(sk)){o.done=!lingering;return;}
@@ -1024,7 +1081,7 @@ const Expedition = (() => {
     }
     function hurt(rawPower,volley,source) {
       // Several rays and the ground stamp belong to one heavy cast.
-      if(volley?.spent)return;
+      if(state.fallenAt!=null||volley?.spent)return;
       if (p.roll > 0) { rewardDodge(); return; }
       if (p.inv > 0 || flags.invincible) return;
       if(volley)volley.spent=true;
@@ -1042,21 +1099,35 @@ const Expedition = (() => {
       p.hp -= dmg;
       state.dangerUntil=state.time+rules.combat.disengageTime;
       if(!(p.swing&&state.time-p.swing.at<.38)&&!(p.gesture?.spell!=null&&state.time-p.gesture.at<.38))p.gesture={name:"Hit",at:state.time};
-      fx("wound",p.x,p.z,{life:.38,barrier});
       p.inv = rules.motion.hurtGrace;
       state.shake = 0.35;
+      if(p.hp<=0)fall();
+      // Preserve the fatal impact after cancelling all active casts.
+      fx("wound",p.x,p.z,{life:.38,barrier});
       fx("number", p.x, p.z, { text: dmg ? (block?"格挡 −":"−")+dmg : "格挡", color: block?"#ffe3a6":"#fb7185", size: 14.5, life: 0.75 });
-      if (p.hp <= 0) {
-        state.deaths++;
-        [p.x,p.z]=Coast.warps[zone()];
-        endEncounters();
-        state.dangerUntil=0;state.burst=null;p.barrierTime=p.hasteTime=0;
-        clearSpells();
-        p.hp = stats().maxHp; p.inv = 2.0; p.roll = 0;
-        state.shots = []; state.aim = null;
-        news("已回到安全点 · 保留精华与元素珠");
-        save();
-      }
+    }
+    function fall(){
+      state.deaths++;
+      state.fallenAt=state.time;
+      state.respawnAt=state.time+3;
+      p.hp=p.barrierTime=p.hasteTime=p.healCarry=p.nextHeal=0;
+      p.moving=false;
+      state.manual.x=state.manual.z=0;
+      state.dangerUntil=0;
+      state.aim=state.travel=state.burst=null;
+      state.shots=[];
+      endEncounters();
+      clearSpells();
+      save();
+    }
+    function revive(){
+      [p.x,p.z]=Coast.warps[zone()];
+      state.manual.x=state.manual.z=0;
+      state.fallenAt=state.respawnAt=null;
+      p.hp=stats().maxHp;
+      p.inv=2;
+      p.sequence=0;
+      save();
     }
 
     // Light attacks and special moves have separate clocks. The normal shot
@@ -1174,7 +1245,7 @@ const Expedition = (() => {
         if(near>=0)m.trail.length=near;
         m.trail.push({x:m.x,z:m.z});
       }
-      const within=d<=f.chaseDistance&&dist(site,p)<=f.homeDistance;
+      const within=state.fallenAt==null&&d<=f.chaseDistance&&dist(site,p)<=f.homeDistance;
       if(m.aggressive&&!within)disengage(m);
       if(!m.aggressive&&within&&d<=site.notice&&inSight(m)){
         m.aggressive=true;m.returning=false;
@@ -1188,7 +1259,7 @@ const Expedition = (() => {
         return;
       }
       if(site.regionSite&&mechanics?.tick?.(m,dt,encounter)){
-        state.dangerUntil=Math.max(state.dangerUntil,now);
+        if(state.fallenAt==null)state.dangerUntil=Math.max(state.dangerUntil,now);
         return;
       }
       if(m.broken>0)return;
@@ -1245,8 +1316,26 @@ const Expedition = (() => {
         m.cd=site.interval;
         return;
       }
-      const step=Math.min(d-(site.ranged?site.reach*.76:Math.min(2.38,site.reach*.8)),dt*(m.slow>0?Math.min(site.moveSpeed,m.slowSpeed):site.moveSpeed));
-      if(step>0)m.anim+=move(m,dx/d*step,dz/d*step);
+      const stride=dt*(m.slow>0?Math.min(site.moveSpeed,m.slowSpeed):site.moveSpeed);
+      const step=Math.max(0,Math.min(d-(site.ranged?site.reach*.76:Math.min(2.38,site.reach*.8)),stride));
+      let vx=dx/(d||1)*step,vz=dz/(d||1)*step;
+      // Fan out as the pack closes. Crowd control can still draw the pack
+      // together. Separation is part of the normal stride, never a teleport.
+      if(m.group&&now>=m.pulledUntil&&!m.rooted){
+        for(const other of m.group){
+          if(other===m||other.dead)continue;
+          const sep=dist(m,other);
+          if(sep>=2.15)continue;
+          const push=stride*(2.15-sep)/2.15;
+          vx+=push*(sep>1e-4?(m.x-other.x)/sep:Math.sin(m.phase));
+          vz+=push*(sep>1e-4?(m.z-other.z)/sep:Math.cos(m.phase));
+        }
+      }
+      const len=Math.hypot(vx,vz);
+      if(len>.0001){
+        const scale=Math.min(1,stride/len);
+        m.anim+=move(m,vx*scale,vz*scale);
+      }
     }
 
     function strikeHeight(m){
@@ -1287,26 +1376,34 @@ const Expedition = (() => {
       const {ux,uz}=a;
       const hits=[m];
       const wave=campaign?.haart&&weapon==="blade";
+      const sweep=campaign&&weapon==="blade"&&!wave;
+      const shot=w.trick?trickPath(p,m,side,p.domain):null;
       if(wave){
         // One pendulum pulse strikes the whole circle. Keep walls solid, and
         // make a single draw from the orb bag even with several victims.
         for(const b of mobs)if(b!==m&&available(b)&&dist(p,b)<=w.range&&inSight(b))hits.push(b);
-      }else if(w.pierceCount>1){
+      }else if(!shot&&w.pierceCount>1&&(!campaign||!m.site.resource)){
         const line=[];
+        const limit=Math.cos((w.sweepAngle??135)*Math.PI/360);
         for(const b of mobs){
-          if(b===m||!available(b)||dist(p,b)>w.range||!inSight(b))continue;
-          const x=b.x-p.x,z=b.z-p.z,depth=x*ux+z*uz;
-          if(depth>0&&Math.abs(x*uz-z*ux)<=(w.pierceWidth??1.3)/2)line.push({b,depth});
+          if(b===m||campaign&&b.site.resource)continue;
+          const x=b.x-p.x,z=b.z-p.z,depth=x*ux+z*uz,d2=x*x+z*z;
+          if(d2>w.range*w.range||!available(b)||!inSight(b))continue;
+          if(sweep){
+            if(depth>=Math.sqrt(d2)*limit)line.push({b,depth:d2});
+          }else if(depth>0&&Math.abs(x*uz-z*ux)<=(w.pierceWidth??1.3)/2)line.push({b,depth});
         }
         hits.push(...line.sort((a,b)=>a.depth-b.depth).slice(0,w.pierceCount-1).map(entry=>entry.b));
       }
       const y=(centers[m.site.isBoss?m.site.type:m.site.kind]||1)*m.site.size;
       if(campaign?.hero==="knibbs"&&weapon==="wand"){
-        const e=fx("pulse",p.x,p.z,{weapon,path:"hitscan",X:m.x,Z:m.z,ux,uz,y,side,
+        const reach=hits.reduce((d,b)=>Math.max(d,(b.x-p.x)*ux+(b.z-p.z)*uz),a.distance);
+        const e=fx("pulse",p.x,p.z,{weapon,path:"hitscan",X:p.x+reach*ux,Z:p.z+reach*uz,ux,uz,y,side,
           duration:0,impactAt:state.time,life:.155});
         p.pulse=a.pulse=e;
         state.shake=Math.max(state.shake,.084);
         basicHit(m,w,y,null,e,sheet);
+        for(let i=1;i<hits.length;i++)hit(hits[i],w,{source:e,sheet});
         return;
       }
       if(w.boltSpeed){
@@ -1316,7 +1413,7 @@ const Expedition = (() => {
         const e=fx("pulse",p.x,p.z,{weapon,X:m.x,Z:m.z,ux,uz,y,side,duration,life:duration+(w.trick?.16:.11)});
         fx("wandArc",p.x,p.z,{weapon,trail:a.trail,side,life:.19});
         if(w.trick){
-          e.path="trick";e.trick=trickPath(p,m,side,p.domain);
+          e.path="trick";e.trick=shot;
         }else if(campaign?.haart&&!m.site.resource){
           const linked=mobs.filter(b=>b!==m&&!b.site.resource&&available(b)&&dist(m,b)<=3.6&&dist(p,b)<=w.range&&inSight(b))
             .sort((b,c)=>dist(m,b)-dist(m,c)).slice(0,2);
@@ -1342,21 +1439,59 @@ const Expedition = (() => {
       const bead=gainOrb(sheet.orbChance);
       if(bead)fx("bead",victim.x,victim.z,{y,bead,slot:state.orbs.length-1,life:.34});
     }
+    // Sweep the same three segments as the visible ricochet. A fixed step
+    // can straddle a bounce, so finish one leg before starting the next.
+    function sweepTrick(q,progress){
+      const {event:e,target,sheet,through}=q,w=sheet.weapon;
+      if(target.site.resource||through.length>=w.pierceCount-1)return;
+      const clocks=[0,.31,.67,1],end=Math.min(1,progress);
+      const from=e.origin?{x:e.origin[0],z:e.origin[2]}:e;
+      const points=[from,...e.trick.nodes,target];
+      let tip=q.tip||from;
+      for(let j=0;j<3;j++){
+        if((q.scanned||0)>=clocks[j+1]||end<=clocks[j])continue;
+        const a=points[j],b=points[j+1];
+        const t=Math.min(1,(end-clocks[j])/(clocks[j+1]-clocks[j]));
+        const x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
+        const dx=x-tip.x,dz=z-tip.z,r=w.pierceWidth*.5;
+        const left=Math.min(tip.x,x)-r,right=Math.max(tip.x,x)+r;
+        const top=Math.min(tip.z,z)-r,bottom=Math.max(tip.z,z)+r;
+        const crossed=[];
+        for(const m of mobs){
+          if(m.x<left||m.x>right||m.z<top||m.z>bottom||m===target||m.site.resource||
+             !available(m)||through.includes(m))continue;
+          const u=Math.max(0,Math.min(1,((m.x-tip.x)*dx+(m.z-tip.z)*dz)/(dx*dx+dz*dz||1)));
+          if((m.x-tip.x-u*dx)**2+(m.z-tip.z-u*dz)**2<=r*r&&clearShot(e,m))crossed.push({m,u});
+        }
+        for(const {m} of crossed.sort((a,b)=>a.u-b.u)){
+          if(through.length>=w.pierceCount-1)break;
+          through.push(m);
+          hit(m,w,{source:e,sheet,power:1+.15*j});
+        }
+        tip={x,z};
+      }
+      q.scanned=end;q.tip=tip;
+    }
     function stars(){
       if(!state.bolts.length)return;
-      state.bolts=state.bolts.filter(({event:e,target:m,sheet,through})=>{
+      state.bolts=state.bolts.filter(q=>{
+        const {event:e,target:m,sheet,through}=q;
         if(!available(m)){
           e.life=state.time-e.at;
           return false;
         }
-        if(e.trick)refract(e.trick,(state.time-e.at+1e-7)/e.duration);
+        if(e.trick){
+          const progress=(state.time-e.at+1e-7)/e.duration;
+          sweepTrick(q,progress);
+          refract(e.trick,progress);
+        }
         if(e.path!=="straight"){e.X=m.x;e.Z=m.z;}
         if(state.time-e.at+1e-7<e.duration)return true;
         e.impactAt=state.time;
         // Resolve knockback from the shot, even if the caster has rolled behind the target.
         if(sheet.weapon.hitStop)state.hitstop=sheet.weapon.hitStop/1000;
         basicHit(m,sheet.weapon,e.y,null,e,sheet);
-        for(const b of through||[])if(available(b))hit(b,sheet.weapon,{source:e,sheet});
+        if(!e.trick)for(const b of through||[])if(available(b))hit(b,sheet.weapon,{source:e,sheet});
         return false;
       });
     }
@@ -1383,13 +1518,16 @@ const Expedition = (() => {
       if(p.shotCd<1e-10)p.shotCd=0;
       if(p.barrierTime<1e-10)p.barrierTime=0;
       if(p.hasteTime<1e-10)p.hasteTime=0;
-      if(p.domain&&state.time+1e-8>=p.domain.until){
-        p.domain=null;
-        if(p.swing?.pending)p.swing=null;
-        p.shotCd=Math.min(p.shotCd,stats().attackInterval);
-      }
       for (const e of elementNames) state.suppressed[e] = Math.max(0, state.suppressed[e] - dt);
 
+      // Time still advances for enemies returning home, ordinary cooldowns
+      // and the fatal hit. A fallen hero cannot draw aggro, heal or loot.
+      if(state.fallenAt!=null){
+        for(const m of mobs)tickMob(m,dt,state.time);
+        ageEffects();
+        if(state.time+1e-8>=state.respawnAt)revive();
+        return;
+      }
       const stunned=p.stunUntil>state.time;
       if(stunned||p.silenceUntil>state.time)state.aim=null;
       if(stunned){
@@ -1417,10 +1555,12 @@ const Expedition = (() => {
       }
 
       region?.current?.(encounter,dt);
+      syncDomain();
       if(state.aim?.dx!==undefined)aimVector(state.aim.dx,state.aim.dz);
       const now=state.time;
       spells(dt);
       for (const m of mobs) tickMob(m, dt, now);
+      if(state.fallenAt!=null)return;
       stars();
       if(campaign?.haart)for(const e of state.effects)if(e.linked){e.X=e.linked.x;e.Z=e.linked.z;}
 
@@ -1456,6 +1596,7 @@ const Expedition = (() => {
             if (!q.grazed) { q.grazed = true; rewardDodge(); }
           } else {
             hurt(q.power,q.volley,q.source);
+            if(state.fallenAt!=null)return;
             q.life = 0;
           }
         }
@@ -1518,6 +1659,9 @@ const Expedition = (() => {
       }
 
       career?.step(dt);
+      ageEffects();
+    }
+    function ageEffects(){
       for (const e of state.effects) e.t = state.time-e.at;
       state.effects = state.effects.filter(e => e.t < e.life&&(!e.gather||p.swing?.gather===e));
     }

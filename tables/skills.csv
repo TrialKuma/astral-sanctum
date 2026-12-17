@@ -6,7 +6,7 @@ N04,knibbs,扩散弹幕,8,fire+wind,fire+wind,pierce,fan,8.5,0,0,90,0,0.13,5,0.0
 N05,knibbs,流沙陷阵,8,wind+earth,wind+earth,blunt,circle,11,3.8,0,0,0,0.1,6,0.4,2,0.28,8,8,1,9,1,0,0,0,6.2,slow,0.38,1.8,0,0,weakBreak,30,2,8,return,1,4,15,quick,50,6,25,draw,earth,50,流沙将敌人拖向中心，持续造成伤害并减速。
 N06,knibbs,豪赌·单发确认,8,fire+fire+earth,fire+earth,pierce,line,13,0,1.5,0,100,0.15,1,0,0,0.28,8,132,14,6,1,0,0,0,0,none,0,0,0,50,exploit,30,2,8,sunder,15,4,15,quick,50,6,25,starter,earth,2,穿透一线目标，对已击溃的敌人追加伤害。
 N07,knibbs,裂地群星轰,8,fire+fire+wind+earth,fire+wind+earth,blunt,circle,11,4.6,0,0,0,0.34,6,0.19,0,0.28,8,45,5,10,1,0,0,0,0,none,0,0,0,0,exploit,30,2,8,weakBreak,30,4,15,return,1,6,25,prism,none,20,以鸣枪标记落点，连续轰击一片区域。
-R01,ric,深渊领域·负,8,dark+dark,dark,slash,circle,11,4.1,0,0,0,0.1,6,0.4,6,0.28,8,19,1,10,1,0,0,0,0,slow,0.6,0.84,0,0,return,1,2,8,weakBreak,30,4,15,exploit,30,6,25,starter,dark,1,展开六秒减速领域，自动拔枪，诡弹两次折射后追踪命中。
+R01,ric,深渊领域·负,8,dark+dark,dark,slash,circle,11,8.5,0,0,0,0.1,6,0.4,6,0.28,8,19,1,10,1,0,0,0,0,slow,0.6,0.84,0,0,return,1,2,8,weakBreak,30,4,15,exploit,30,6,25,starter,dark,1,展开六秒减速领域。入圈拔枪，出圈换剑，诡弹折射两次后追踪命中。
 R02,ric,寒渊同调,8,ice+ice,ice,blunt,self,0,4.2,0,0,0,0.12,1,0,0,0.28,8,32,3,16,2,0,0,1.3,0,barrier,6,0,35,0,quick,50,2,8,return,1,4,15,sunder,15,6,25,draw,ice,50,寒爆震退身边敌人，获得障壁并加快佩剑攻击。
 R03,ric,赤符·咒缚,8,fire+fire,fire,pierce,line,12,0,2,0,47,0.1,3,0.06,0,0.28,8,16,2,20,2,0,0,0,0,root,1.5,0,0,0,weakBreak,30,2,8,quick,50,4,15,return,1,6,25,burst,none,2,赤符连续贯穿敌人并将其定身。
 R04,ric,快速拔枪·诡弹,8,dark+fire,dark+fire,pierce,fan,11,0,0,90,0,0.12,4,0.135,0,0.28,8,24,3,6,1,4,0,0,0,none,0,0,0,0,sunder,15,2,8,exploit,30,4,15,quick,50,6,25,prism,none,20,连射诡弹，每次折射增伤 15%，两次折射后追击目标。

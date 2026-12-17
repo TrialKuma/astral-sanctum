@@ -154,6 +154,18 @@
 .vessel.separate-reward:not(:has(>strong u))>strong{margin:0 auto 17px}
 .vessel.separate-reward>div b,.vessel:has(>strong u)>div b,.vessel.compact>div b{width:100%;text-align:center}
 .vessel.focused>div{box-shadow:0 0 0 1px #fff9,0 1px 2px #05111b66}
+.vessel.pack{width:39px;--bar:6px;--break:4px}
+.vessel.pack .crest-anchor .sigil{top:-2px;width:13px}
+.vessel.pack>div b{font-size:10px;line-height:11px;bottom:calc(100% + 2px)}
+.vessel.pack.offset::before{
+  content:"";position:absolute;top:100%;left:50%;height:var(--tether);width:1px;
+  transform:rotate(var(--tilt));transform-origin:top;background:#fff9da80;box-shadow:0 0 1px #122330cf;
+}
+.vessel.pack[data-phase=break]>em i{background:#fff3a5}
+.vessel.pack[data-phase=break]>div{box-shadow:0 0 0 1px #ffe99fa3}
+.vessel.pack>strong{font-size:10.5px;line-height:14px}
+.vessel.pack>strong[hidden],.vessel.pack.compact>strong{display:none}
+.vessel.pack>small{font-size:10px;line-height:12px;letter-spacing:0}
 /* A cleared site: time above the clock, charges down its side. */
 .recharge{
   position:absolute;top:0;left:0;width:23px;height:23px;border-radius:50%;pointer-events:none;
@@ -194,3 +206,12 @@
 #weapon:disabled :is(.switch-mark,#secondary-arm){display:none}
 #weapon[data-stance="trick"] #primary-arm{box-shadow:0 0 14px #b764ff,inset 0 0 14px #5e239c}
 #weapon[data-stance="ice"] #primary-arm{box-shadow:0 0 14px #6fdfff,inset 0 0 14px #156188}
+
+#app.fallen #play-hud{opacity:0;transition:opacity .3s}
+#app.fallen #field-labels .vessel:not(.pilot){opacity:0;transition:opacity .35s}
+#app.fallen #field-labels .vessel.pilot{opacity:0;transition:opacity .28s .56s}
+#sea::after{
+  content:"";position:absolute;inset:0;z-index:108;pointer-events:none;
+  background:#080e17;opacity:0;transition:opacity .38s ease-out;
+}
+#app.fallen #sea::after{opacity:var(--return-fade,0);transition:none}

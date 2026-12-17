@@ -92,6 +92,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   }
   const tiles=new Map(),landmarks=[],guides=[],frontProps=[];
   const surfaceAt=region?Coast.floor:makePortSurface(landscape.groups);
+  const playDeath=runner&&makeDeathMotion(runner.actor,surfaceAt);
   if(autumn&&!region)CoastFinish.surfaces(T,[portGrass,portPath,ground,trail],landscape,water,foam,tideClock);
   const flora=autumn&&!region?CoastFinish.flora(T,scene,landscape,tideClock):null;
   const contacts=autumn?CoastFinish.contacts(T,scene,surfaceAt):null;
@@ -240,6 +241,25 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   // Keep inactive zones as simulation records. Prepare the nearest upcoming
   // mesh outside the viewport rather than spawning all districts at startup.
   const creatures=Array(Coast.sites.length).fill(null);
+  // A retreating enemy can stand in front of a kneeling character. Fade
+  // only its instance, and restore every shared material before the next pose.
+  const occluders=new Map(),ghosts=new WeakMap();
+  function fadeOccluder(o){
+    const ghost=mat=>{
+      if(!ghosts.has(mat)){
+        const copy=mat.clone();
+        copy.transparent=true;copy.depthWrite=false;copy.opacity=.14;
+        copy.side=T.FrontSide;
+        ghosts.set(mat,copy);
+      }
+      return ghosts.get(mat);
+    };
+    o.traverse(n=>{
+      if(!n.isMesh||!n.visible||!n.material)return;
+      occluders.set(n,n.material);
+      n.material=Array.isArray(n.material)?n.material.map(ghost):ghost(n.material);
+    });
+  }
   let queued=false,nextSpawn=-1,spawnSite;
   function warmNext(){
     queued=false;
@@ -670,16 +690,18 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       hero.position.set(p.x,surfaceAt(p.x,p.z)+.012,p.z);
       const mark=p.swing?.to;
       const elevation=mark&&s.time-p.swing.at<.55?surfaceAt(mark.x,mark.z)-hero.position.y:0;
-      runner.update(s,elevation);
-      if(Grande.haart)sampleHaartSockets(s,runner);
-      if(s.aim&&!s.aim.hand)s.aim.hand=runner.palm(s.aim.x-p.x,s.aim.z-p.z);
+      if(!playDeath(s)){
+        runner.update(s,elevation);
+        if(Grande.haart)sampleHaartSockets(s,runner);
+        if(s.aim&&!s.aim.hand)s.aim.hand=runner.palm(s.aim.x-p.x,s.aim.z-p.z);
+      }
     }else{
       hero.position.set(p.x,Coast.floor(p.x,p.z)+(p.moving ? .045*Math.abs(Math.sin(t*15)) : 0),p.z);
       library.pose(hero,{Stride:p.moving&&!p.roll?t*1.55:0});
       hero.rotation.order="YXZ";hero.rotation.y=Math.atan2(p.dirX,p.dirZ);hero.rotation.x=p.roll>0?(1-p.roll/.27)*Math.PI*2:0;
     }
     windowCenter.value.copy(hero.position);
-    drawReach(p,game.stats().range,cameraHeight/height,atlas||!!s.aim);
+    drawReach(p,game.stats().range,cameraHeight/height,atlas||!!s.aim||s.fallenAt!=null);
     bloom.value=.5+.10*Math.sin(s.time*3.8);
     for(const {rose,cx,cz} of roses)rose.visible=!atlas&&Math.hypot(p.x-cx,p.z-cz)<Coast.spring.radius;
     pass?.(game,atlas);
@@ -730,7 +752,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       });
     }
     groundMark(heroRing,p.x,p.z,.26);heroRing.scale.setScalar(atlas?1.9:1.05);
-    heroRing.visible=!useRunner||close<.5||!!s.aim||atlas;
+    heroRing.visible=s.fallenAt==null&&(!useRunner||close<.5||!!s.aim||atlas);
     const crab=game.harbor;
     shellGlow.visible=!region&&!atlas&&game.available(crab)&&crab.broken>0;
     if(shellGlow.visible){groundMark(shellGlow,crab.x,crab.z,.27);shellGlow.scale.setScalar(2.15+.12*Math.sin(t*7));}
@@ -745,6 +767,10 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       creatures.length=s.mobs.length;
     }
     drawSymbols(s.mobs,game,atlas);
+    if(occluders.size){
+      for(const [mesh,mat] of occluders)mesh.material=mat;
+      occluders.clear();
+    }
     for(let j=0;j<creatures.length;j++){
       const m=s.mobs[j];
       let o=creatures[j];
@@ -775,6 +801,12 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
           fauna.canopy(o,alpha);o.userData.leafAlpha=alpha;
         }
         if(autumn&&(o.onBeforeShadow!==beforeShadow||!shadowIndices.has(o.geometry)))prepareShadow(o);
+        if(s.fallenAt!=null){
+          const x=m.x-p.x,z=m.z-p.z,depth=x*sn+z*cs;
+          const radius=m.site.isBoss?2.45:Math.max(.76,m.site.size*.8);
+          if(depth>-.1&&depth<(1+radius*2)/Math.tan(tilt)&&Math.abs(x*cs-z*sn)<radius+.53)
+            fadeOccluder(o);
+        }
       }else if(o?.parent)scene.remove(o);
       else if(!atlas&&!o&&game.available(m)){
         const range=Math.max(dx,Math.abs(dz)-halfDepth);

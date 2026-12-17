@@ -7,7 +7,7 @@ const grandeAsset=(()=>{
     if(!window[key]&&!pending.has(id)){
       const tag=document.createElement("script");
       tag.src="./coast/assets/"+id+".glb.js";
-      if((id==="haart"||id==="haart-field")&&/^https?:$/.test(window.location?.protocol))tag.src+="?v=11b";
+      if((id==="haart"||id==="haart-field")&&/^https?:$/.test(window.location?.protocol))tag.src+="?v=12d";
       const load=new Promise((resolve,reject)=>{
         tag.onload=resolve;
         tag.onerror=()=>reject(new Error("角色资源缺失 "+id));

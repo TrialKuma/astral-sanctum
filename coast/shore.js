@@ -267,7 +267,7 @@ function makeShoreHUD(view){
     if(!w||!h)return;
     const tiny=h<295,spell=s.aim&&!s.aim.cancel?Rift.skills[s.aim.i]:null;
     const anchor=project(p,0),stat=game.stats();
-    const hp=Math.max(1,Math.floor(p.hp+1e-6));
+    const hp=s.fallenAt!=null?0:Math.max(1,Math.floor(p.hp+1e-6));
     put(hero.count,hp+" / "+Math.max(1,Math.floor(stat.maxHp+1e-6)));
     hero.node.classList.toggle("low",p.hp/stat.maxHp<.31);
     health(hero,p.hp/stat.maxHp);
@@ -294,27 +294,12 @@ function makeShoreHUD(view){
         if(left)clocks.set(m,left);
         continue;
       }
-      // A pack pays once. Show the target's HP or that of a living neighbour.
       const dx=m.x-p.x,dz=m.z-p.z,dist2=dx*dx+dz*dz;
-      const priority=keepVitals(m,nearest)||m===target;
+      const priority=keepVitals(m,nearest)||m===target||!!m.group&&dist2<38*38;
       if((!priority&&dist2>38*38)||!game.available(m))continue;
-      if(m.group){
-        const face=target?.group===m.group?target:nearest?.group===m.group?nearest:m.group.find(b=>!b.dead);
-        if(m!==face)continue;
-      }
       const a=m.site;
       const vitals=window.GrandeRegion?.combat?.vitals?.(m);
       const pt=project(m,vitals?.labelHeight??pinHeight(a));
-      // The value is for the selected member. Only lift the shared rail when
-      // it would cut through another member of the same tight formation.
-      if(m.group){
-        const base=pt.y;
-        for(const b of m.group){
-          if(m===b||b.dead||(m.x-b.x)**2+(m.z-b.z)**2>10)continue;
-          const other=project(b,pinHeight(b.site));
-          if(Math.abs(pt.x-other.x)<48&&other.y>base-47)pt.y=Math.min(pt.y,other.y);
-        }
-      }
       if(priority){
         if(!visibleBody(pt,project(m,0),w,h,Math.max(4,px*a.size*.6)))continue;
       }else{
@@ -323,12 +308,19 @@ function makeShoreHUD(view){
         if(dock.some(([x,y,b,c])=>Math.abs(x-pt.x)<b+(a.resource?34:58)&&Math.abs(y-(pt.y-22))<c+21))continue;
       }
       // Keep the order stable across weapon swaps and target changes.
-      list.push({m,a,pt,vitals,priority,order:priority?-1:dist2});
+      list.push({m,a,pt,vitals,priority,order:priority?(m.group?-1:-2):dist2});
     }
+    const announced=new Set();
     for(const {m,a,pt,vitals,priority} of list.sort((l,r)=>l.order-r.order)){
       if(!pins.has(m))pins.set(m,make(false,a));
       const t=pins.get(m),el=t.node;
       el.dataset.mob=a.id;
+      // HP, affinity, colour and BREAK belong to each body. Only the payout
+      // is shared, and follows the first surviving member in the viewport.
+      const pack=!!m.group,showReward=!pack||!announced.has(m.group);
+      if(pack){announced.add(m.group);el.dataset.member=String(m.member);}
+      t.prize.hidden=!showReward;
+      el.classList.toggle("pack",pack);
       if(t.crest){
         if(t.crest.dataset.element!==a.element){
           const anchor=t.crest.parentNode;
@@ -346,7 +338,7 @@ function makeShoreHUD(view){
       }
       const {qty}=game.reward(m),skill=!s.unlockedSkills[a.unlockSkill]&&Rift.skills[a.unlockSkill];
       const arm=a.weapon&&!game.ownsWeapon(a.weapon)?metal(a):null;
-      const key=[s.worldTier,a.loot,qty,skill?.id,arm,a.eliteReward,m.group?.filter(b=>!b.dead).length].join("-");
+      const key=[s.worldTier,a.loot,qty,skill?.id,arm,a.eliteReward].join("-");
       if(el.dataset.reward!==key||t.rules!==CoastBalance.live){
         t.rules=CoastBalance.live;
         const icon=badge[a.loot],n=+(qty*(icon?CoastBalance.live.growth[a.loot]:1)).toFixed(3);
@@ -354,7 +346,7 @@ function makeShoreHUD(view){
           a.loot==="mana"||a.loot==="focus"?game.gainLabel(a.loot,qty):(status[a.loot]||"✦")+" +"+n;
         const material=a.home==="north-ebisdo"?"核心 · 深海残卷":"源质核 · 锻材";
         const bonus=a.elite?GrandeProgression.eliteLabel(a,true):skill?skill.name+"核":arm||(!qty&&(a.leader||a.isBoss)?material:!qty?a.name:null);
-        t.prize.innerHTML=(m.group?"×"+m.group.filter(b=>!b.dead).length+" ":"")+(qty?label:"")+(bonus?"<u>"+bonus+"</u>":"");
+        t.prize.innerHTML=(qty?label:"")+(bonus?"<u>"+bonus+"</u>":"");
         // Keep large HP totals and rewards on separate lines.
         // Width is known from the table and cached, without measuring DOM.
         t.split=!!(m.group||bonus||qty&&(!icon||String(n).length>2));
@@ -377,9 +369,39 @@ function makeShoreHUD(view){
         el.classList.toggle("defended",!m.broken&&stat.enemyDefense>0);
       }
       const info=m.warn?(m.warn.label||({charge:"冲锋",slam:"重砸"}[a.special]||"齐射")+" !"):
-        (window.GrandeRegion?.combat?.status?.(m)||(m.broken?"BREAK "+m.broken.toFixed(1):""));
+        (window.GrandeRegion?.combat?.status?.(m)||(m.broken&&(!pack||m===target)?"BREAK "+m.broken.toFixed(1):""));
       t.label.hidden=!info;put(t.label,info);
       el.classList.toggle("danger",!!m.warn);
+      if(pack){
+        // Compact rails may shift sideways by half a body before we have to
+        // stack them. Never smooth a displaced bar through its neighbour.
+        const half=info?Math.max(31,Math.min(w*.43,info.length*4.9)):27;
+        const below=info?16:2,above=22,end=pt.y-3;
+        const x0=pt.x-6,minX=half+2,maxX=w-minX;
+        let x,y,score=Infinity;
+        for(const offset of [0,-10,10,-20,20,-30,30]){
+          const u=Math.max(minX,Math.min(maxX,x0+offset));
+          const v=clearPin(u,end,half,above,below,rectangles,top,h-3);
+          const cost=Math.abs(v-end)+Math.abs(u-x0)*1.16;
+          if(cost<score){x=u;y=v;score=cost;}
+          if(cost<1)break;
+        }
+        const prize=showReward&&!m.aggressive&&!m.broken&&y>=top+above+17&&
+          !rectangles.some(([u,v,b,c])=>Math.abs(u-x)<half+b&&y+below>v-c&&y-above-17<v+c);
+        const high=above+(prize?17:0);
+        el.classList.toggle("compact",!prize);
+        el.classList.toggle("protected",true);
+        const dx=pt.x-x-6,dy=pt.y-y,length=Math.hypot(dx,dy);
+        el.classList.toggle("offset",length>19);
+        if(length>19){
+          el.style.setProperty("--tether",Math.max(0,length-5).toFixed(1)+"px");
+          el.style.setProperty("--tilt",Math.atan2(-dx,dy).toFixed(3)+"rad");
+        }
+        track(el,x+6,y);
+        rectangles.push([x,y+(below-high)*.5,half,(high+below)*.5]);
+        seen.add(m);
+        continue;
+      }
       const half=Math.max(a.isBoss?48:a.resource?34:42,skill?62:0,Math.min(w*.45,info.length*5.5));
       const x=Math.min(w-half-3,Math.max(t.crest?Math.max(half,tiny?51:a.isBoss?71:62):half+3,pt.x));
       const end=pt.y-3,left=t.crest?11:0,below=info?20:4;

@@ -184,14 +184,15 @@ const BattleSound=(()=>{
       function unlock(e){
         if(enabled&&(!bus||ctx.state!=="running")&&!button.contains(e.target))toggle(true);
       }
-      for(const type of ["pointerdown","pointerup","touchend","keydown"])window.addEventListener(type,unlock,true);
+      for(const type of ["pointerdown","pointerup","touchend","keydown","click"])window.addEventListener(type,unlock,true);
     }
     function listen(events,player,speed=1){
       for(const event of events){
         const age=event.t-(event.delay||0);
         if(age<0||seen.has(event))continue;
         seen.add(event);
-        if(!enabled||!ctx||ctx.state!=="running"||speed===0||document.hidden||age>.18)continue;
+        // Music may have opened the shared context before the effects bus exists.
+        if(!enabled||!bus||ctx.state!=="running"||speed===0||document.hidden||age>.18)continue;
         const spec=cue(event);
         if(!spec)continue;
         const [name,gain,pitch,side]=spec,now=ctx.currentTime;

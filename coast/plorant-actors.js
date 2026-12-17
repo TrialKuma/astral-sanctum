@@ -246,7 +246,7 @@
     const folio=makeRig(T,grips.get("folio-violet")).root,pendant=makeRig(T,grips.get("orbit")).root;
     const book=new T.Group(),wand=new T.Group(),origin=new T.Group();
     book.name="哈特蒙斯之本";wand.name="同调星摆";origin.name="Haart_Origin";
-    book.scale.setScalar(.89);book.add(folio);wand.add(pendant);scale.add(book,wand,origin);
+    book.scale.setScalar(.73);book.add(folio);wand.scale.setScalar(.86);wand.add(pendant);scale.add(book,wand,origin);
     pendant.position.y=.267;
     const turnPage=leaves(T,folio),weave=filaments(T,scale,folio,b);
     const thread=filaments(T,scale,pendant,b,true),sway=fitPendant(T,wand,pendant);
@@ -259,6 +259,38 @@
     const schedules={
       1:[.18,.09,3,.28],3:[.17,0,1,.43],4:[.20,0,1,.48],7:[.36,0,1,.36]
     };
+    // The upper arm and forearm point outwards at different angles in the
+    // scanned A-pose. Author a bend in a shoulder frame whose neutral axis
+    // is down, then convert it back through the two measured bind vectors.
+    const down=new T.Vector3(0,-1,0),aimVec=new T.Vector3();
+    const frame=new T.Quaternion(),local=new T.Quaternion(),hinge=new T.Quaternion(),euler=new T.Euler();
+    const neutral=joint=>new T.Quaternion().setFromUnitVectors(joint.position.clone().normalize(),down);
+    const arms=["R","L"].map((name,i)=>{
+      const bone=part=>b[part+name];
+      return {name,d:i?1:-1,clavicle:bone("Clavicle"),arm:bone("Arm"),elbow:bone("Elbow"),wrist:bone("Wrist"),
+        hand:bone("Hand"),silk:bone("Silk"),cuff:bone("Cuff"),
+        upper:neutral(bone("Elbow")),lower:neutral(bone("Wrist")),drape:neutral(bone("Cuff"))};
+    });
+    function poseArm(j,pitch,spread,twist,bend,carry,protract,lift,drag){
+      const {d,clavicle,arm,elbow,silk,cuff}=j;
+      clavicle.rotation.set(0,-d*protract,d*lift,"YXZ");
+      frame.setFromEuler(euler.set(-pitch,-d*twist,d*spread,"XZY"));
+      local.copy(frame).multiply(j.upper);
+      arm.quaternion.copy(clavicle.quaternion).invert().multiply(local);
+      frame.multiply(hinge.setFromEuler(euler.set(-bend,0,d*carry,"XYZ")));
+      elbow.quaternion.copy(local).invert().multiply(frame).multiply(j.lower);
+      // Hang the free silk from the elbow instead of projecting the train
+      // straight out past the fingers. Keep the lining on the arm's side.
+      local.copy(frame).multiply(j.lower);
+      aimVec.copy(down).applyQuaternion(frame);
+      const raised=max(0,aimVec.y);
+      aimVec.x+=d*.15;aimVec.y-=.63+.54*raised;aimVec.z-=drag+.075*raised;
+      hinge.setFromUnitVectors(down,aimVec.normalize()).multiply(j.drape);
+      silk.quaternion.copy(local).invert().multiply(hinge);
+      aimVec.set(d*.069,-1,.095-.67*drag).normalize();
+      local.setFromUnitVectors(down,aimVec);
+      cuff.quaternion.copy(hinge).invert().multiply(local);
+    }
     function update(s,elevation=0){
       const p=s.player,t=s.time,g=p.gesture,a=p.swing,aim=s.aim&&!s.aim.cancel?s.aim:null,main=s.weapon==="wand";
       if(prev.p!==p||t<prev.t||hypot(p.x-prev.x,p.z-prev.z)>5){
@@ -284,11 +316,13 @@
         const [delay,interval,num,tail]=plan||[.2,0,1,.3];
         const end=delay+interval*(num-1),elapsed=aim?0:age;
         const load=aim?aim.poseTime||t-aim.since:(g?.poseTime||0)+elapsed;
-        cast=smooth(0,.11,load)*(1-smooth(end+.03,end+tail,elapsed));
+        const preparation=spell===7?.236:.11;
+        cast=smooth(0,preparation,load)*(1-smooth(end+.03,end+tail,elapsed));
         action=cast;
         shot=interval?clamp(floor((elapsed-delay)/interval),0,num-1):0;
         release=elapsed-delay-interval*shot;
-        const strike=smooth(-.108,0,release)*(1-smooth(.01,interval||tail,release));
+        const stroke=spell===7?.217:spell===4?.141:.108;
+        const strike=smooth(-stroke,0,release)*(1-smooth(.01,interval||tail,release));
         side=shot%2?-1:1;
         reach=cast*(.39+.61*strike);
         turn=cast*side*(.54-.95*strike);
@@ -307,10 +341,10 @@
       }else if(a&&t>=a.at){
         const age=t-a.at,delay=max(.03,a.delay);
         const follow=max(.115,min(.43,a.period-delay));
-        action=smooth(0,.48*delay,age)*(1-smooth(delay+follow*.23,delay+follow,age));
+        action=smooth(0,(.66+.19*run)*delay,age)*(1-smooth(delay+follow*.23,delay+follow,age));
         release=age-delay;side=a.side;
-        reach=action*smooth(-delay*.57,0,release)*(1-.4*smooth(0,follow,release));
-        turn=side*action*(1-2*smooth(-.69*delay,.56*follow,release));
+        reach=action*smooth(-delay*.683,0,release)*(1-.4*smooth(0,follow,release));
+        turn=side*action*(1-2*smooth(-.64*delay,.26*follow,release));
         aimYaw=a.yaw;
         // A cooldown may end before the first star lands. Let that gesture
         // reach its release first, then blend the shoulders into the new swing.
@@ -342,46 +376,63 @@
       actor.rotation.y=yaw;
       const stride=run*cos(angle(heading-yaw)),strafe=run*sin(angle(heading-yaw));
       const idle=sin(t*1.88),rhythm=sin(t*2.24+.46);
-      const swing=main?.37:.67,lean=clamp(elevation*.065,-.25,.28);
+      const lean=clamp(elevation*.065,-.25,.28);
       pivot.rotation.set(tau*smooth(.025,.97,roll),0,.12*tuck,"YXZ");
       pivot.position.y=hip-.273*tuck;
       b.Hips.position.copy(home);
       b.Hips.position.x+=ratio*(.012*idle+.014*run*lift);
       b.Hips.position.y+=ratio*(.004*rhythm+.024*run*abs(foot)-.052*tuck-.024*ward);
-      b.Hips.rotation.set(.04+.16*run+.4*tuck,.117*foot*run,.049*run*lift-.026*(1-run),"YXZ");
-      b.Spine.rotation.set(.043+.018*idle+.115*run+.285*tuck-.18*impact,.12*turn-.08*foot*run,.087*impact-.038*idle,"YXZ");
-      b.Chest.rotation.set(-.045+.088*reach-.105*nova+.18*tuck,turn*swing-.17*foot*run,-.083*turn-.06*ward,"YXZ");
-      b.Neck.rotation.set(.018-.051*action-.048*run,.08*sin(.7*t)-turn*.17,-.06*(1-run),"YXZ");
-      // Balance the forward pitch of hips, spine and neck while looking over the folio.
+      // On the lead foot the opposite shoulder follows the driving hand.
+      // Let the torso load first, then carry the hand through release.
+      const drive=foot*stride*(1-action),stroke=((main?.176:.274)*reach-(main?.264:.40)*turn)*(1-.86*ward-.53*nova)+.126*vortex*reach;
+      b.Hips.rotation.set(.036+.127*run+.4*tuck,.092*drive+.045*stroke,.035*run*lift-.018*(1-run),"YXZ");
+      b.Spine.rotation.set(.017+.013*idle+.068*run+.285*tuck-.18*impact+.032*reach-.049*nova,
+        .19*stroke-.038*drive,.087*impact-.022*idle-.021*turn,"YXZ");
+      b.Chest.rotation.set(-.056+.052*reach-.107*nova+.18*tuck,.81*stroke+.095*drive,-.04*turn-.027*ward,"YXZ");
+      b.Neck.rotation.set(.018-.051*action-.048*run,.042*sin(.7*t)-stroke*.36-.052*drive,-.026*(1-run),"YXZ");
       const atRest=(1-run)*(1-action)*(1-tuck)*(1-stunned);
-      b.Head.rotation.set(.006+.031*rhythm-(.064+.021*rhythm+.012*idle)*atRest+.54*stunned-.045*action-.154*run+.23*tuck-lean*action,-.106*turn,.043*sin(.89*t),"YXZ");
+      b.Head.rotation.set(.006+.011*rhythm-(.026+.011*idle)*atRest+.54*stunned-.07*action-.118*run+.093*nova+.23*tuck-lean*action,
+        -.393*stroke-.051*drive,.026*sin(.89*t),"YXZ");
       b.Knot.rotation.set(.064*idle+.13*run*sin(phase-.47),.11*turn,.16*run*foot);
       b.Tail.rotation.set(.105*sin(2.3*t)+.43*run+.24*tuck,.21*turn,.22*run*sin(phase-.61));
-      for(const [suffix,d] of [["R",-1],["L",1]]){
-        const lead=d<0?1:ward+.81*nova+.32*vortex;
-        const arm=action*lead,extension=reach*lead,travel=d*foot*run;
-        const knee=max(0,d*lift)*run;
-        b["Thigh"+suffix].rotation.set(-.19*run-.69*d*foot*stride-1.28*tuck+.09*ward,
-          .017*d+.18*strafe,.061*d+.394*d*foot*strafe,"YXZ");
-        b["Shin"+suffix].rotation.set(.081+.57*knee+.13*run+1.24*tuck,0,0);
-        b["Boot"+suffix].rotation.set(-.074-.31*knee+.16*run*d*foot-.23*tuck,.047*d,0);
-        b["Toe"+suffix].rotation.x=-.19*knee;
+      for(const j of arms){
+        const {name:suffix,d}=j,travel=d*foot*run;
+        const forward=max(0,stride),cycle=d*lift,carry=max(0,cycle),load=.237*max(0,-cycle)**4;
+        // Flex on the passing stride, then let the ankle settle through
+        // heel, sole and toe. Side and back steps keep their shorter reach.
+        const thigh=-.19*run-.69*d*foot*stride-1.28*tuck+.09*ward
+          +forward*(-.222+.118*d*foot-.12*cycle-.065*cycle*cycle-.48*load);
+        const knee=.081+.13*run+1.24*tuck+.57*carry*(run-forward)
+          +forward*(.189+load-.079*min(0,cycle)+.94*carry**1.6+.46*max(0,-d*foot)*max(0,cycle+.3));
+        const plant=.4-.46*d*sin(phase-.42)+.09*cycle;
+        const ankle=mix(-.074-.31*carry*run+.16*run*d*foot,plant-.163-thigh-knee,forward)-.23*tuck;
+        b["Thigh"+suffix].rotation.set(thigh,.017*d+.18*strafe,.061*d+.394*d*foot*strafe,"YXZ");
+        b["Shin"+suffix].rotation.set(knee,0,0);
+        b["Boot"+suffix].rotation.set(ankle,.047*d,0);
+        b["Toe"+suffix].rotation.x=-.19*carry*run;
         b["Robe"+suffix].rotation.set(.052+.38*run+.11*travel+.2*tuck,.058*d*rhythm,.086*d*run);
         b["Edge"+suffix].rotation.set(.072+.119*run+.136*run*sin(phase-.44+d)+.029*idle,
           .16*d*turn,.063*d*sin(t*1.76+d)+.127*d*ward);
-        const lazy=main&&d<0?.27:0;
-        b["Clavicle"+suffix].rotation.set(-.09*arm,.07*d*extension,.047*d*arm);
-        b["Arm"+suffix].rotation.set(
-          -.081-lazy-.79*extension-.226*arm-.76*nova*lead+.33*travel*(1-arm)-.41*tuck-lean*arm,
-          -.03*d+.32*turn*lead-.15*ward*d,
-          -d*(.43+.036*idle-.31*arm-.27*ward-.41*nova+.08*tuck),"YXZ");
-        b["Elbow"+suffix].rotation.set(-.226-lazy-.7*(arm-extension)+.21*extension-.19*run-1.05*tuck,
-          -.1*d+.081*d*arm,-.034*d+.096*turn*lead,"YXZ");
-        b["Wrist"+suffix].rotation.set(.069+.19*arm,-.21*d+.4*lead*turn,.107*rhythm*d+.18*extension*d);
-        b["Hand"+suffix].rotation.set(.088-.13*arm,.11*turn,.058*d);
-        b["Silk"+suffix].rotation.set(.142*run+.38*arm+.12*d*run*sin(phase-.65),
-          -.084*d*arm,.154*d-.117*d*arm);
-        b["Cuff"+suffix].rotation.set(.153*run+.217*arm,.05*rhythm,.099*d*sin(2*t+d)+.077*turn);
+        const right=d<0,reading=right&&main,free=1-action;
+        const pump=-d*(sin(phase-.13)*stride+.23*strafe*lift);
+        const armRun=run*free,rest=(1-run)*free;
+        const elbowBack=.54*armRun*pump,draw=action-reach;
+        const pitch=(reading?.222:right?.09:-.068)*rest+.181*armRun+1.145*elbowBack+.018*rhythm*free+.82*tuck
+          +(right?.273*action+1.046*reach-.113*turn+.506*nova+.054*vortex-.143*ward:
+            .13*action+.22*reach+.816*ward+.331*vortex+1.1*nova-.118*turn)
+          -lean*action;
+        const spread=(right?.538:.47)*rest+.439*armRun-.055*elbowBack+.023*idle*free+.17*tuck
+          +(right?.478*action-.076*reach+.091*turn+.334*ward+.356*nova+.166*turn*vortex:
+            .396*action+.075*turn+.291*ward+.242*nova);
+        const twist=(right?.376:.59)*rest+.455*armRun+.152*elbowBack+
+          (right?.52*action+.156*draw-.1*turn-.144*ward-.217*nova:.55*action+.14*turn)+.31*tuck;
+        const bend=(reading?1.13:right?.776:.49)*rest+1.069*armRun+.386*elbowBack+.033*idle*free+1.24*tuck
+          +(right?1.674*draw+.329*reach+.05*nova+.051*ward:.683*action+.166*reach-.44*ward-.382*nova+.125*turn);
+        const protract=right?.043+.18*reach-.087*turn:.011+.062*action+.112*ward+.08*nova;
+        const liftArm=.046*free+.086*armRun+.129*action+.189*nova+.103*ward;
+        poseArm(j,pitch,spread,twist,bend,-.09,protract+.085*elbowBack,liftArm,.18*armRun+.053*d*armRun*lift+.017*rhythm);
+        j.wrist.rotation.set(-.03-.016*action-.08*armRun+.184*draw-.091*ward,-.138*d+.092*turn,.041*d*rhythm+.081*d*reach);
+        j.hand.rotation.set(.057-.057*reach,.016*turn,.071*d);
       }
 
 
@@ -397,7 +448,7 @@
       };
       const ankle=(heel,toe)=>min(sole(heel,-.085,-.024),sole(heel,-.081,.042),sole(toe,-.03,.055));
       const minimum=min(ankle(b.BootL,b.ToeL),ankle(b.BootR,b.ToeR));
-      pivot.position.y-=clamp(minimum,-.11,.11)*(1-tuck);
+      pivot.position.y-=clamp(minimum,-.11,.11-.046*max(0,stride)*foot**4)*(1-tuck);
       pivot.updateMatrixWorld(true);
       b.HandR.getWorldPosition(holder).applyMatrix4(inverse);
       const open=p.roll<=0;
@@ -421,14 +472,17 @@
         page.start=t;page.end=t+.89;page.idle=t+4.42;
       }
       turnPage(page.start>=0&&t<page.end?clamp((t-page.start)/(page.end-page.start)):0);
-      book.position.set(-.596-.08*run+.153*turn+.42*ward,
-        1.037+.045*idle+.095*action+.061*nova+.103*reach+.03*run*lift,
-        .464+.026*rhythm+.311*reach+.133*ward);
-      book.rotation.set(.275-.15*reach-.36*nova,-.32+.43*turn,.123*sin(t*1.62)-.14*turn,"YXZ");
+      book.position.set(-.51-.061*run+.059*turn+.314*ward,
+        .972+.033*idle+.057*action+.065*nova+.076*reach+.031*run*lift,
+        .652+.016*rhythm+.244*reach+.146*ward+.103*run);
+      book.rotation.set(.198-.114*reach-.23*nova,-.22+.26*turn,.073*sin(t*1.62)-.076*turn,"YXZ");
       folio.material.emissive.setRGB(.145+.22*action,.109+.27*action,.082+.36*action);
       // An open hand controls the suspended handle without intersecting it.
-      wand.position.copy(holder).add(v.set(-.192+.078*reach,.071+.081*action+.021*idle,.16+.143*reach));
-      wand.rotation.set(.35+1.04*reach-.093*turn-.51*nova,.345*turn,.071*idle-.67*turn+.23*reach,"YXZ");
+      wand.position.copy(holder).add(v.set(-.215+.058*reach,-.081+.148*reach+.028*idle,.156+.144*reach));
+      // The star hangs on the thread, absorbing the stride under it.
+      wand.position.lerp(v.set(-.516,.934,.415),.71*run*(1-action));
+      wand.rotation.set(.16+1.14*reach-.055*turn-.49*nova,-.59*turn,
+        .24+.048*idle-.37*turn+.026*reach,"YXZ");
       wand.translateY(.033+.023*reach);
       sway(dt,t);
       pendant.material.emissive.setRGB(.123+.16*action,.127+.28*action,.142+.31*action);

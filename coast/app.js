@@ -154,6 +154,24 @@
     by("joystick").style.display = "none";
   }
   const story=Prologue.connect(ordinaryGame,view,clearInput);
+  // Use simulation time so leaving the tab or a slow frame cannot skip
+  // the collapse. Cover the camera jump, then fade back in at camp.
+  let fallen=false;
+  function updateDefeat(){
+    const next=s.fallenAt!=null;
+    if(fallen!==next){
+      fallen=next;
+      clearInput();
+      stage.inert=fallen;
+      stage.classList.toggle("fallen",fallen);
+      if(!fallen)stage.style.removeProperty("--return-fade");
+      uiAt=0;
+    }
+    if(fallen){
+      const u=Math.min(1,Math.max(0,1-(s.respawnAt-s.time-.07)/.47));
+      stage.style.setProperty("--return-fade",String(u*u*(3-2*u)));
+    }
+  }
   window.addEventListener("pagehide",()=>ordinaryGame.save());
   // A discarded journal must never be written back by another tab or by Back.
   function restoreJournal(){
@@ -347,7 +365,7 @@
   by("secondary-arm").innerHTML=GrandeInsignia.weapon(Grande.secondary);
   const equippedSide=()=>Number(s.weapon===Grande.secondary);
   function showWeapon(){
-    const stance=Grande.ric?(p.domain?"trick":p.hasteTime>0?"ice":""):"";
+    const stance=Grande.ric?(p.domain?"trick":p.territory?"blade":p.hasteTime>0?"ice":""):"";
     const single=!game.ownsWeapon(Grande.secondary);
     weapon.hidden=single&&!stance;
     if(weapon.dataset.stance!==stance){
@@ -538,6 +556,7 @@
     s.manual=view.moveVector(x,z);
   }
   window.addEventListener("keydown", e => {
+    if(fallen||e.repeat&&!keys.has(e.key.toLowerCase()))return;
     if(settings.open||resetView.open||heroView.open)return;
     if (e.ctrlKey || e.metaKey || e.altKey || tablesLab.isOpen) return;
     const k = e.key.toLowerCase();
@@ -897,12 +916,13 @@
           rem -= stp;
         }
       }
+      updateDefeat();
       if(!atlas&&s.orbSerial!==orbSerial)renderDeck();
       if (!gmUI?.isOpen || s.running || gmRedraw) {
         view.render(game,atlas,selected,dt,story.active);
         if(!by("loading").hidden){by("loading").hidden=true;performance.mark("grande-first-frame");}
       }
-      story.update(game===ordinaryGame&&!atlas&&!gmUI?.isOpen);
+      story.update(!fallen&&game===ordinaryGame&&!atlas&&!gmUI?.isOpen);
       if(!atlas && (!gmUI?.isOpen || gmRedraw)){
         const bend=shore.field(game);
         if(!story.active)minimap.draw(game,now,bend);

@@ -753,6 +753,7 @@ globalThis.GrandeRegion = (() => {
       if(b.volleys.length)b.volleys=b.volleys.filter(v=>!v.spent&&v.until>time);
       b.weak=max(0,b.weak-dt);b.fragile=max(0,b.fragile-dt);
       if(b.mine&&time>=b.mine.at)detonate(m,c);
+      if(c.state.fallenAt!=null)return true;
       if(m.broken>0){
         if(b.cast==="split"){
           b.fissures=max(0,b.fissures-1);b.weak=m.broken+1.26;

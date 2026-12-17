@@ -207,6 +207,9 @@ window.Rift = (() => {
   }
   function contains(sk,a,m,near=0,far=sk.range){
     const x=m.x-a.x,z=m.z-a.z;
+    // The edge of a fireball can catch a creature's body even if the
+    // centre of its footprint is just outside the blast.
+    if(sk.id==="N01"&&m.site?.size&&!m.site.resource)return x*x+z*z<=(sk.radius+m.site.size*.5)**2;
     if(sk.shape==="circle"||sk.shape==="self")return x*x+z*z<=sk.radius**2;
     const along=x*a.ux+z*a.uz, side=Math.abs(x*a.uz-z*a.ux);
     if(sk.shape==="fan")return Math.hypot(x,z)<=sk.range && side<=along*Math.tan(sk.angle*Math.PI/360)+1e-7;
