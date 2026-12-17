@@ -492,7 +492,9 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   const atkRate=row("atkRate","进攻","攻速系数","×",1,{add:[...(cfg?[{name:"迅捷",value:star("speed")*cfg.weaponSpeed/100}]:[]),drop("silk",g.silk/100),drop("gale",g.gale/100),{name:"寒渊同调",value:state.weapon==="blade"&&state.player?.hasteTime>0?state.player.haste/100:0}]});
   const interval=row("attackInterval","进攻","攻击间隔","秒",profile.attackInterval,
     {more:[{name:weapon.name,value:weapon.tempo},{name:"攻速倒数",value:1/atkRate}],min:formula.minInterval});
-  row("maxHp","生存与行动","HP 上限","",profile.maxHp+startHp,{flat:[drop("bud",g.bud),{name:weapon.name,value:weapon.hpBonus}]});
+  const vitality=drop("bud",g.bud);
+  st.baseHp=profile.maxHp+startHp+vitality.value;
+  row("maxHp","生存与行动","HP 上限","",profile.maxHp+startHp,{flat:[vitality,{name:weapon.name,value:weapon.hpBonus}]});
   row("regen","生存与行动","生命回复","/秒",profile.regen,{flat:[drop("dew",g.dew)],note:"在野外持续回复。在营地内每秒持续恢复 14% 生命。"});
   row("moveSpeed","生存与行动","移动速度","m/s",profile.moveSpeed,
     {add:[...(cfg?[item("swift",grade("swift",bag.swift))]:[]),item("silk",g.silkMove/100*bag.silk/(1+g.silkDecay/100*bag.silk))],note:"疾风羽加成 = "+g.silkMove+"% × 数量 ÷ (1 + "+g.silkDecay+"% × 数量)"});

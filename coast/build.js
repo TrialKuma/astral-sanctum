@@ -264,8 +264,8 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   }
   function stats(st){
     return `<dl class="bp-metrics bp-base">
-      ${metric("血量",num(st.maxHp))}${metric("攻击力",num(st.attackPower))}
-      ${metric("击溃力",num(st.effectiveBreakPower))}${metric("魔力",rate(st.magic))}
+      ${metric("血量",num(st.baseHp))}${metric("攻击力",num(st.baseAtk))}
+      ${metric("击溃力",num(st.baseBreak))}${metric("魔力",num(st.baseMagic)+"%")}
     </dl>`;
   }
   function showStats(g){
