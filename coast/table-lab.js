@@ -45,7 +45,7 @@ const GrandeTablesLab=(()=>{
       for(const i of Rift.order){
         const s=Rift.skills[i],r=rows[s.id];
         for(const key of Rift.tuning.fields[i])if(Object.hasOwn(r,key))r[key]=s[key];
-        r.cost=s.cost.join("+");r.elements=s.elements.join("+");r.type=s.type;r.ignoreDefense=Number(s.ignoreDefense);
+        r.cost=s.cost.join("+");r.elements=s.elements.join("+");r.type=s.type;r.ignoreDefense=Number(s.ignoreDefense);r.shock=Number(!!s.shock);
         if(s.barrier){r.statusTime=s.duration;r.duration=0;}
         if(s.slow!=null){r.statusTime=s.slow;r.status=!s.slow?"none":s.slowSpeed?"slow":"root";}
       }

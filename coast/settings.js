@@ -56,7 +56,7 @@ function makeCoastSettings({detail,view,music,sound,clearInput,orient,reload}){
   }
   for(const button of levels)button.onclick=()=>choose(button.dataset.detail);
   by("apply-quality").onclick=()=>{if(selection!==detail)reload(selection);};
-  by("open-settings").onclick=by("atlas-settings").onclick=()=>{
+  by("open-settings").onclick=()=>{
     clearInput();choose(detail);
     panel.showModal();
     panel.querySelector(".settings-body").scrollTop=0;

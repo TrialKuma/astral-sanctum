@@ -60,12 +60,13 @@ window.Rift = (() => {
   }
   const fields=base.map((sk,i)=>{
     Object.assign(sk,{id:campaign?(order.includes(i)?campaign.cardId(i):"unused"+i):"S0"+(i+1),recovery:sk.recovery??.28},overrides[i]);
-    sk.heat??=8;sk.ignoreDefense??=false;
+    sk.heat??=8;sk.ignoreDefense??=false;sk.shock??=false;
     return Object.keys(rules).filter(k=>sk[k]!=null&&!(k==="range"&&!sk.range));
   });
   const skills=[];
   function params(sk,i){
     const p={cost:[...sk.cost],ignoreDefense:sk.ignoreDefense};
+    if(campaign)p.shock=!!sk.shock;
     p.elements=[...sk.elements];p.type=sk.type;
     for(const k of fields[i])p[k]=sk[k];
     return [sk.id,p];
@@ -82,6 +83,11 @@ window.Rift = (() => {
     sk.cost=[...p.cost];
     check(typeof p.ignoreDefense==="boolean","请指定是否无视防御");
     sk.ignoreDefense=p.ignoreDefense;
+    if(campaign){
+      const shock=p.shock===undefined?!!src.shock:p.shock;
+      check(typeof shock==="boolean","请指定是否震荡破韧");
+      sk.shock=shock;
+    }else sk.shock=false;
     check(colorsOK(p.elements)&&new Set(p.elements).size===p.elements.length,"请选择伤害元素");
     check(["blunt","pierce","slash"].includes(p.type),"请选择伤害类型");
     sk.type=p.type;sk.elements=[...p.elements];
@@ -276,14 +282,16 @@ window.Rift = (() => {
     const critFactor=crit?st.critMult:1,superFactor=crit&&superCrit?st.sCritMult:1;
     const panel=base>0?(base+flat)*mult*attack:0;
     const raw=panel*defenseFactor*elementFactor*breakFactor*punishFactor*critFactor*superFactor;
-    const bp=basic?st.baseBreakPower*action.breakScale:action.breakPower;
-    const weaknessPoise=kind==="weak"?1+(action.extra?.weakBreak||0)/100:1;
+    const shock=!basic&&!!action.shock;
+    const bp=basic?st.baseBreakPower*action.breakScale:shock?st.baseBreakPower*(action.breakPower/100):action.breakPower;
+    const weaknessPoise=elementFactor*(kind==="weak"?1+(action.extra?.weakBreak||0)/100:1);
     const budget=poise*st.poiseEff*bp*(basic?1:st.skillMult*st.skillBreakMult)*weaknessPoise;
-    const spent=basic&&!broken?Math.min(red,budget*st.redRate):0;
+    const breaks=basic||shock;
+    const spent=breaks&&!broken?Math.min(red,budget*st.redRate):0;
     const left=red<=0?budget:st.redRate>0?Math.max(0,budget-spent/st.redRate):0;
-    const toughness=broken?0:basic?spent+left*st.goldRate:budget;
+    const toughness=broken?0:breaks?spent+left*st.goldRate:budget;
     return {tags,matches,base,flat,percent,more,attack,mult,affinity:kind,defenseFactor,elementFactor,breakFactor,punishFactor,critFactor,superFactor,
-      panel,raw,bp,outgoing:st.atkMult,damage:roundHit(raw,st.rounding,st.minDamage),poise:toughness,spent,budget};
+      panel,raw,shock,bp,outgoing:st.atkMult,damage:roundHit(raw,st.rounding,st.minDamage),poise:toughness,spent,budget};
   }
   return {palette,order,index,starter,incoming,critChance,roundHit,elements,colors,types,skills,tagNames,affinity,summary,ticks,tuning,resolveDamage,aim,drag,contains,flick,flickRule};
 })();

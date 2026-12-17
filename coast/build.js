@@ -3,7 +3,6 @@
 function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   const body=dialog.querySelector("#build-body");
   const tabs=dialog.querySelectorAll("[data-build-tab]");
-  dialog.style.setProperty("--roster",Rift.order.length);
   const roman=["Ⅰ","Ⅱ","Ⅲ","Ⅳ"];
   const starTypes={crit:"暴击",defense:"防御",speed:"迅捷"};
   const traits={breakDamage:"击溃伤害",weakDamage:"弱点伤害",orbs:"普攻产珠率",magic:"魔力",
@@ -21,7 +20,8 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     R01:6,R02:35,R03:13,R04:22,R05:25,R06:23,H01:9,H02:15,H03:24,H04:13};
   const profile=Grande.hero||(Grande.ric?"ric":"knibbs");
   const name=Grande.title||(Grande.ric?"雷克老板":"尼布斯拉姆");
-  let tab,slot,card,weapon,modKey,focusBefore,toastTimer;
+  const weapon=Grande.primary;
+  let tab,slot,card,modKey,focusBefore,toastTimer;
 
   const detail=document.createElement("dialog");
   detail.className="bp-detail-view";
@@ -41,7 +41,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     `<img alt="" draggable="false" src="${html(src)}">`:"";
   dialog.addEventListener("error",e=>{
     const img=e.target;
-    if(img.tagName!=="IMG"||!img.closest(".bp-face,.bp-studio,.bp-mini"))return;
+    if(img.tagName!=="IMG"||!img.closest(".bp-face,.bp-studio"))return;
     unavailable.add(img.getAttribute("src"));
     const frame=img.closest(".bp-face");
     if(frame)img.outerHTML=emblem(+frame.dataset.face);
@@ -68,7 +68,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   const action=(id,text,disabled=false,secondary=false)=>`<button class="bp-btn${secondary?" muted":""}"
     data-act="${id}"${disabled?" disabled":""}>${text}</button>`;
   const section=(title,aside="")=>`<h3 class="bp-subhead"><span>${title}</span>${aside}</h3>`;
-  const metric=(label,value)=>`<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const metric=(label,value,key=label)=>`<div><dt>${icon.attribute(key)}${html(label)}</dt><dd>${value}</dd></div>`;
   const costList=costs=>`<div class="bp-materials">${costs.map(c=>{
     const picture=c.id==="scroll"?"scroll":Object.hasOwn(Rift.colors,c.id)?"core":"metal";
     return `<span><img src="./coast/assets/collection/${picture}.webp" alt="">${html(c.name)}
@@ -95,12 +95,11 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     const text=label+(sk.range?" · "+num(sk.range)+" 米":"");
     return `<svg class="bp-shape" viewBox="0 0 24 24" role="img" aria-label="${text}"><title>${text}</title>${art}</svg>`;
   }
-  // Slots and the open sheet use full plates. Reuse the combat icon atlas in
-  // the list, with a cropped plate for cards still missing from that atlas.
+  // The deck, collection and inspection all use the same plate and live level.
   function cardInfo(g,i){
     const details=g.cardInfo?.(i),sk=Rift.skills[i],s=g.state;
     return {id:sk.id||Grande.cardId?.(i),level:1,known:s.deck.includes(i)||!!s.unlockedSkills?.[i],
-      attack:sk.baseDamage,breakPower:sk.breakPower,stars:sk.stars||0,description:sk.description,...details};
+      attack:sk.baseDamage,breakPower:sk.breakPower,shock:!!sk.shock,stars:sk.stars||0,description:sk.description,...details};
   }
   function pips(sk){
     const recipe=(sk.cost||[]).filter(k=>Object.hasOwn(Rift.colors,k)||k==="wild"||k==="prism");
@@ -109,27 +108,24 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   }
   const plate=id=>/^(N0[1-7]|R0[1-6]|H0[1-4])$/.test(id)?
     illustration(`./coast/assets/cards/${id}.webp`):"";
-  function miniature(i,c){
-    const art=icon.portrait?.(i);
-    if(art?.includes(`data-miniature="${c.id}"`))return art;
-    return icon.crest(Rift.skills[i].elements?.[0])+plate(c.id);
-  }
   function emblem(i){
     return `<span class="bp-emblem">${icon.crest(Rift.skills[i].elements?.[0])}</span>`;
   }
-  function face(i,c){
+  function face(i,c,collection=false){
     const sk=Rift.skills[i];
     const art=plate(c.id)||emblem(i);
+    const seal=collection&&!c.known?`<span class="bp-seal">${lock}</span>`:"";
     const title=html(sk.name).replace(/^(.{2,4}·)(.{2,4})$/u,"<span>$1</span><wbr><span>$2</span>");
     return `<span class="bp-face" aria-hidden="true" data-face="${i}" style="--focus:${focusY[c.id]??25}%">
-      ${art}${pips(sk)}${level(c.level)}<span class="bp-name">${title}</span></span>`;
+      ${art}${pips(sk)}${seal||level(c.level)}<span class="bp-name">${title}</span></span>`;
   }
   function slotButtons(s,infos){
     return roman.map((n,j)=>{
       const i=s.deck[j],unavailable=j>=s.slots;
       const caption=unavailable?"未开启":i==null?"空位":Rift.skills[i].name;
-      const art=i==null?`<span class="bp-reverse">${unavailable?lock:"＋"}</span>`:face(i,infos.get(i));
-      return `<button class="bp-card" data-deck-slot="${j}" aria-label="第 ${j+1} 槽 · ${html(caption)}"
+      const add='<svg class="bp-add" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+      const art=i==null?`<span class="bp-reverse"><span>${unavailable?lock:add}</span></span>`:face(i,infos.get(i));
+      return `<button class="bp-card" data-deck-slot="${j}" ${i!=null?'aria-haspopup="dialog" aria-controls="bp-inspector"':""} aria-label="第 ${j+1} 槽 · ${html(caption)}"
         aria-pressed="${j===slot}" data-locked="${unavailable}" style="--tone:${i==null?"#deb87d":tone(i)}">${art}</button>`;
     }).join("");
   }
@@ -139,20 +135,19 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     if(pos>=0)return empty?"":"换位";
     return empty?"装入":"替换";
   }
-  function menuRow(s,i,c){
-    const sk=Rift.skills[i],equipped=s.deck.includes(i),selected=s.deck[slot]===i;
-    const verb=fitAction(s,i,false);
+  function tile(s,i,c){
+    const sk=Rift.skills[i],pos=s.deck.indexOf(i),verb=fitAction(s,i,false);
+    const state=pos>=0?"已出战":c.known?"已习得":c.canResonate?"可共鸣":"未习得";
+    const label=html(sk.name)+" · "+state;
     const quick=c.known&&verb?`<button class="bp-quick" data-quick="${i}"
       aria-label="${verb}第 ${slot+1} 槽 · ${html(sk.name)}">${verb}</button>`:"";
-    const state=equipped?"已出战":c.known?"":c.canResonate?"可共鸣":"未习得";
-    const status=quick?"":`<span class="bp-state">${!c.known&&!c.canResonate?lock:""}${state}</span>`;
-    return `<li class="bp-row" data-known="${!!c.known}" data-ready="${!!c.canResonate}"
-      data-equipped="${equipped}" data-selected="${selected}" style="--tone:${tone(i)}">
-      <button class="bp-entry" data-card="${i}" aria-haspopup="dialog" aria-controls="bp-inspector">
-        <span class="bp-mini">${miniature(i,c)}</span>
-        <span class="bp-summary"><b>${html(sk.name)}</b>${pips(sk)}${level(c.level)}</span>
-        ${status}
-      </button>${quick}</li>`;
+    return `<li class="bp-tile" data-known="${!!c.known}" data-ready="${!!c.canResonate}"
+      data-equipped="${pos>=0}" style="--tone:${tone(i)}">
+      <button class="bp-card bp-entry" data-card="${i}" aria-label="${label}" aria-haspopup="dialog" aria-controls="bp-inspector">
+        ${face(i,c,true)}
+      </button>
+      ${quick||(pos>=0?'<span class="bp-state" aria-hidden="true"><span><span class="bp-prefix">已</span>出战</span></span>':c.canResonate?'<span class="bp-state">共鸣</span>':"")}
+    </li>`;
   }
   function cards(g){
     const s=g.state,infos=new Map(Rift.order.map(i=>[i,cardInfo(g,i)]));
@@ -161,12 +156,15 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
       ${section("出战阵列",`<small>${s.deck.length} / ${s.slots}</small>`)}
       <div class="bp-slots" role="group" aria-label="选择出战槽">${slotButtons(s,infos)}</div>
       ${section("全部术式",`<small>${known} / ${infos.size}</small>`)}
-      <ul class="bp-catalog" data-scroll="catalog" aria-label="技能列表">
-        ${Rift.order.map(i=>menuRow(s,i,infos.get(i))).join("")}
+      <ul class="bp-catalog" data-scroll="catalog" aria-label="全部术式" style="--card-count:${infos.size}">
+        ${Rift.order.map(i=>tile(s,i,infos.get(i))).join("")}
       </ul>
     </section>`;
   }
   function awakenings(c){
+    const passive=c.passive?.name?`<button class="bp-awake" data-act="passive" data-state="active"
+        aria-label="${html(c.passive.name)} · 常驻被动" aria-haspopup="dialog">
+        ${crest(c.passive.id)}</button>`:"";
     const extras=(c.extras||[]).map((a,i)=>{
       if(!a?.id||a.id==="none")return "";
       const state=a.active?"active":!c.known||c.level<a.level?"locked":"training";
@@ -175,14 +173,12 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
           aria-label="${html(a.name)} · ${status}" aria-haspopup="dialog">
           ${crest(a.id)}${state==="locked"?lock:""}</button>`;
     }).join("");
-    const passive=c.passive?.name?`<button class="bp-passive" data-act="passive" aria-haspopup="dialog">
-      ${crest(c.passive.id)}<span>${html(c.passive.name)}</span></button>`:"";
-    return extras||passive?`<div class="bp-extras"><div class="bp-squares">${extras}</div>${passive}</div>`:"";
+    return passive||extras?`<div class="bp-extras">${passive}${extras}</div>`:"";
   }
   function cardActions(s,c){
     if(!c.known){
-      return c.canResonate?action("resonate","源质共鸣"):
-        `<div class="bp-source">${lock}<span>${html(c.source?"源质 · "+c.source:"尚未获得源质核")}</span></div>`;
+      return c.canResonate?action("resonate","晶髓共鸣"):
+        `<div class="bp-source">${lock}<span>${html(c.source?"晶髓 · "+c.source:"尚未获得共鸣晶髓")}</span></div>`;
     }
     const verb=fitAction(s,card,true);
     const fit=verb?verb+(verb==="卸下"?"":" "+roman[slot]):"已出战";
@@ -192,7 +188,8 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   }
   function inspection(g){
     const c=cardInfo(g,card),sk=Rift.skills[card];
-    return `<button data-act="back" aria-label="返回技能列表" autofocus>×</button>
+    const poiseMetric=c.shock?metric("震荡系数",num(c.breakPower)+"%"):metric("击溃力",num(c.breakPower));
+    return `<button data-act="back" aria-label="返回技能卡册" autofocus>×</button>
       <div class="bp-inspect" style="--tone:${tone(card)}">
         <div class="bp-plate bp-card">${face(card,c)}</div>
         <div class="bp-detail">
@@ -200,13 +197,13 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
             <h3 id="bp-card-heading">${html(sk.name)}</h3>${level(c.level)}
             <span class="bp-marks">${(sk.elements||[]).map(icon.crest).join("")}${shapeMark(sk)}</span>
           </div>
+          <p class="bp-sentence">${html(c.description)}</p>
           <dl class="bp-metrics">
-            ${metric("攻击力",num(c.attack))}${metric("击溃力",num(c.breakPower))}
+            ${metric("攻击力",num(c.attack))}${poiseMetric}
             ${metric("暴击",`${num(c.stars)} <span class="bp-star">★</span>`)}
             ${metric("耗珠",pips(sk))}
           </dl>
           ${awakenings(c)}
-          <p class="bp-sentence">${html(c.description)}</p>
           <div class="bp-actions">${cardActions(g.state,c)}</div>
         </div>
       </div>`;
@@ -232,7 +229,9 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     const a=index==null?c.passive:c.extras?.[index];
     if(!a)return;
     let state="";
-    if(index!=null){
+    if(index==null){
+      state='<strong class="bp-active">常驻被动 · 出战即生效</strong>';
+    }else{
       if(a.active)state='<strong class="bp-active">已觉醒</strong>';
       else if(!c.known||c.level<a.level)state=`${lock} Lv.${num(a.level)} 开启`;
       else state=`<span>实战施放　${num(a.progress)} / ${num(a.required)}</span>
@@ -247,21 +246,6 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
       action("level-up",c.upgrade.ready?"确认升级":"材料不足",!c.upgrade.ready));
   }
 
-  // A crafting preview can be affordable while the player is away from camp.
-  // Only the game decides whether crafting is currently permitted.
-  const hasMaterials=info=>!info.owned&&(info.craft.ready||
-    (info.craft.costs.length>0&&info.craft.costs.every(c=>c.have>=c.need)));
-  function forgeTarget(g){
-    return hasMaterials(g.gearInfo(Grande.secondary))?Grande.secondary:g.state.weapon;
-  }
-  function armList(g){
-    return `<div class="bp-arms">${[Grande.primary,Grande.secondary].map(key=>{
-      const info=g.gearInfo(key),status=key===g.state.weapon?"已装备":info.owned?"备用":info.craft.ready?"可打造":hasMaterials(info)?"材料已齐":"待打造";
-      return `<button data-arm-id="${key}" aria-pressed="${key===weapon}" data-owned="${info.owned}" data-craft="${hasMaterials(info)}"
-        aria-label="${html(info.name)} · ${status}">${icon.weapon(key)}
-        <span><strong>${html(info.name)}</strong><small>${status}</small></span></button>`;
-    }).join("")}</div>`;
-  }
   function stats(st){
     return `<dl class="bp-metrics bp-base">
       ${metric("血量",num(st.baseHp))}${metric("攻击力",num(st.baseAtk))}
@@ -275,20 +259,21 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
       ["进攻",[["暴击率",st.critRate],["暴击伤害",st.critMult],["超暴击率",st.sCritRate],
         ["超暴击伤害",st.sCritMult],["击溃伤害",st.breakMult],["弱点伤害",st.weakMult],
         ["击溃力强化",st.poiseBonus],["普攻产珠率",st.orbChance]]],
-      ["魔力",[["角色",magic.base],...magic.flat.map(x=>[x.name===st.weapon.name?"武器":x.name,x.value])]],
+      ["魔力",[[st.startAtk||st.startHp||st.startMagic?"角色成长":"角色",magic.base],
+        ...magic.flat.map(x=>[x.name===st.weapon.name?"武器":x.name,x.value])]],
       ["生存与行动",[["闪避率",st.evasion],["防御",st.defense],["格挡率",st.blockChance],
         ["格挡减免",st.blockAmount],["全抗性",st.resist],["生命回复",st.regen," / 秒"],
         ["移动速度",st.moveSpeed," m/s"]]],
       [html(arm.name),[["射程",st.range," m"],["攻击间隔",st.attackInterval," s"]]]
     ];
-    const rows=group=>group.filter(([,n])=>Number.isFinite(n)).map(([title,n,unit])=>
-      metric(title,unit?num(n)+unit:rate(n))).join("");
+    const rows=(group,label)=>group.filter(([,n])=>Number.isFinite(n)).map(([title,n,unit])=>
+      metric(title,unit?num(n)+unit:rate(n),label==="魔力"?"magic":title)).join("");
     ask("更多属性",`<div class="bp-expanded">${groups.map(([label,items])=>
-      `<section><h4>${label}</h4><dl class="bp-stats">${rows(items)}</dl></section>`).join("")}
+      `<section><h4>${label}</h4><dl class="bp-stats">${rows(items,label)}</dl></section>`).join("")}
       ${ratings(arm)}</div>`);
   }
   const ratings=({stars})=>`<div class="bp-ratings">${Object.entries(starTypes).map(([key,label])=>
-    `<span>${label} <b>${num(stars[key][0])}</b><span class="bp-star">★</span></span>`).join("")}</div>`;
+    `<span>${icon.attribute(label)}${label} <b>${num(stars[key][0])}</b><span class="bp-star">★</span></span>`).join("")}</div>`;
   function studio(g,forge=false){
     const portrait=Grande.roster.find(r=>r.id===profile).portrait;
     return `<section class="bp-studio" data-hero="${html(profile)}">
@@ -299,19 +284,17 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
           <h3>${html(name)}</h3>
           <button type="button" data-act="heroes" aria-controls="hero-view" aria-haspopup="dialog">切换角色</button>
         </div>`}
-        ${armList(g)}
       </div>
     </section>`;
   }
   function equipment(g){
-    const info=g.gearInfo(weapon),equipped=weapon===g.state.weapon;
-    const button=!info.owned?action("forge",info.atForge?"前往打造":"查看打造"):equipped?"":action("equip","装备");
+    const info=g.gearInfo(weapon);
     return `${studio(g)}
       <section class="bp-pane bp-gear" data-scroll="detail">
         ${section("角色属性",'<button data-act="stats" aria-haspopup="dialog">更多属性 〉</button>')}
         ${stats(g.stats())}
         <div class="bp-arm-info">
-          <div class="bp-arm-name"><h3>${html(info.name)}</h3>${button}</div>
+          <div class="bp-arm-name"><h3>${icon.weapon(weapon)}${html(info.name)}</h3></div>
           <p class="bp-sentence">${html(info.description)}</p>
           <dl class="bp-metrics bp-coefficients">
             ${metric("攻击系数",rate(info.attackRate))}${metric("击溃系数",rate(info.breakRate))}
@@ -339,22 +322,20 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
         o.max>0&&o.max<=6?"★".repeat(o.value)+`<i>${"★".repeat(o.max-o.value)}</i>`:num(o.value)+" ★"}</b>`:
         `<b>${num(o.value)}${html(o.unit)}</b>`;
       return `<button data-mod="${html(o.id)}" aria-pressed="${selected}" class="${o.star?"bp-star-row":"bp-trait"}">
-        ${o.star?"":crest(o.id)}<span>${html(o.name)}</span>${value}
+        <span>${icon.attribute(o.star?o.name:traits[o.id])}${html(o.name)}</span>${value}
         ${maxed?'<small aria-label="已满">✓</small>':""}</button>`;
     };
-    const {owned,atForge}=info;
-    const stage=owned?info.modify:info.craft;
-    const full=owned&&current.value>=current.max;
+    const {atForge}=info,stage=info.modify;
+    const full=current.value>=current.max;
     const ready=atForge&&stage.ready&&!full;
-    const verb=owned?"改造":"打造";
-    const label=!atForge?(g.inCombat?.()?"脱战后锻造":"需在营地锻造"):full?"已满级":!ready?"材料不足":verb;
+    const label=!atForge?(g.inCombat?.()?"脱战后锻造":"需在营地锻造"):full?"已满级":!ready?"材料不足":"改造";
     const value=num(Math.min(current.value+current.step,current.max));
     const next=current.star?html(current.name)+" "+value+" ★":
       html(traits[current.id]||current.name)+" "+(current.id==="recovery"?"−":"+")+value+html(current.unit);
-    const preview=owned?`<p class="bp-next">${full?"当前":"改造后"} <b>${next}</b></p>`:"";
+    const preview=`<p class="bp-next">${full?"当前":"改造后"} <b>${next}</b></p>`;
     return `${studio(g,true)}
       <section class="bp-pane bp-smith" data-scroll="detail">
-        <div class="bp-arm-name"><h3>${html(info.name)}</h3>${owned?"":'<span>待打造</span>'}</div>
+        <div class="bp-arm-name"><h3>${html(info.name)}</h3></div>
         <p class="bp-sentence">${html(info.description)}</p>
         <div class="bp-gains">
           <div class="bp-star-list">${choices.filter(o=>o.star).map(item).join("")}</div>
@@ -362,13 +343,13 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
         </div>
         <div class="bp-smith-foot">
           ${preview}${full?"":costList(stage.costs)}
-          ${action(owned?"modify":"craft",label,!ready)}
+          ${action("modify",label,!ready)}
         </div>
       </section>`;
   }
 
   function focusKey(el){
-    const keys=["act","deckSlot","card","quick","armId","mod","extra"];
+    const keys=["act","deckSlot","card","quick","mod","extra"];
     const key=el&&keys.find(k=>el.dataset[k]!=null);
     return key&&[key,el.dataset[key]];
   }
@@ -382,6 +363,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
       }
     }
     for(const b of tabs)b.setAttribute("aria-pressed",b.dataset.buildTab===tab);
+    dialog.querySelector("#build-title").textContent=({gear:"角色",deck:"技能卡册",forge:"锻造台"})[tab];
     dialog.querySelector("#build-tier").textContent=tab==="gear"?"阶位 "+s.worldTier:name;
     body.dataset.page=tab;
     body.innerHTML=tab==="gear"?equipment(g):tab==="forge"?smith(g):cards(g);
@@ -402,7 +384,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   function visit(page,at=0,picked){
     const g=getGame(),s=g.state;
     tab=page==="cards"?"deck":page;
-    weapon=tab==="forge"?forgeTarget(g):s.weapon;modKey=null;
+    modKey=null;
     slot=Math.max(0,Math.min(at,s.deck.length,s.slots-1));
     card=Rift.order.includes(picked)?picked:s.deck[slot]??s.deck[0]??Rift.starter;
     if(Rift.order.includes(picked)&&s.deck.includes(card))slot=s.deck.indexOf(card);
@@ -461,12 +443,9 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     if(prompt.open)return;
     if(q.act==="back"){back();return;}
     if(q.act==="close"){dialog.close();return;}
-    if(q.buildTab||q.act==="forge"){
-      const next=q.buildTab||"forge";
+    if(q.buildTab){
+      const next=q.buildTab;
       if(tab===next)return;
-      // A direct craft request preserves the item being inspected, even if
-      // its materials are still missing. Entering the workshop is contextual.
-      if(q.buildTab==="forge")weapon=forgeTarget(g);
       tab=next;modKey=null;
       toast.classList.remove("visible");
       render(true);
@@ -481,14 +460,17 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
       }
       return;
     }
-    if(q.armId){weapon=q.armId;modKey=null;}
-    if(q.armId||q.mod!=null||q.deckSlot!=null||q.card!=null)toast.classList.remove("visible");
+    if(q.mod!=null||q.deckSlot!=null||q.card!=null)toast.classList.remove("visible");
     if(q.mod!=null)modKey=q.mod;
     if(q.deckSlot!=null){
       const n=+q.deckSlot;
       if(n>=s.slots){tell(`习得 ${n+1} 张术式后开启`);return;}
       slot=Math.min(n,s.deck.length);
-      card=s.deck[slot]??card;
+      if(s.deck[slot]!=null){
+        render();
+        inspect(s.deck[slot]);
+        return;
+      }
     }
     if(q.card!=null){inspect(+q.card);return;}
     if(q.extra!=null){showEffect(g,+q.extra);return;}
@@ -503,12 +485,6 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
           feedback("习得 · "+Rift.skills[card].name);
           return;
         }
-        break;
-      case "equip":
-        if(g.switchWeapon(weapon)){feedback("已装备 · "+g.gearInfo(weapon).name);return;}
-        break;
-      case "craft":
-        if(g.craftWeapon(weapon)){modKey=null;feedback("打造完成 · "+g.gearInfo(weapon).name);return;}
         break;
       case "modify":
         if(g.modifyWeapon(weapon,modKey)){feedback("改造完成");return;}

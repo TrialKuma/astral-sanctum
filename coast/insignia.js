@@ -38,5 +38,24 @@ window.GrandeInsignia=(()=>{
     const col=Math.max(0,["blade","spear","wand"].indexOf(id));
     return `<span class="weapon-icon" data-weapon-art="${hero==="ric"?"ric":"knibbs"}-${id}" aria-hidden="true" style="background-position:${col*50}% ${hero==="ric"?100:0}%"></span>`;
   }
-  return {crest,portrait,weapon};
+  // Same 6 × 4 sprite sheet for character, cards, forge and world rewards.
+  const attributes=["hp","attack","poise","magic","regen","crit",
+    "critDamage","superCrit","superDamage","breakDamage","weakDamage","orb",
+    "dodge","defense","block","reduction","resist","speed",
+    "range","interval","haste","recovery","focus","resource"];
+  const names={
+    血量:"hp",生命:"hp",攻击力:"attack",攻击系数:"attack",击溃力:"poise",击溃系数:"poise",震荡系数:"poise",
+    魔力:"magic",魔力加成:"magic",生命回复:"regen",暴击:"crit",暴击率:"crit",暴击伤害:"critDamage",
+    超暴击率:"superCrit",超暴击伤害:"superDamage",击溃伤害:"breakDamage",弱点伤害:"weakDamage",
+    击溃力强化:"focus",普攻产珠率:"orb",耗珠:"orb",闪避率:"dodge",防御:"defense",格挡率:"block",
+    格挡减免:"reduction",全抗性:"resist",移动速度:"speed",攻速:"haste",迅捷:"haste",
+    射程:"range",攻击间隔:"interval",施法后摇:"recovery",翻滚冷却:"recovery"
+  };
+  function attribute(key){
+    const index=attributes.indexOf(names[key]||key);
+    if(index<0)return "";
+    const x=(index%6)*20,y=Math.floor(index/6)*100/3;
+    return `<span class="stat-icon" data-stat="${attributes[index]}" aria-hidden="true" style="background-position:${x}% ${y}%"></span>`;
+  }
+  return {crest,portrait,weapon,attribute};
 })();

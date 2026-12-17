@@ -5,11 +5,12 @@
 (()=>{
   const params=new URLSearchParams(location.search);
   const studio=!!globalThis.document?.body?.hasAttribute?.("data-atelier");
-  const key=studio&&params.get("compare")==="1"?"plorant":params.get("region");
   const review=!!globalThis.document?.body?.hasAttribute?.("data-rehearsal");
+  const key=studio&&params.get("compare")==="1"||(studio||review)&&params.get("hero")==="haart"&&!params.get("region")?"plorant":params.get("region");
   const gallery=!!globalThis.document?.body?.hasAttribute?.("data-bestiary");
   if(globalThis.GrandeWorld){
-    if(params.get("hero")==="haart"||key==="plorant"&&!params.has("hero")){
+    const savedHero=!params.has("hero")&&!key?GrandeWorld.currentHero(params.get("run")||"",params.get("kit")||""):"";
+    if(params.get("hero")==="haart"||savedHero==="haart"||key==="plorant"&&!params.has("hero")){
       document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
       document.write('<script src="./coast/vfx/haart.js"><\/script>');
     }
@@ -74,7 +75,7 @@ function buildExpeditionChart(r,base,resources,monsterDefense){
     }
     if(id==="north-ebisdo"){
       const rank=["ne-reefkeeper","ne-lantern","ne-warden","ne-leviathan"].indexOf(s.id);
-      if(rank>=0)s.unlockSkill=Grande.order[rank+1];
+      if(rank>=0&&Grande.order[rank+1]!==undefined)s.unlockSkill=Grande.order[rank+1];
     }
     return s;
   });
@@ -83,7 +84,8 @@ function buildExpeditionChart(r,base,resources,monsterDefense){
   if(!bySite.has(r.gate)||bySite.size!==sites.length)throw Error("区域点位或关底 ID 不正确 · "+id);
   const paths=()=>r.trails.map(path=>path.map(p=>[x+p[0],z+p[1]]));
   const warps={[id]:[spawn.x,spawn.z]};
-  return {bySite,waypoints,forges,spawn,warps,sites,land,walkable,clear,floor,paths,byId,resources,bounds,monsterDefense,
+  const worldEvents=globalThis.Grande?.worldEvents?.(new Map([[id,island]]))||[];
+  return {bySite,waypoints,forges,worldEvents,spawn,warps,sites,land,walkable,clear,floor,paths,byId,resources,bounds,monsterDefense,
     spring:{...spawn,radius:2.32},zones:{[id]:1},gates:[r.gate],islands:[island],bridges:[],piers:[],pools:{},
     district:()=>island,deck:()=>null,height:(i,X,Z)=>floor(X,Z),harborSite:bySite.get(r.gate),region:r,
     npcs:(r.npcs||[]).map(world),events:(r.events||[]).map(world)};

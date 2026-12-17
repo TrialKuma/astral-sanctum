@@ -899,7 +899,7 @@ function makeCombatArt(api){
       sprite(solid,q,w,w*.81,j+flight*7,0xae6b42,a,26,flight,.91);
       streak(shine,q,add(q,d,-w*2),.033,gold,.7*a);
     }
-    spray(p,26,t,e.life,r*.9,2.1,c);
+    spray(p,26,t,max(.4,e.life-delay),r*.9,2.1,c);
   }
 
   // A rotating reflected brass dial, with its perspective anchored to the floor.
@@ -1019,7 +1019,9 @@ function makeCombatArt(api){
     }
   }
   function singularity(e){
-    const t=e.t,k=sat(t/max(.001,e.life)),p=pos(e,.19);
+    const lead=e.delay||0,t=e.t-lead;
+    if(t<0)return;
+    const k=sat(t/max(.001,e.life-lead)),p=pos(e,.19);
     const c=e.origin||e.hand||add(p,up,2.49);
     const a=out(k*4),s=.21+.67*sin(PI*k);
     frame.darkness=max(frame.darkness,.93*smooth(k*1.38));
@@ -1125,7 +1127,7 @@ function makeCombatArt(api){
   function fan(e){
     if(ric)return salvo(e);
     if(knibbs)return fusillade(e);
-    const t=e.t,f=heading(e),l=side(e),r=e.sk.range,k=sat(t/e.life);
+    const span=max(1,e.life/.57),t=e.t/span,f=heading(e),l=side(e),r=e.sk.range,k=sat(e.t/e.life);
     const edge=.5*e.sk.angle*PI/180;
     const ray=(v,d,h)=>groundAt(add(add([e.x,0,e.z],f,d*cos(v)),l,d*sin(v)),h);
     for(let row=0;row<3;row++){
@@ -1161,7 +1163,7 @@ function makeCombatArt(api){
   function bombard(e){
     const d=e.t-e.delay;
     if(!e.index){
-      const age=e.t-(e.releaseAt??.12);
+      const age=e.t-min(e.releaseAt??.12,(e.sk?.delay||.34)*.45);
       if(age>=0&&age<.21){
         const start=e.origin||e.origins?.[0]||e.hand||pos(frame.player||e,2.45);
         const a=fade(age,.03,.21),h=.49+age*96;
@@ -1848,7 +1850,7 @@ function makeCombatArt(api){
     const g=s.player?.gesture,last=g?.trace?.at(-1),cue=g?.cue;
     if(!cue||s.aim||g.spell==null)return;
     const t=s.time-g.at,i=g.spell,dir=[sin(g.yaw),0,cos(g.yaw)];
-    const release=cue.releaseAt??cue.launchDelay??.12;
+    const release=cue.releaseAt??cue.launchDelay??cue.sk?.delay??.12;
     const tip=cue.gatherPoint||g.hand||cue.hand||last?.tip||last?.right;
     if(t<0||t>max(.38,release+.16))return;
     const c=tint(i),k=sat(t/max(.001,release));

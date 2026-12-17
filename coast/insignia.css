@@ -9,3 +9,29 @@
 .weapon-icon[data-weapon-art^="haart-"]{background-image:url("./assets/collection/haart-gear.webp");background-size:200% 100%}
 .weapon-icon[data-weapon-art="haart-wand"]{background-position:100% 0}
 .sigil>svg:first-child{filter:drop-shadow(0 1px 0 #0a172a75)}
+
+.stat-icon{display:inline-block;flex:none;width:1.18em;aspect-ratio:1;vertical-align:-.22em;pointer-events:none;background:url("./assets/ui/attribute-icons.webp") no-repeat 0 0/600% 400%}
+.stat-icon[data-stat="hp"]{filter:contrast(0) sepia(1) saturate(2.58) hue-rotate(-50deg) brightness(0.953)}
+.stat-icon[data-stat="attack"]{filter:contrast(0) sepia(1) saturate(1.89) hue-rotate(4deg) brightness(1.319)}
+.stat-icon[data-stat="poise"]{filter:contrast(0) sepia(1) saturate(2.4) hue-rotate(-9deg) brightness(1.143)}
+.stat-icon[data-stat="magic"]{filter:contrast(0) sepia(1) saturate(1.96) hue-rotate(-139deg) brightness(1.089)}
+.stat-icon[data-stat="regen"]{filter:saturate(3.15) hue-rotate(19deg) brightness(1.04)}
+.stat-icon[data-stat="crit"]{filter:contrast(0) sepia(1) saturate(2.92) hue-rotate(-33deg) brightness(1.005)}
+.stat-icon[data-stat="critDamage"]{filter:saturate(2.05) brightness(1.03)}
+.stat-icon[data-stat="superCrit"]{filter:contrast(0) sepia(1) saturate(1.68) hue-rotate(-72deg) brightness(1.057)}
+.stat-icon[data-stat="superDamage"]{filter:saturate(1.8) hue-rotate(-32deg) brightness(1.03)}
+.stat-icon[data-stat="breakDamage"]{filter:contrast(0) sepia(1) saturate(2.3) hue-rotate(-10deg) brightness(1.165)}
+.stat-icon[data-stat="weakDamage"]{filter:saturate(1.8) brightness(1.03)}
+.stat-icon[data-stat="orb"]{filter:saturate(2.95) hue-rotate(12deg) brightness(1.04)}
+.stat-icon[data-stat="dodge"]{filter:saturate(3.05) brightness(1.05)}
+.stat-icon[data-stat="defense"]{filter:saturate(3.4) brightness(1.03)}
+.stat-icon[data-stat="block"]{filter:saturate(2.15) brightness(1.04)}
+.stat-icon[data-stat="reduction"]{filter:contrast(0) sepia(1) saturate(1.68) hue-rotate(118deg) brightness(1.106)}
+.stat-icon[data-stat="resist"]{filter:saturate(4) hue-rotate(-40deg) brightness(1.02)}
+.stat-icon[data-stat="speed"]{filter:saturate(1.66) brightness(1.04)}
+.stat-icon[data-stat="range"]{filter:contrast(0) sepia(1) saturate(1.63) hue-rotate(-5deg) brightness(1.202)}
+.stat-icon[data-stat="interval"]{filter:saturate(2.8) brightness(1.06)}
+.stat-icon[data-stat="haste"]{filter:contrast(0) sepia(1) saturate(2.07) hue-rotate(5deg) brightness(1.31)}
+.stat-icon[data-stat="recovery"]{filter:saturate(3.65) hue-rotate(-29deg) brightness(1.01)}
+.stat-icon[data-stat="focus"]{filter:saturate(1.85)}
+.stat-icon[data-stat="resource"]{filter:contrast(0) sepia(1) saturate(1.44) hue-rotate(109deg) brightness(1.189)}

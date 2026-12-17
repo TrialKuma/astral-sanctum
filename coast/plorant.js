@@ -16,25 +16,29 @@ globalThis.GrandeRegion = (() => {
   const portrait="./coast/assets/haart-portrait.webp";
   const npcs=[
     {id:"pl-door",name:"院长办公室",x:-132,z:-85,lines:[
-      "门把手结了一层晶，门缝里却夹着一张今天才写的便笺。",
-      "「院长亲启。主任说，学院里哪儿来的院长？所以今天的例会也替您取消了。」",
-      ["haart","……有道理。那就别把门上的晶弄掉了。"],
-      ["haart","老哥，听见没？连他们都肯让我睡个好觉。"]
+      ["pl-door","『院长亲启：魔法部主任说学院里哪儿来的院长？所以本周例会也替您一并取消了。』"],
+      ["haart","……主任难得办件人事。门上的晶就留着吧，正好省得有人敲门。","relieved"],
+      ["ric","不巧，敲门的人已经站你背后了。","wry"],
+      ["knibbs","哈哈，我就说在办公室门口蹲守准能逮着正主！哈特院长，别来无恙啊？","dare"],
+      ["haart","……你们俩怎么凑一块儿跑博洛伦来了？先说好，联合工会的公文找主任盖章，别塞给我。","weary"],
+      ["ric","不是公文，是你家三号废井的封条——昨晚刚在尼布斯拉姆的钟楼顶上炸了一箱。","dry"],
+      ["haart","……我就知道。后山采掘斜井被人撬了，底下的大家伙这会儿正闹腾得整座山都在抖。","concern"],
+      ["haart","既然两位自己送上门，那就搭把手跟我下一趟井。赶在主任发现之前把底下摁住，算我欠你们一顿茶。","resolve"]
     ]},
     {id:"pl-ledger",name:"矿工交班簿",x:45,z:98,lines:[
-      "「第七班。矿道在震。石头一层层剥下来，我们以为它快散了，可它越跑越快。」",
-      "「别丢掉工具。发紫光的那颗吃普攻，发青光的那颗吃术法。各敲三下，趁它还没把石头吸回去。」",
-      ["haart","……还得敲六下？格朗德，你欠我一顿晚饭。"]
+      ["pl-ledger","『夜班急记：井底那尊老石像吸饱了碎晶，越剥壳跑得越快。等它胸口两面晶核露出来，紫面得拿钝器硬砸，青面得用术法灌满，各中三下才能让它彻底散架。』"],
+      ["knibbs","听见没？硬家伙和法术得轮着招呼，看来咱仨谁都偷不了懒。","wry"],
+      ["haart","少废话，早点敲完早点上去喘口气，这井底的粉味呛得我头疼。","dry"]
     ]}
   ];
   const events=[
     {id:"pl-rising",x:151,z:-62,radius:6,lines:[
-      ["haart","昨晚窗台上还只有一小簇晶。现在连整条街的灯都在往上长。"],
-      ["haart","……行了，老哥，我起了。先去三陆集市看看矿车还通不通。"]
+      ["haart","……昨晚窗沿上还只有指甲盖大的一点晶簇，一觉睡醒，连街口导魔灯都快包成紫石头了。","weary"],
+      ["haart","矿道那头肯定又有人乱动封条。趁学院主任还没带着一摞表格堵门，先去集市看一眼矿车。","dry"]
     ]},
     {id:"pl-air",x:-85,z:-72,radius:7,lines:[
-      ["haart","过了净雾阵，风里总算没那股甜味了。"],
-      ["haart","连廊尽头那扇门……算了。可别让主任想起我。"]
+      ["haart","过了净雾阵，风里总算没那股呛人的紫粉味了。","relieved"],
+      ["haart","先回办公室门口瞄一眼，要是没公文就回去补半个钟头觉。","wry"]
     ]}
   ];
   const smooth=(a,b,v)=>{const k=min(1,max(0,(v-a)/(b-a)));return k*k*(3-2*k);};
@@ -107,20 +111,26 @@ globalThis.GrandeRegion = (() => {
     golem:["keeper","brute","博洛伦魔晶巨人","earth","boss_bell"]
   };
   const keySites=[
-    {id:gate,skin:"golem",name:"博洛伦魔晶巨人",hp:1880,poise:168,power:16,isBoss:true,loot:"focus",amount:4,
+    {id:gate,skin:"golem",name:"博洛伦魔晶巨人",hp:1880,poise:168,power:16,isBoss:true,loot:"focus",amount:2,
       size:2.12,reach:12.8,interval:1.52,warning:1.36,heavyMult:2.37,heavyCd:4.8,ranged:true,labelHeight:5.54},
     {id:"pl-haze",skin:"toad",name:"菌幕守卫·紫伞",hp:298,poise:45,power:8,unlockSkill:3,loot:"bud",amount:2,size:1.65},
     {id:"pl-scales",skin:"moth",name:"走私者的金翅蛾",hp:416,poise:63,power:10,unlockSkill:4,loot:"mana",amount:4,size:1.58},
-    {id:"pl-orbit",skin:"guard",name:"星庭守门人",hp:608,poise:79,power:11,unlockSkill:7,loot:"focus",amount:4,size:1.36}
+    {id:"pl-orbit",skin:"guard",name:"星庭守门人",hp:608,poise:79,power:11,unlockSkill:7,loot:"focus",amount:2,size:1.36}
   ];
   const encounters=[
-    {id:"pl-haze",after:[["haart","敲碎孢囊，就多了一道挡雾的屏障。好，换我来试试。"]]},
-    {id:"pl-scales",after:[["haart","它顺风偷走了半个摊位的晶石。倒过来用，正好把东西收回来。"]]},
-    {id:"pl-orbit",after:[["haart","连我都认不出来了？……也好。去斜井看看，别跟主任说我来过。"]]},
-    {id:gate,before:[["haart","它靠吸收魔晶长出石壳。先用术法染红韧性，再用普攻打碎。"],
-      ["haart","等核心露出来，普攻和术法各命中三次。老哥，记得帮我数。"]],
-      after:[["haart","……雾薄了。学院的灯也不再长晶了。"],
-      ["haart","格朗德，早饭放门口就行。天亮前别再叫我了。"]]}
+    {id:"pl-haze",after:[["haart","连地表浅层的孢囊都被惊出来了……看来底下撬得不轻。","thoughtful"]]},
+    {id:"pl-scales",after:[["haart","嘴里衔的果然是三号废井的封存晶石。有人把后山斜井的锁给开了。","concern"]]},
+    {id:"pl-orbit",after:[["haart","连星庭守卫的识别指令都被人改过了……前面就是下采掘斜井的矿口。","thoughtful"]]},
+    {id:gate,before:[
+      ["haart","它靠吸收碎晶长出石壳。先用术法染红韧性，再用普攻打碎外壳。","resolve"],
+      ["ric","等胸口两面核心露出来，普攻和术法各招呼三下——动手！","urgent"]
+    ],after:[
+      ["knibbs","好险，总算没让这大块头顺着斜井爬上集市。快看暗格里这张发货单——『避风石埠，子时渡船交割母匣』！","relieved"],
+      ["ric","避风石埠在北埃比斯度，贴着外海水幕的边港。原来他们从博洛伦偷废晶，是为了去北岸配刚出水幕的活体水货。","thoughtful"],
+      ["haart","……单子上写的最后一枚学院封禁晶核还在他们船上。那东西流出去，我就真没法睡安稳觉了。","concern"],
+      ["knibbs","那就一块儿跑趟北港！正好听说北埃比斯度的水货全大陆最新鲜，截完船顺道尝个鲜。","dare"],
+      ["haart","淋雨的路程算工伤。快走，赶在渡船拔锚前截住他们。","weary"]
+    ]}
   ];
   const harvest={cluster:"野生紫晶簇",crate:"孢子培养木箱",vessel:"魔导蒸馏罐"};
   const safe=[[...camp],...waypoints.map(a=>[a.x,a.z]),...forges.map(a=>[a.x,a.z]),...npcs.map(a=>[a.x,a.z])];
@@ -131,10 +141,10 @@ globalThis.GrandeRegion = (() => {
   // Numbered exceptions refer to the survey IDs, independent of the enemy table.
   const stock={salt:1,bud:1,mana:2,focus:1,dew:1,guard:2,dodge:1,keen:2,swift:1,resist:3};
   const prizes={
-    salt:{16:3,23:2,70:3,85:2,87:2,99:2,162:2,167:2,208:2,221:2,267:2},
-    bud:{10:4,19:2,35:2,44:4,52:3,77:2,84:2,152:3,179:4,210:2,232:2,266:2,271:2},
-    mana:{5:6,49:4,67:4,128:5,134:4,150:4,155:6,180:4,240:4,253:4,254:4,275:3},
-    focus:{46:2,56:3,62:2,66:3,74:2,96:2,176:2,197:2,242:2}
+    salt:{16:3,23:2,37:3,70:3,85:2,87:2,99:2,118:3,162:2,167:2,185:3,208:2,221:2,224:3,267:2},
+    bud:{10:4,19:2,35:2,44:4,52:3,77:2,84:2,98:3,152:3,179:4,210:2,232:2,266:2,271:2},
+    mana:{5:6,42:8,49:4,67:4,107:8,128:9,133:8,134:4,150:9,155:6,180:4,240:4,253:4,254:4,275:6},
+    focus:{28:6,46:2,56:3,62:2,66:3,74:5,75:4,95:4,96:2,176:5,197:2,242:2,269:3}
   };
   const sites=survey.map(([x,z],i)=>{
     const stage=depth(x,z)>.38?3:terrace(x,z)>.45?2:x<66?1:0;
@@ -840,12 +850,14 @@ globalThis.GrandeRegion = (() => {
 
 
   const lamps=lots.filter(a=>a.kind==="lamp");
-  function fieldLaw(p){
+  const purifier={x:15.2,z:44,radius:11};
+  function fieldLaw(p,state){
     const x=p.x-x0,z=p.z-z0;
     if(terrace(x,z)>=.62||lamps.some(l=>(l.x-x)**2+(l.z-z)**2<=6.5**2))return "clear";
+    if(state?.worldEvents?.["trial-plorant"]&&(purifier.x-x)**2+(purifier.z-z)**2<=purifier.radius**2)return "clear";
     return "mist";
   }
-  return {fieldLaw,lamps,id:"plorant",name:"博洛伦",icon:"博",
+  return {fieldLaw,lamps,purifier,id:"plorant",name:"博洛伦",icon:"博",
     text:"东境的孢子雾遮住了街灯。穿过三陆集市，跟随矿车的灯火走入辉光溶洞。",
     portraitWidth:22,portraitMinHeight:36,landscapeMinHeight:25.5,
     x:x0,z:z0,rx,rz,portrait,camp,trails,gate,sites,waypoints,forges,npcs,events,places,encounters,

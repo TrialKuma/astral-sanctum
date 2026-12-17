@@ -4,7 +4,7 @@ const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const base=path.join(__dirname,"..","coast");
 const c={URLSearchParams,location:{search:"?hero=ric&kit=dual&run=frontier"}};
 c.window=c;vm.createContext(c);
-for(const file of ["grande","guild-kit","guild-frontier","guild-guide","guild","spells","chart","tuning","model","hunt","prologue"]){
+for(const file of ["config/tables-data","config/table-codec","grande","guild-kit","guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression","hunt","prologue"]){
   vm.runInContext(fs.readFileSync(path.join(base,file+".js"),"utf8"),c,{filename:file+".js"});
 }
 const {Grande,Coast,Prologue,GrandeCity}=vm.runInContext("({Grande,Coast,Prologue,GrandeCity})",c);
@@ -72,8 +72,8 @@ test("两档建筑包的面索引、贴图和运行时读取的字节布局相�
 
 test("九个城外节点有独立目标，跟着任务箭头可以绕过房屋与城墙",()=>{
   const sites=Coast.sites.filter(m=>m.home==="guild");
-  assert.equal(sites.length,40);
-  assert.equal(sites.filter(m=>m.resource).length,22);
+  assert.equal(sites.length,189);
+  assert.equal(sites.filter(m=>m.resource).length,122);
   for(const [x,z,name] of p.places)assert.ok(sites.some(m=>Math.hypot(m.x-origin-x,m.z-z)<13),name);
   const point=([x,z])=>({x:x+origin,z});
   const route=[p.camp,p.pins.informant,p.west,p.pins.herald,p.market,p.stairs,p.rift,[36,80],...p.places,p.camp];
@@ -91,7 +91,7 @@ test("九个城外节点有独立目标，跟着任务箭头可以绕过房屋�
     assert.ok(j<900,JSON.stringify({start,b}));
   };
   for(let i=1;i<route.length;i++)follow(point(route[i-1]),point(route[i]));
-  for(const m of sites)follow(point(p.camp),m);
+  for(const m of [...sites,...Coast.waypoints.filter(a=>a.home==="guild"),...Coast.forges.filter(a=>a.home==="guild")])follow(point(p.camp),m);
   assert.ok(GrandeCity.clear(36,89,36,79));
   assert.ok(!GrandeCity.clear(40,89,40,79));
 });
@@ -169,31 +169,41 @@ test("各建筑变体均有两档本地构件，所有分件的材质和缩放�
   }
 });
 
-test("雷克从酒馆出发，沿路成长并能靠普攻、翻滚和已解锁技能打完四场战斗",()=>{
+test("雷克从酒馆出发，沿路拾取、共鸣、升级并靠普攻与翻滚打完四场战斗",()=>{
   const g=vm.runInContext("Expedition.create()",c),s=g.state,h=s.player;
   assert.equal(g.gm,null);
   assert.deepEqual(Array.from(s.deck),[4]);
   const locals=s.mobs.filter(m=>m.site.home==="guild");
   const path=["supplies-0","supplies-1","supplies-10","patrol-0","supplies-2","patrol-1",
     "supplies-11","patrol-2","supplies-4","alley","supplies-3","supplies-12","patrol-4",
-    "supplies-5","patrol-6","supplies-20","market","supplies-14","patrol-8","supplies-16",
-    "patrol-11","stairs","supplies-18","patrol-12","supplies-9","supplies-19","rift"];
+    "supplies-5","patrol-6","lane-g-138","supplies-20","lane-g-775","market","supplies-14","patrol-8","supplies-16",
+    "patrol-11","stairs","supplies-18","patrol-12","supplies-9",
+    // Revisit the first district once, paying the second charge at each stop.
+    "supplies-0","supplies-1","supplies-10","patrol-0","supplies-2","patrol-1","supplies-11","patrol-2","supplies-4",
+    "supplies-3","supplies-12","patrol-4","supplies-5","supplies-20","patrol-13","supplies-19","rift"];
   const cleared=new Set();
   let next=0,seed=1;
   const random=vm.runInContext("Math",c),previous=random.random;
   random.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const approach=m=>{
     const clear=GrandeCity.clear(h.x-origin,h.z,m.x-origin,m.z);
-    const waypoint=clear?m:GrandeCity.waypoint(h,m);
+    const waypoint=(clear?m:GrandeCity.waypoint(h,m))||m;
     const dx=waypoint.x-h.x,dz=waypoint.z-h.z,d=Math.hypot(dx,dz);
     s.manual=clear&&d<=2.36?{x:0,z:0}:{x:dx/d,z:dz/d};
     const enemy=g.target(3.6);
-    if(!enemy||enemy.site.resource)return;
-    if(enemy.warn&&enemy.windup<.15&&!h.rollCd)g.roll({x:enemy.x-h.x,z:enemy.z-h.z});
+    const risk=(!enemy?.site.isBoss||!enemy.warn&&enemy.heavyCd>.96)&&s.shots.some(q=>Math.hypot(q.x-h.x,q.z-h.z)<2.5);
+    if(!enemy||enemy.site.resource){
+      if(!h.rollCd&&risk)g.roll({x:dx,z:dz});
+      return;
+    }
+    const swing=enemy.action;
+    const strike=swing?.pending&&!enemy.site.ranged&&swing.at+swing.duration-s.time<.115;
+    const area=enemy.warn&&enemy.windup<.11;
+    if(!h.rollCd&&!h.roll&&(strike||area||risk))g.roll({x:enemy.x-h.x,z:enemy.z-h.z});
     if(h.roll||h.shotCd<=.29||s.time<=next||h.swing?.pending)return;
-    for(const i of [3,4,1]){
-      if(i===3&&(h.barrierTime||h.hp>g.stats().maxHp*.9))continue;
-      if(i===4&&enemy.red>30&&!enemy.broken)continue;
+    for(const i of [3,1,4,5]){
+      if(i===3&&(h.barrierTime>1||s.orbs.length<7&&(enemy.broken||h.hp>g.stats().maxHp*.9)))continue;
+      if(i===4&&(h.barrierTime>2||enemy.red>15&&!enemy.broken))continue;
       if(g.begin(i)){g.cast(enemy.x,enemy.z);next=s.time+.52;break;}
     }
   };
@@ -201,16 +211,48 @@ test("雷克从酒馆出发，沿路成长并能靠普攻、翻滚和已解锁�
     s.running=true;
     for(const id of path){
       const target=locals.find(m=>m.site.id===id);
-      for(let j=0;j<7200&&!target.dead&&!s.deaths;j++){
+      // Cross the clocktower approach at high HP. Cutting across to the last
+      // crystal can put the pursuer in range before that pickup is collected.
+      const rest=["supplies-19","market","stairs","rift"].includes(id) ? .88 : ["supplies-3","supplies-14","supplies-18"].includes(id) ? .65 : 0;
+      if(h.hp<rest*g.stats().maxHp){
+        const wait=t=>{s.manual={x:0,z:0};for(let j=0;j<Math.round(t*60);j++)g.step(1/60);};
+        wait(7);
+        if(g.teleport("tavern")){
+          wait(.5);
+          const [x,z]=Coast.warps.guild;
+          for(let j=0;j<40&&Math.hypot(x-h.x,z-h.z)>1;j++){
+            s.manual={x:(x-h.x)/4,z:(z-h.z)/4};g.step(1/60);
+          }
+          wait(7);
+        }
+      }
+      // Only revisit a cooling stop if the walk takes longer than the remaining cooldown.
+      const onRoute=()=>target.remaining&&s.cooldowns[id]>s.time&&
+        s.cooldowns[id]-s.time<(Math.hypot(h.x-target.x,h.z-target.z)-2.4)/g.stats().moveSpeed;
+      for(let j=0;j<7200&&(!target.dead||target.awaitClear||onRoute())&&!s.deaths;j++){
         const pursuer=locals.find(m=>m.aggressive&&m!==target&&!m.dead&&Math.hypot(m.x-h.x,m.z-h.z)<5);
-        approach(pursuer||target);
+        approach(pursuer||target.group?.find(b=>!b.dead)||target);
         g.step(1/60);
         for(const m of locals)if((m.site.isBoss||m.site.leader)&&m.dead)cleared.add(m.site.id);
       }
       assert.equal(s.deaths,0,id);
-      assert.ok(target.dead,id);
+      assert.ok(target.dead&&!target.awaitClear,id);
+      if(!target.site.isBoss&&!target.site.leader)continue;
+      const pickups=()=>s.drops.filter(d=>d.source===id&&d.kind);
+      assert.ok(pickups().length>0);
+      for(let j=0;j<900&&pickups().length;j++){
+        const a=pickups()[0],dx=a.x-h.x,dz=a.z-h.z,d=Math.hypot(dx,dz);
+        s.manual=d>1.5?{x:dx/d,z:dz/d}:{x:0,z:0};g.step(1/60);
+      }
+      assert.equal(pickups().length,0,id);
+      if(target.site.unlockSkill!=null)assert.ok(g.resonate(target.site.unlockSkill),id);
+      // Invest only the actual loot from this route. No GM flags or seeded inventory.
+      for(const i of [4,3,1])while(g.upgradeCard(i))assert.ok(g.cardInfo(i).level<=8);
     }
+    const returnStops=path.filter((id,index)=>path.indexOf(id)!==index);
+    assert.ok(returnStops.filter(id=>s.defeated[id]>=2).length>=13);
     assert.deepEqual([...cleared],["alley","market","stairs","rift"]);
     assert.deepEqual(Array.from(s.deck),[4,3,1,5]);
+    assert.ok(g.cardInfo(3).level>=3&&g.cardInfo(1).level>=2);
   }finally{random.random=previous;}
 });

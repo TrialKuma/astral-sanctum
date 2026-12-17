@@ -49,9 +49,6 @@ function makeShoreHUD(view){
   const by=id=>document.getElementById(id),layer=by("field-labels"),pins=new Map();
   const project=(m,h)=>view.screenPoint(m.x,view.ground(m.x,m.z)+h,m.z);
   const timers=new Map(),locals=by("play-hud").getElementsByClassName("npc");
-  const metal=a=>a.id==="east-pack"?"东湾岩钢":a.id==="market"?"西市印芯":"星纹锻材";
-  const status={bronze:"韧",gale:"珠",pearl:"暴击",fault:"弱",echo:"破",ember:"超",
-    mana:"魔力",focus:"击溃",keen:"暴击",dodge:"闪避",guard:"格挡",resist:"抗性",swift:"移速"};
   function landmarks(g,top,dock,head,w){
     const s=g.state,p=s.player,blocked=!s.running||s.aim||s.travel||g.inCombat();
     const placed=[];
@@ -158,43 +155,34 @@ function makeShoreHUD(view){
   // leaves the rest of the arc available to reward labels and damage numbers.
   let lastDock="",zones=[];
   function dockBounds(w,h){
-    const bar=by("skillbar"),arm=by("weapon");
+    const bar=by("skillbar"),roll=by("roll");
     const quest=by("quest"),route=by("bearing"),resonate=by("resonate-use");
-    const key=[w,h,bar.dataset.equipped,arm.hidden,quest.hidden,quest.textContent,
+    const key=[w,h,bar.dataset.equipped,quest.hidden,quest.textContent,
       route.hidden,route.textContent,resonate.hidden,resonate.textContent].join("/");
     if(key===lastDock)return zones;
     const frame=layer.getBoundingClientRect();
     const controls=[...bar.querySelectorAll("button:not([hidden])")];
-    if(!arm.hidden)controls.push(arm);
-    controls.push(by("tools"),by("show-map"));
+    controls.push(roll,by("build-open"),by("open-settings"),by("show-map"));
     for(const el of [quest,route,resonate])if(!el.hidden)controls.push(el);
     zones=[];
     for(const el of controls){
       const box=el.getBoundingClientRect();
       if(box.width)zones.push([box.left-frame.left+box.width/2,box.top-frame.top+box.height/2,
-        box.width/2+3,box.height/2+(el===arm?0:10)]);
+        box.width/2+3,box.height/2+(el===roll?0:10)]);
     }
     if(controls.length===zones.length)lastDock=key;
     return zones;
   }
   const head={rat:1.1,thug:2.15,hound:1.72,clock:2.25,guard:2.48,rift:2.47,crate:1.73,barrel:1.6,amethyst:1.74,lamp:3.14,canister:1.85,stag:3.02,crab:1.88,bellcrab:2.15,ray:2.1,brute:2.87,snail:2.03,keeper:3.5,skipper:2.7,warden:3.97,tree:3.77,crystal:2.35};
-  const badge={
-    salt:["#ffda80","M2 17l6-6-2-2 2-2 2 2 5-6 5-1-1 5-7 5 2 2-2 2-2-2-6 6z"],
-    bud:["#ff918a","M11 20 3 12C-4 4 6-2 11 5 16-2 26 4 19 12Z"],
-    dew:["#7af6e5","M11 1C8 6 4 10 4 13a7 7 0 0 0 14 0C18 10 14 6 11 1Z M10 9h2v3h3v2h-3v3h-2v-3H7v-2h3Z"]
-  };
   function prize(g,m){
     const a=m.site,i=a.unlockSkill;
-    const extra=a.weapon&&!g.ownsWeapon(a.weapon)?metal(a):"";
-    if(i!==undefined&&!g.state.unlockedSkills[i])
-      return Rift.skills[i].name+" · 源质核"+(extra?" / "+extra:"");
-    if(extra)return extra;
+    if(i!==undefined&&!g.state.unlockedSkills[i])return Rift.skills[i].name+" · 共鸣晶髓";
     if(a.seal&&!g.state.defeated[a.id])return "通行印记";
     if(a.type==="warden")return "群岛升阶";
     if(a.elite)return GrandeProgression.eliteLabel(a);
     const {qty}=g.reward(m);
     if(!qty&&a.isBoss&&a.home==="north-ebisdo")return "高阶武器改造核心 · 深海术式残卷";
-    if(!qty)return a.isBoss||a.leader?"源质核 · 残卷 · 锻材":"区域讨伐";
+    if(!qty)return a.isBoss||a.leader?"共鸣晶髓 · 残卷 · 锻材":"区域讨伐";
     return [g.gainLabel(a.loot,qty),g.tagGain(a.loot,qty)].filter(Boolean).join(" · ");
   }
   function make(hero,site){
@@ -227,8 +215,8 @@ function makeShoreHUD(view){
   let nearby;
   function nextStop(game,seen,w,h){
     if(nearby)nearby.hidden=true;
-    const {player:p,mobs,tracked,guide,aim,fallenAt}=game.state;
-    if(!window.Grande||w>=h||seen.size||tracked||guide||aim||fallenAt!=null||game.inCombat())return;
+    const {player:p,mobs,guide,aim,fallenAt}=game.state;
+    if(!window.Grande||w>=h||seen.size||guide||aim||fallenAt!=null||game.inCombat())return;
     const area=game.zone();
     let best,range=Infinity;
     for(const m of mobs){
@@ -328,21 +316,24 @@ function makeShoreHUD(view){
         }
       }
       const {qty}=game.reward(m),skill=!s.unlockedSkills[a.unlockSkill]&&Rift.skills[a.unlockSkill];
-      const arm=a.weapon&&!game.ownsWeapon(a.weapon)?metal(a):null;
-      const key=[s.worldTier,a.loot,qty,skill?.id,arm,a.eliteReward].join("-");
+      const key=[s.worldTier,a.loot,qty,skill?.id,a.eliteReward,a.loot==="silk"?s.bag.silk:""].join("-");
       if(el.dataset.reward!==key||t.rules!==CoastBalance.live){
         t.rules=CoastBalance.live;
-        const icon=badge[a.loot],n=+(qty*(icon?CoastBalance.live.growth[a.loot]:1)).toFixed(3);
-        const label=icon?'<svg viewBox="0 0 22 22"><path fill-rule="evenodd" d="'+icon[1]+'"/></svg>+'+n:
-          a.loot==="mana"||a.loot==="focus"?game.gainLabel(a.loot,qty):(status[a.loot]||"✦")+" +"+n;
-        const material=a.home==="north-ebisdo"?"核心 · 深海残卷":"源质核 · 锻材";
-        const bonus=a.elite?GrandeProgression.eliteLabel(a,true):skill?skill.name+"核":arm||(!qty&&(a.leader||a.isBoss)?material:!qty?a.name:null);
-        t.prize.innerHTML=(qty?label:"")+(bonus?"<u>"+bonus+"</u>":"");
-        // Keep large HP totals and rewards on separate lines.
-        // Width is known from the table and cached, without measuring DOM.
-        t.split=!!(m.group||bonus||qty&&(!icon||String(n).length>2));
+        const gains=qty?game.gainStats(a.loot,qty):[];
+        const label=gains.map(v=>TideMarks.attribute(v.key)+v.value).join(" ");
+        const material=a.home==="north-ebisdo"?"核心 · 深海残卷":"共鸣晶髓 · 锻材";
+        const bonus=a.elite?GrandeProgression.eliteLabel(a,true):skill?skill.name+"晶髓":
+          !qty&&(a.leader||a.isBoss)?material:!qty?a.name:null;
+        t.prize.replaceChildren();
+        if(label)t.prize.innerHTML=label;
+        if(bonus){
+          const item=document.createElement("u");
+          item.innerHTML=TideMarks.attribute("resource");
+          item.append(bonus);t.prize.append(item);
+        }
+        t.split=!!(m.group||bonus||gains.length>1||gains[0]?.value.length>3);
         el.classList.toggle("separate-reward",t.split);
-        t.prize.style.color=a.elite?"#ffe399":icon?.[0]||Coast.resources[a.loot].color;
+        t.prize.style.color=a.elite?"#ffe399":"#f1e4cb";
         el.dataset.reward=key;
         el.setAttribute("aria-label",a.name+" · "+prize(game,m));
       }
@@ -448,8 +439,7 @@ function makeShoreHUD(view){
       rectangles.push([px,py,half,hh]);
       n.style.translate=Math.round(px)+"px "+Math.round(py)+"px";
     }
-    // Follow street bends for both the quest and an explicit atlas pin.
-    const dir=by("bearing"),goal=s.tracked||s.guide;
+    const dir=by("bearing"),goal=s.guide;
     dir.hidden=!goal||seen.has(goal)||!!s.aim||Math.hypot(goal.x-p.x,goal.z-p.z)<6;
     if(!dir.hidden){
       const area=globalThis.GrandeWorld?GrandeWorld.at(p):window.GrandeRegion;

@@ -292,7 +292,7 @@
       cuff.quaternion.copy(hinge).invert().multiply(local);
     }
     function update(s,elevation=0){
-      const p=s.player,t=s.time,g=p.gesture,a=p.swing,aim=s.aim&&!s.aim.cancel?s.aim:null,main=s.weapon==="wand";
+      const p=s.player,t=s.time,g=p.gesture,a=p.swing,aim=s.aim&&!s.aim.cancel?s.aim:null;
       if(prev.p!==p||t<prev.t||hypot(p.x-prev.x,p.z-prev.z)>5){
         prev.p=p;prev.t=t;prev.distance=p.travel;
         Object.assign(page,{start:-1,end:-1,idle:t+3.7,last:-Infinity,queued:null});
@@ -369,6 +369,9 @@
           }
         }
       }
+      // Carry the focus along the same blend as the warding hand. Return
+      // it to the book as the ward releases, even on an early basic attack.
+      const pendulum=s.weapon==="blade"?1:ward,main=pendulum<.5;
       let goal=heading;
       if(aim||action>.02)goal=aimYaw;
       if(p.roll>0&&ev)yaw=atan2(ev.ux,ev.uz);
@@ -487,8 +490,8 @@
       sway(dt,t);
       pendant.material.emissive.setRGB(.123+.16*action,.127+.28*action,.142+.31*action);
       book.updateMatrixWorld(true);wand.updateMatrixWorld(true);
-      if(main)origin.position.set(0,.067,.003).applyMatrix4(book.matrix);
-      else origin.position.set(0,.539,0).applyMatrix4(wand.matrix);
+      origin.position.set(0,.067,.003).applyMatrix4(book.matrix);
+      if(pendulum)origin.position.lerp(v.set(0,.539,0).applyMatrix4(wand.matrix),pendulum);
       origin.updateMatrixWorld(true);
       weave(t,action,book.visible);thread(t,action,wand.visible);
       base.copy(holder).applyMatrix4(scale.matrixWorld);

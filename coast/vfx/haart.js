@@ -192,12 +192,12 @@ function makeHaartArt(api){
       const peak=polar(z,v,h*.36,.93*h);
       pointOfLight(peak,honey,release,.64,.08*j);
       sprite(mist,q,.94,.52,v,0xffbf69,.61*a,11,t+j);
-      chips(q,age-.074,5,1.38,false);
+      chips(q,age-max(.074,hit-.096),5,1.38,false);
     }
     const burst=fade(t,hit,hit+.24)*k;
     if(burst){
       bounce(add(p,up,1.24),honey,13*burst);
-      spray(p,26,t,.49,r*.94,1.15,honey);
+      spray(p,26,max(0,t-max(0,hit-.17)),.49,r*.94,1.15,honey);
     }
   }
   function guarding(p,t){

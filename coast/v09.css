@@ -164,12 +164,10 @@
  #spell-editor>header .balance-tabs button{padding-inline:4px}
 }
 
-#build-view #reset-gear,#reset-view button {
+#reset-view button {
   color:#ffd3b5;border:1px solid #d9896399;border-radius:9px;background:#36262a;
   font:600 14px/1.35 system-ui;min-height:44px;padding:8px 12px;touch-action:manipulation
 }
-#build-view #reset-gear{flex:none;margin:6px 14px 10px}
-#build-view:not(:has(#build-body[data-page="gear"])) #reset-gear{display:none}
 #reset-view{box-sizing:border-box;width:min(346px,92vw);max-height:92dvh;padding:22px;
   background:linear-gradient(145deg,#1b3140,#111922);border:1px solid #daa56d;color:#f8e4c5;
   border-radius:16px;box-shadow:0 14px 56px #0009;text-align:center;margin:auto}
@@ -187,7 +185,6 @@
  #play-hud #quest{left:var(--left);max-width:var(--strip);top:calc(var(--inset) + clamp(37px,5.9cqh,48px))}
  #hunt-route{left:var(--left);transform:none;justify-content:flex-start;max-width:var(--strip);
   top:calc(var(--inset) + clamp(37px,5.9cqh,48px) + 34px)}
- #play-hud #cancel-cast{top:max(28%,calc(var(--map-bottom) + 48px))}
 }
 @container sea (min-width:641px) and (max-height:540px){
  #play-hud #quest{max-width:30%}

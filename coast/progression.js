@@ -6,8 +6,8 @@ const GrandeProgression=(()=>{
   const positive=n=>Math.max(0,Math.min(1e9,Math.trunc(Number(n))||0));
   const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
   const f=()=>GrandeData.formulas;
-  const money={alloy:"星纹锻材",eastSteel:"东湾岩钢",marketSeal:"西市印芯",scroll:"术式残卷",
-    fire:"火源质核",ice:"冰源质核",earth:"土源质核",wind:"风源质核",dark:"暗源质核"};
+  const money={alloy:"星纹锻材",scroll:"术式残卷",
+    fire:"火共鸣晶髓",ice:"冰共鸣晶髓",earth:"土共鸣晶髓",wind:"风共鸣晶髓",dark:"暗共鸣晶髓"};
   // This journal uses the northern forge and its local scrolls. The same
   // recipes and quantities apply. Neither material can leak into another save.
   if(!globalThis.GrandeWorld&&globalThis.Grande?.region?.id==="north-ebisdo"){
@@ -27,7 +27,7 @@ const GrandeProgression=(()=>{
   function eliteLabel(a,short=false){
     const {alloy,color,cores,scroll}=eliteMaterials(a);
     if(alloy!==undefined)return short?"锻材":money.alloy+" × "+alloy;
-    return short?Rift.elements[color]+"核 · 残卷":money[color]+" × "+cores+" · "+money.scroll+" × "+scroll;
+    return short?Rift.elements[color]+"晶髓 · 残卷":money[color]+" × "+cores+" · "+money.scroll+" × "+scroll;
   }
   const bonusNames={breakDamage:"痛击",weakDamage:"弱点看破",orbs:"聚能产珠",magic:"同调余韵",
     poise:"摧锋",critDamage:"致命一击",recovery:"咏唱加速"};
@@ -79,7 +79,7 @@ const GrandeProgression=(()=>{
       recovery:sk.recovery*(1-(extra.quick||0)/100)*(1-reduction/100)};
   }
   function create(ctx){
-    const {state:s,saved,trial,save,stats,ownsWeapon,weapons,enqueue,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,invalidate}=ctx;
+    const {state:s,saved,trial,save,stats,ownsWeapon,weapons,enqueue,obtainOrb=enqueue,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,invalidate}=ctx;
     const p=s.player;
     const mats=s.materials=Object.fromEntries(Object.keys(money).map(k=>[k,positive(saved.materials?.[k])]));
     const marks=s.imprints={},progress=s.cards={};
@@ -114,7 +114,7 @@ const GrandeProgression=(()=>{
       const up=costs([["scroll",f().scrollBase+f().scrollStep*(a.level-1)],[a.cost[0],f().coreBase+f().coreStep*(a.level-1)]]);
       if(!known||a.level>=a.maxLevel)up.ready=false;
       return {id:a.id,level:a.level,maxLevel:a.maxLevel,known,canResonate:!!marks[a.id]&&!known,source,
-        attack:a.baseDamage,breakPower:a.breakPower,stars:a.stars,description:a.description,upgrade:up,
+        attack:a.baseDamage,breakPower:a.breakPower,shock:!!a.shock,stars:a.stars,description:a.description,upgrade:up,
         passive:passiveInfo(a.passive),extras:a.extras.map(e=>({...e,name:extraNames[e.id],description:extraText(e.id,e.value),
           active:!!rec.lit[e.id],progress:Math.min(e.required,rec.casts[e.id]||0)}))};
     }
@@ -138,20 +138,14 @@ const GrandeProgression=(()=>{
       if(!Object.hasOwn(weapons,slot))return null;
       const w=weapons[slot],v=gear(s,slot),{row,stars,traits}=v,owned=ownsWeapon(slot);
       const atForge=!!nearForge()&&!inCombat()&&!s.travel;
-      const craft=costs([[row.craft,row.craftQty]]),modify=costs([[row.cost,row.costQty]]);
-      craft.ready&&=atForge&&!owned;modify.ready&&=atForge&&owned&&
+      const modify=costs([[row.cost,row.costQty]]);
+      modify.ready&&=atForge&&owned&&
         (Object.values(stars).some(([a,b])=>a<b)||traits.some(t=>t.value<t.max));
       const sheet=ctx.sheet(slot);
-      return {id:v.id,name:w.name,description:row.description,stars,traits,owned,atForge,craft,modify,
+      return {id:v.id,name:w.name,description:row.description,stars,traits,owned,atForge,modify,
         attackRate:w.mult,breakRate:w.breakScale,
         attack:sheet.basicDamage,breakPower:sheet.breakPower,magic:sheet.weaponMagic,
         interval:sheet.attackInterval,range:w.range};
-    }
-    function craftWeapon(slot){
-      const info=gearInfo(slot);
-      if(!info?.craft.ready||s.aim)return false;
-      pay(info.craft);s.forged[slot]=true;s.orbSerial++;invalidate();
-      news("锻造完成 · "+info.name);save();return true;
     }
     function modifyWeapon(slot,key){
       const info=gearInfo(slot);
@@ -175,6 +169,7 @@ const GrandeProgression=(()=>{
       return 1+passives("draw").reduce((n,b)=>n+(b.color===color?b.amount:0),0)/100;
     }
     function onBreak(){
+      obtainOrb("prism");
       for(const b of passives("burst"))for(let j=0;j<b.amount;j++)draw();
     }
     function refund(sk){
@@ -217,12 +212,12 @@ const GrandeProgression=(()=>{
       if(!a.isBoss&&!a.leader&&!a.elite)return;
       const i=a.unlockSkill,sk=Rift.skills[i],mark=sk&&!s.unlockedSkills[i]?sk.id:null;
       const elite=a.elite?eliteMaterials(a):null;
+      const islandBoss=["grove-gate","keeper-23","skipper-29","warden-32"].includes(a.id);
+      const mult=a.id==="warden-32"?3:islandBoss?2:1;
       const bundles=elite?.alloy!==undefined?[["metal",{alloy:elite.alloy}]]:
-        [["core",{[elite?.color??coreColor(a)]:elite?.cores??cfg.coreDrop},mark],["scroll",{scroll:elite?.scroll??cfg.lordScroll}]];
+        [["core",{[elite?.color??coreColor(a)]:(elite?.cores??cfg.coreDrop)*mult},mark],["scroll",{scroll:(elite?.scroll??cfg.lordScroll)*mult}]];
       if(a.leader||a.isBoss){
-        const items={alloy:cfg.metalDrop};
-        if(a.id==="east-pack")items.eastSteel=1;
-        if(a.id==="market")items.marketSeal=1;
+        const items={alloy:cfg.metalDrop*mult};
         bundles.push(["metal",items]);
       }
       for(let j=0;j<bundles.length;j++){
@@ -273,6 +268,7 @@ const GrandeProgression=(()=>{
       if(!force&&day===s.day)return false;
       s.day=day;
       for(const m of s.mobs){
+        if(m.eventMob)continue;
         m.used=0;m.remaining=m.site.charges;
         if(m.dead){
           s.cooldowns[m.site.id]=0;m.dead=false;
@@ -284,6 +280,7 @@ const GrandeProgression=(()=>{
     function reconcile(){
       invalidate();s.orbSerial++;s.drawBag={key:"",beads:[]};s.aim=null;
       for(const m of s.mobs){
+        if(m.eventMob)continue;
         const a=validSite.get(m.site.id);
         m.site.charges=a.charges;
         m.remaining=Math.max(0,a.charges-m.used);
@@ -319,7 +316,7 @@ const GrandeProgression=(()=>{
         if(a.home==="guild"&&globalThis.GrandeCity?.clear&&!GrandeCity.clear(a.x-Grande.guildX,a.z,x-Grande.guildX,z))continue;
         p.x=x;p.z=z;break;
       }
-      clearSpells();endEncounters();s.shots=[];s.tracked=null;
+      clearSpells();endEncounters();s.shots=[];
       p.inv=1;p.moving=false;
       if(prior!==a.home)starter();
       pulse(a,"arrive");news(a.name);save();
@@ -349,13 +346,29 @@ const GrandeProgression=(()=>{
     function snapshot(){
       return {version:9,day:s.day,learned:Rift.order.filter(i=>s.unlockedSkills[i]).map(i=>Rift.skills[i].id),
         spent:Object.fromEntries(s.mobs.filter(m=>!m.member&&m.used).map(m=>[m.site.id,m.used])),cards:progress,
-        imprints:marks,materials:mats,forge:s.forge,forged:s.forged,beacons:s.beacons,
+        imprints:marks,materials:mats,forge:s.forge,beacons:s.beacons,
         relics:s.drops.filter(d=>d.kind).map(({source,kind,x,z,items,imprint})=>({source,kind,x,z,items,imprint}))};
     }
     s.awakenings=[];
     restore(saved.relics);
+    if(globalThis.GrandeWorld&&!trial&&!Grande.kit){
+      const map=GrandeWorld.heroSkillUnlocks?.[Grande.hero]||{};
+      const party=GrandeWorld.partyState(s.story,s.defeated);
+      if(party.unlocked.includes(Grande.hero)){
+        for(const [siteId,code] of Object.entries(map)){
+          if(!s.defeated[siteId])continue;
+          const idx=Rift.index(code);
+          if(!valid(idx)||s.unlockedSkills[idx]||marks[code])continue;
+          if(s.drops.some(d=>d.source===siteId&&d.kind==="core"))continue;
+          marks[code]=true;
+          const c=Rift.skills[idx].cost[0];
+          if(mats[c]<f().coreDrop)mats[c]+=f().coreDrop;
+          if(mats.scroll<f().lordScroll)mats.scroll+=f().lordScroll;
+        }
+      }
+    }
     entered(zone());
-    const api={cardInfo,gearInfo,upgradeCard,resonate,craftWeapon,modifyWeapon,nearForge,inCombat,canTeleport,teleport,
+    const api={cardInfo,gearInfo,upgradeCard,resonate,modifyWeapon,nearForge,inCombat,canTeleport,teleport,
       activeSkill:i=>card(s,i),refreshDaily:()=>refreshDay()};
     return {api,snapshot,scatter,collect,step,travel,entered,reconcile,refreshDay,drawWeight,refund,onBreak,recordCast,inCombat};
   }

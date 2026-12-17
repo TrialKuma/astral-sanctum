@@ -60,17 +60,28 @@ const Expedition = (() => {
         if(other.linked&&other.savedAt>(newest.savedAt||0))newest=other;
       }
       if(newest!==saved){
-        for(const key of ["bag","learned","deck","cards","forge","forged","materials","imprints","orbs",
+        for(const key of ["bag","learned","deck","cards","forge","materials","imprints","orbs",
           "suppressed","weapon","drawBag","bestHit","origin","version"])saved[key]=newest[key];
       }
     }
     const flags = { invincible:false, freeCast:false, freezeFoes:false, stopBasic:false, stopRegen:false, legacyDrive:false };
     let timeScale = 1, lastHit = null, resetting = false;
+    const partyLedger = !!(atlas && campaign && !trial && !campaign.kit);
     if(campaign&&!trial&&!saved.wholeGrowth&&saved.version>=9)migrateGrowth(saved);
-    const bag = {};
-    for (const id of Object.keys(Coast.resources)) {
+    const heroIds=["knibbs","ric","haart"];
+    const heroBags={};
+    for(const hid of heroIds){
+      heroBags[hid]={};
+      const srcBag=hid===campaign?.hero?saved.bag:saved.heroBags?.[hid];
+      for(const id of Object.keys(Coast.resources)){
+        const amount=Number(srcBag?.[id]);
+        heroBags[hid][id]=campaign?CoastTuning.legacyUnits(amount):Number.isFinite(amount)?Math.max(0,Math.floor(amount)):0;
+      }
+    }
+    const bag = campaign ? heroBags[campaign.hero] : {};
+    if(!campaign)for (const id of Object.keys(Coast.resources)) {
       const amount=Number(saved.bag?.[id]);
-      bag[id]=campaign?CoastTuning.legacyUnits(amount):Number.isFinite(amount)?Math.max(0,Math.floor(amount)):0;
+      bag[id]=Number.isFinite(amount)?Math.max(0,Math.floor(amount)):0;
     }
     // A journal can contain a shard still in flight from a retired stop.
     // Keep the already-earned quantity without recreating its encounter.
@@ -103,26 +114,32 @@ const Expedition = (() => {
     const worldTier=Math.max(1,Math.floor(Number(saved.worldTier)||1));
     const bestHit=Math.max(0,Math.floor(Number(saved.bestHit)||0));
     const primary=campaign?.primary||"blade";
-    // Only carry the equipment milestone across chapters. No inventory, stats or GM flags.
-    const previous=campaign?.ric&&!trial?read(campaign.slotKey("knibbs")):null;
-    const inherited=!!(campaign?.ric&&!trial&&(saved.inheritedSeal||
-      (previous?.version>=9?previous.forged?.blade:previous?.defeated?.["east-pack"]>0)));
-    const forged={};
-    if(campaign)for(const id of Object.keys(weapons)){
-      if(journal?saved.forged?.[id]===true:Coast.sites.some(site=>site.weapon===id&&defeated[site.id]))forged[id]=true;
-    }
-    const origin=campaign&&!trial?(saved.origin||campaign.home):null;
-    const dualStart=region||atlas?.get(origin);
-    const ownsWeapon=id=>Object.hasOwn(weapons,id)&&(id===primary||trial||
-      (campaign?!!(forged[id]||((inherited||campaign.kit||dualStart)&&id===campaign.secondary)):Coast.sites.some(site=>site.weapon===id&&defeated[site.id])));
+    const origin=campaign&&!trial?(partyLedger?(campaign.hero==="haart"?"plorant":campaign.hero==="ric"?"guild":"port"):(saved.origin||campaign.home)):null;
+    const ownsWeapon=id=>Object.hasOwn(weapons,id)&&(campaign?id===primary:
+      id===primary||trial||Coast.sites.some(site=>site.weapon===id&&defeated[site.id]));
+    const worldEvents={...(saved.worldEvents||{})};
+    const eventPerks={
+      orbRate:Math.max(0,Number(saved.eventPerks?.orbRate)||0),
+      breakDamage:Math.max(0,Number(saved.eventPerks?.breakDamage)||0),
+      weakDamage:Math.max(0,Number(saved.eventPerks?.weakDamage)||0),
+      superCrit:Math.max(0,Number(saved.eventPerks?.superCrit)||0)
+    };
+    const calcOrbCapacity=()=>{
+      if(trial)return profile.orbCapacity||10;
+      const bonus=["adv-port","adv-guild","adv-plorant","adv-north"].filter(id=>worldEvents[id]).length;
+      return 10+bonus;
+    };
+    const initialOrbCap=calcOrbCapacity();
     const state={
       origin,
-      forged,day,story:saved.story||{},drawBag:saved.drawBag||{key:"",beads:[]},
-      inheritedSeal:inherited,weapon:ownsWeapon(saved.weapon)?saved.weapon:primary,hitstop:0,orbSerial:0,
+      day,story:saved.story||{},drawBag:saved.drawBag||{key:"",beads:[]},
+      weapon:ownsWeapon(saved.weapon)?saved.weapon:primary,hitstop:0,orbSerial:0,
       stage:start,deck,slots,firstBreak:!!saved.firstBreak,guideTime:0,burst:null,
-      dangerUntil:0,deaths:0,fallenAt:null,respawnAt:null,lastGain:null,bag,defeated,cooldowns,unlockedSkills,worldTier,bestHit,drops:[],
-      orbs:trial?CoastTuning.startingOrbs(profile):Array.isArray(saved.orbs)?saved.orbs.filter(e=>elementNames.includes(e)||campaign&&e==="prism").slice(-10):[],
-      orbCapacity:10,bolts:[],projectiles:[],fields:[],shots:[],
+      dangerUntil:0,deaths:0,fallenAt:null,respawnAt:null,lastGain:null,
+      bag,heroBags,worldEvents,eventPerks,altarCooldowns:{},frenzyUntil:0,activeEvent:null,pendingEventStory:null,
+      defeated,cooldowns,unlockedSkills,worldTier,bestHit,drops:[],
+      orbs:trial?CoastTuning.startingOrbs(profile):Array.isArray(saved.orbs)?saved.orbs.filter(e=>elementNames.includes(e)||campaign&&e==="prism").slice(-initialOrbCap):[],
+      orbCapacity:initialOrbCap,bolts:[],projectiles:[],fields:[],shots:[],
       effects: [],
       events: [],
       banners: [],
@@ -133,14 +150,13 @@ const Expedition = (() => {
       route: [],
       manual: { x: 0, z: 0 },
       suppressed: Object.fromEntries(elementNames.map(e=>[e,Math.min(8,Math.max(0,Number(saved.suppressed?.[e])||0))])),
-      running: true,
-      tracked: null
+      running: true
     };
 
 
     function switchWeapon(id){
       if(state.fallenAt!=null)return false;
-      if(campaign?.ric&&(p.territory||p.hasteTime>0)&&id!=="blade")return false;
+      if(campaign)return id===primary;
       if(!ownsWeapon(id)||state.aim||(!state.running&&!state.building))return false;
       if(state.weapon===id)return true;
       const canceledWindup=p.swing?.pending,oldHp=stats().maxHp;
@@ -177,7 +193,7 @@ const Expedition = (() => {
     }
     let cached,cacheKey;
     function stats(){
-      const key=[state.player&&regionAt(state.player)?.fieldLaw?.(state.player),state.weapon,!!state.player?.domain,state.player?.hasteTime>0,state.player?.haste,state.worldTier,state.stage,...Object.values(bag)].join("/");
+      const key=[state.player&&regionAt(state.player)?.fieldLaw?.(state.player,state),state.weapon,!!state.player?.domain,state.player?.hasteTime>0,state.player?.haste,state.frenzyUntil>state.time,eventPerks.orbRate,eventPerks.breakDamage,eventPerks.weakDamage,eventPerks.superCrit,state.worldTier,state.stage,...Object.values(bag)].join("/");
       if(key!==cacheKey){
         cached=coastSheet(profile,state,activeWeapon(),rules);cacheKey=key;
       }
@@ -198,6 +214,7 @@ const Expedition = (() => {
         (Coast.bySite.get(m.site.id)?.count||1)!==(m.group?.length||1)||
         Coast.bySite.get(m.site.id)?.formation!==m.site.formation));
       for(const m of mobs){
+        if(m.eventMob)continue;
         const old=m.site;
         const original=fromTables&&campaign&&!old.resource?Coast.bySite.get(old.id):null;
         m.site=CoastBalance.site(original?{...old,name:original.name,ring:original.ring,ringLabel:original.ringLabel}:old,rules);
@@ -229,16 +246,34 @@ const Expedition = (() => {
     function movementSpeed(){return stats().moveSpeed;}
     const zone=()=>Coast.district(p.x,p.z).id;
     const opened=()=>seals.every(site=>defeated[site.id]>0);
-    const canTravel=id=>Coast.zones[id]<=state.stage&&(id!=="star"||opened())&&
-      (!campaign||trial||!!defeated[campaign.gate]||(atlas?atlas.connected(id,origin,campaign.hero):id===campaign.home));
+    const partyInfo=()=>partyLedger?atlas.partyState(state.story,defeated):
+      {phase:1,party:[campaign?.hero||"knibbs"],activeParty:[campaign?.hero||"knibbs"],unlocked:[campaign?.hero||"knibbs"]};
+    const activeParty=()=>partyInfo().activeParty;
+    function grantBag(loot,qty){
+      if(!qty||!Object.hasOwn(bag,loot))return;
+      if(!partyLedger){bag[loot]+=qty;return;}
+      const recipients=new Set(activeParty());
+      recipients.add(campaign.hero);
+      for(const hid of recipients)if(heroBags[hid])heroBags[hid][loot]=(heroBags[hid][loot]||0)+qty;
+    }
+    const canTravel=id=>{
+      if(partyLedger&&!trial)return atlas.canReachZone(id,state.story,defeated,state.stage,opened(),p?zone():(saved.camp||campaign.home),Coast.zones[id]??5);
+      return Coast.zones[id]<=state.stage&&(id!=="star"||opened())&&
+        (!campaign||trial||!!defeated[campaign.gate]||(atlas?atlas.connected(id,origin,campaign.hero):id===campaign.home));
+    };
     const canDrive=e=>state.fallenAt==null&&trial&&flags.legacyDrive&&elementNames.includes(e);
-    const reachable=m=>m.site.zone<=state.stage&&(!campaign||trial||canTravel(m.site.home));
+    const reachable=m=>m.eventMob?true:((partyLedger?canTravel(m.site.home):m.site.zone<=state.stage&&(!campaign||trial||canTravel(m.site.home))));
     const available=m=>!m.dead&&reachable(m);
-    const spawn=trial?profile.zone:canTravel(saved.camp)?saved.camp:(campaign?.home||"port");
-    const [spawnX,spawnZ]=Coast.warps[spawn];
-    const p = state.player = {
+    let p=null;
+    const spawn=trial?profile.zone:(saved.camp&&Coast.warps[saved.camp]&&(partyLedger?atlas.canReachZone(saved.camp,state.story,defeated,state.stage,opened(),saved.camp,Coast.zones[saved.camp]??5):canTravel(saved.camp)))?saved.camp:(campaign?.home||"port");
+    let [spawnX,spawnZ]=Coast.warps[spawn];
+    if(partyLedger&&saved.handoff&&saved.handoff.hero===campaign.hero&&
+       Number.isFinite(saved.handoff.x+saved.handoff.z)&&Coast.walkable(saved.handoff.x,saved.handoff.z,true)){
+      spawnX=saved.handoff.x;spawnZ=saved.handoff.z;
+    }
+    p = state.player = {
       x:spawnX,z:spawnZ,
-      hp: Math.max(1,campaign?stats().maxHp*profile.startHp/100:Math.round(stats().maxHp*profile.startHp/100)),
+      hp: Math.max(1,campaign?stats().maxHp*(saved.handoff?.hpRatio?Math.min(1,Math.max(.2,saved.handoff.hpRatio)):profile.startHp/100):Math.round(stats().maxHp*profile.startHp/100)),
       dirX: 0,
       dirZ: -1,
       moving: false,
@@ -254,8 +289,8 @@ const Expedition = (() => {
     const currentHunt=m=>available(m)&&!defeated[m.site.id]&&
       (m.site.gate===state.stage || (m.site.unlockSkill!==undefined && m.site.home===zone()));
     function objective(){
-      let target=state.tracked&&available(state.tracked)?state.tracked:null;
-      if(!target&&!trial){
+      let target=null;
+      if(!trial){
         const home=zone();
         const guided=state.goalId&&mobs.find(m=>m.site.id===state.goalId&&available(m));
         const goals=mobs.filter(currentHunt).sort((a,b)=>dist(a,p)-dist(b,p));
@@ -335,7 +370,6 @@ const Expedition = (() => {
       const ordinal=site.surveyIndex??i;
       const m = { site:CoastBalance.site(site,rules), phase:site.phase??ordinal*.97, dead:false, dir:ordinal*2.1 };
       resetMob(m);
-      if(inherited&&m.site.weapon===campaign.secondary)delete m.site.weapon;
       const offline=campaign&&saved.savedAt?Math.max(0,(Date.now()-saved.savedAt)/1000):0;
       const left=(Number(saved.respawn?.[site.id])||0)-offline;
       const cap=site.charges||1;
@@ -397,7 +431,7 @@ const Expedition = (() => {
     function assembleGroups(rebuild=false){
       if(rebuild){
         mobs.length=Coast.sites.length;
-        state.shots=[];p.swing=null;state.tracked=null;
+        state.shots=[];p.swing=null;
         clearSpells();
       }
       for(let i=0;i<Coast.sites.length;i++){
@@ -424,28 +458,72 @@ const Expedition = (() => {
         state.drops.push({source:site.id,sx:p.x,sz:p.z,age:0,life:campaign?.62:.18,x:p.x,z:p.z,loot:Object.hasOwn(Coast.resources,drop.loot)?drop.loot:site.loot,qty:drop.qty,spawnAt:0});
     }
     const career=campaign&&GrandeProgression.create({
-      state,saved,trial,save,stats,ownsWeapon,weapons,enqueue,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,
+      state,saved,trial,save,stats,ownsWeapon,weapons,enqueue,obtainOrb,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,
       invalidate:()=>{cacheKey=null;},sheet:id=>coastSheet(profile,state,weapons[id],rules)
     });
     cacheKey=null;
-    function save(crossing=false){
+    function save(crossing=false,sharedOptions={}){
       if(trial||resetting)return;
       // Missing ids hydrate to zero. Keep dormant routes out of each synchronous
       // write and use the daily spent counts as the sole campaign charge source.
       if(crossing===true)linked=true;
       const won={},respawn={},remaining=campaign?undefined:{};
       for(const m of mobs){
-        if(m.member)continue;
+        if(m.member||m.eventMob)continue;
         const {id,charges}=m.site;
         if(defeated[id])won[id]=defeated[id];
         if(m.dead&&cooldowns[id]>state.time)respawn[id]=cooldowns[id]-state.time;
         if(remaining&&m.remaining!==charges)remaining[id]=m.remaining;
       }
-      try{localStorage.setItem(storeKey,JSON.stringify({...career?.snapshot(),bag,linked,origin:state.origin,defeated:won,respawn,remaining,deck:state.deck,
-        savedAt:Date.now(),worldSave:atlas?1:undefined,inheritedSeal:inherited,story:state.story,drawBag:state.drawBag,
+      const heroPayload={...career?.snapshot(),bag,linked,origin:state.origin,defeated:won,respawn,remaining,deck:state.deck,
+        savedAt:Date.now(),worldSave:atlas?1:undefined,story:state.story,drawBag:state.drawBag,
         camp:zone(),weapon:state.weapon,orbs:state.orbs,suppressed:state.suppressed,firstBreak:state.firstBreak,
         wholeGrowth:campaign?true:undefined,pending:state.drops.filter(d=>!d.kind&&d.qty>0).map(({source,qty,loot})=>({source,qty,loot})),
-        worldTier:state.worldTier,bestHit:state.bestHit}));}catch{}
+        worldEvents,eventPerks,heroBags:partyLedger?heroBags:undefined,
+        worldTier:state.worldTier,bestHit:state.bestHit};
+      try{
+        if(partyLedger)atlas.write(campaign,storeKey,heroPayload,{heroBags,worldEvents,eventPerks,...sharedOptions});
+        else localStorage.setItem(storeKey,JSON.stringify(heroPayload));
+      }catch{}
+    }
+    if(partyLedger&&saved.handoff)save();
+
+    function nearSwitchAnchor(){
+      const here=zone(),campPt=Coast.warps[here];
+      if(campPt&&Math.hypot(p.x-campPt[0],p.z-campPt[1])<=5.5)return true;
+      return Coast.waypoints.some(w=>w.home===here&&state.beacons?.[w.id]&&Math.hypot(p.x-w.x,p.z-w.z)<=5.5);
+    }
+    function switchHeroCheck(targetId){
+      if(!campaign||!campaign.roster.some(r=>r.id===targetId))return {ok:false,reason:"未知角色"};
+      if(targetId===campaign.hero)return {ok:false,active:true,reason:"当前已出战"};
+      if(trial||campaign.run||state.story.freePlay||!partyLedger)return {ok:true,unrestricted:true};
+      const info=partyInfo();
+      if(!info.unlocked.includes(targetId)){
+        return {ok:false,locked:true,reason:targetId==="ric"?"第二幕 · 前往尼布斯拉姆后登场":"第三幕 · 前往博洛伦后登场"};
+      }
+      if(!info.activeParty.includes(targetId)){
+        return {ok:false,locked:true,reason:info.phase===2?"十字集市汇合后可切换同行角色":info.phase===1?"前往尼布斯拉姆开启雷克章节":"特纳学院院长室汇合后可自由切换三人"};
+      }
+      if(career?.inCombat()||state.travel||state.fallenAt!=null){
+        return {ok:false,reason:"脱战后可在营地或已点亮引路信标旁切换"};
+      }
+      if(!nearSwitchAnchor()){
+        return {ok:false,reason:"需在营地或已点亮的引路信标旁切换同行角色"};
+      }
+      return {ok:true};
+    }
+    function requestSwitchHero(targetId,{freePlay=false}={}){
+      if(freePlay)state.story.freePlay=true;
+      const check=switchHeroCheck(targetId);
+      if(!check.ok){
+        if(check.reason)news(check.reason);
+        return check;
+      }
+      const maxHp=stats().maxHp;
+      const handoff=freePlay?null:{hero:targetId,zone:zone(),x:p.x,z:p.z,hpRatio:maxHp>0?p.hp/maxHp:1};
+      save(false,{nextHero:targetId,nextCamp:zone(),handoff});
+      if(typeof location!=="undefined"&&typeof location.assign==="function")campaign.select(targetId,!!trial);
+      return {ok:true,handoff};
     }
     function abandonSave(){resetting=true;}
     function resetSave(scope="hero") {
@@ -524,12 +602,32 @@ const Expedition = (() => {
       if(!canTravel(zoneId)&&!(trial&&gmPass))return false;
       const pt = Coast.warps[zoneId];
       if (!pt) return false;
+      if(partyLedger&&!trial&&!gmPass&&!state.story.freePlay){
+        if(zoneId==="guild"&&!state.story.act2Started&&defeated.chime>0){
+          state.story.act2Started=true;
+          if(campaign.hero!=="ric"){
+            save(false,{nextHero:"ric",nextCamp:"guild",handoff:null});
+            if(typeof location!=="undefined"&&typeof location.assign==="function"){
+              campaign.select("ric",false);return true;
+            }
+          }
+        }
+        if(zoneId==="plorant"&&!state.story.act3Started&&defeated.rift>0){
+          state.story.act3Started=true;
+          if(campaign.hero!=="haart"){
+            save(false,{nextHero:"haart",nextCamp:"plorant",handoff:null});
+            if(typeof location!=="undefined"&&typeof location.assign==="function"){
+              campaign.select("haart",false);return true;
+            }
+          }
+        }
+      }
       p.x = pt[0];
       p.z = pt[1];
       p.inv = 1.0;
       p.roll=0;
       endEncounters();
-      clearSpells();state.tracked=null;
+      clearSpells();
       state.shots = [];
       state.aim = null;
       fx("ring", p.x, p.z, { color: "#7dd3fc", radius: 3.4, life: 0.5 });
@@ -569,8 +667,7 @@ const Expedition = (() => {
     function removeOrb(i){
       if(i<0||i>=state.orbs.length)return;
       const [removed]=state.orbs.splice(i,1);
-      state.ejected=null;
-      // Keep pickups in flight attached to their own bead after a cast or overflow.
+      // Keep pickups in flight attached to their own bead after a cast.
       for(const e of state.effects)if(e.kind==="bead"&&e.slot>=i)e.slot=e.slot===i?-1:e.slot-1;
       return removed;
     }
@@ -637,16 +734,50 @@ const Expedition = (() => {
       save();return true;
     }
     function enqueue(element){
-      const out=state.orbs.length===state.orbCapacity?removeOrb(0):null;
+      if(state.orbs.length>=state.orbCapacity)return;
       state.orbs.push(element);
       state.orbSerial++;
-      state.ejected=out;
       return element;
+    }
+    function activeDeck(){
+      return state.deck.filter(i=>state.unlockedSkills[i]&&Rift.skills[i]);
+    }
+    function isDeadlocked(){
+      if(!campaign||state.orbs.length<state.orbCapacity)return false;
+      const equipped=activeDeck();
+      return equipped.length>0&&equipped.every(i=>missingOrbs(i).length>0);
+    }
+    function replaceDeadlockedOrb(element){
+      if(!isDeadlocked())return;
+      const equipped=activeDeck(),stock=counts();
+      const helped=equipped.filter(i=>element==="prism"||missingOrbs(i,stock).includes(element));
+      if(!helped.length)return;
+      helped.sort((a,b)=>missingOrbs(a,stock).length-missingOrbs(b,stock).length);
+      const needCount={};
+      for(const c of Rift.skills[helped[0]].cost)needCount[c]=(needCount[c]||0)+1;
+      const deckColors=new Set(equipped.flatMap(i=>Rift.skills[i].cost));
+      let victim=state.orbs.findIndex(c=>c!=="prism"&&!deckColors.has(c));
+      if(victim<0)victim=state.orbs.findIndex(c=>c!=="prism"&&!needCount[c]);
+      if(victim<0){
+        const tally={...stock};
+        victim=state.orbs.findIndex(c=>c!=="prism"&&tally[c]>(needCount[c]||0));
+      }
+      if(victim<0)return;
+      removeOrb(victim);
+      state.orbs.push(element);
+      state.orbSerial++;
+      return element;
+    }
+    function obtainOrb(element){
+      if(state.orbs.length<state.orbCapacity)return enqueue(element);
+      return replaceDeadlockedOrb(element);
     }
     function pool(){
       return elementNames.filter(e=>Rift.order.some(i=>unlockedSkills[i]&&Rift.skills[i].cost.includes(e)));
     }
     function draw(){
+      // A full rack must not spend the next shuffled bead unless all equipped cards are deadlocked.
+      if(state.orbs.length>=state.orbCapacity&&!isDeadlocked())return;
       const colors=pool();
       if(!colors.length)return;
       const copies=campaign?GrandeData.formulas.bagCopies:3;
@@ -667,10 +798,10 @@ const Expedition = (() => {
         }
       }
       const bead=bag.beads.pop();
-      if(bead)return enqueue(bead);
+      if(bead)return obtainOrb(bead);
     }
     function gainOrb(chance){
-      if(!chance||Math.random()>=chance)return;
+      if((state.orbs.length>=state.orbCapacity&&!isDeadlocked())||!chance||Math.random()>=chance)return;
       if(campaign)return draw();
       const weights=elementNames.map(e=>state.suppressed[e]>0?rules.formula.suppressWeight/100:1);
       if(!weights.some(Boolean))return;
@@ -678,23 +809,39 @@ const Expedition = (() => {
       while(i<2&&r>=weights[i])r-=weights[i++];
       return enqueue(elementNames[i]);
     }
-    function gainLabel(loot,n){
+    // Keep the compact reward glyphs and the accessible full description
+    // on the same units, including split rewards and diminishing returns.
+    function gainStats(loot,n){
       const g=rules.growth;
-      if(campaign&&loot==="mana")return "魔力 +"+ +(n*GrandeData.formulas.magicPerPoint).toFixed(4)+"%";
-      if(campaign&&loot==="focus")return "击溃力 +"+ +(n*GrandeData.formulas.breakPerPoint).toFixed(4);
-      if(campaign?.byReward[loot])return campaign.byReward[loot].stat+" +"+n;
-      if(campaign&&loot==="pearl")return "暴击值 +"+n;
-      if(campaign&&loot==="ember")return "超暴击值 +"+n;
       const val=key=>+(n*g[key]).toFixed(4);
       const speed=count=>g.silkMove*count/(1+g.silkDecay/100*count);
-      return {
-        salt:"攻击力 +"+val("salt"),bud:"生命 +"+val("bud"),dew:"回复 +"+val("dew")+"/秒",
-        silk:"移速 +"+ +(speed(bag.silk+n)-speed(bag.silk)).toFixed(2)+"% · 攻速 +"+val("silk")+"%",
-        bronze:"击溃力强化 +"+val("bronze")+"%",gale:"产珠 +"+val("orb")+"% · 攻速 +"+val("gale")+"%",
-        fault:"弱点增伤 +"+ +(val("fault")*100).toFixed(2)+"%",echo:"击溃增伤 +"+ +(val("echo")*100).toFixed(2)+"%",
-        pearl:"暴击率 +"+val("pearl")+"% · 暴击增伤 +"+CoastUnits.show("crit",val("crit"))+"%",
-        ember:"超暴击率 +"+val("ember")+"% · 超暴击增伤 +"+CoastUnits.show("super",val("super"))+"%"
-      }[loot];
+      const entry=(key,label,value=n,unit="")=>({key,label,value:"+"+value+unit});
+      if(campaign){
+        if(loot==="mana")return [entry("magic","魔力",+(n*GrandeData.formulas.magicPerPoint).toFixed(4),"%")];
+        if(loot==="focus")return [entry("poise","击溃力",+(n*GrandeData.formulas.breakPerPoint).toFixed(4))];
+        if(loot==="pearl")return [entry("crit","暴击值")];
+        if(loot==="ember")return [entry("superCrit","超暴击值")];
+        if(campaign.byReward[loot]){
+          const key={keen:"crit",dodge:"dodge",guard:"block",resist:"resist",swift:"speed"}[loot];
+          return [entry(key,campaign.byReward[loot].stat)];
+        }
+      }
+      switch(loot){
+        case "salt":return [entry("attack","攻击力",val("salt"))];
+        case "bud":return [entry("hp","生命",val("bud"))];
+        case "dew":return [entry("regen","回复",val("dew"),"/秒")];
+        case "silk":return [entry("speed","移速",+(speed(bag.silk+n)-speed(bag.silk)).toFixed(2),"%"),entry("haste","攻速",val("silk"),"%")];
+        case "bronze":return [entry("focus","击溃力强化",val("bronze"),"%")];
+        case "gale":return [entry("orb","产珠",val("orb"),"%"),entry("haste","攻速",val("gale"),"%")];
+        case "fault":return [entry("weakDamage","弱点增伤",+(val("fault")*100).toFixed(2),"%")];
+        case "echo":return [entry("breakDamage","击溃增伤",+(val("echo")*100).toFixed(2),"%")];
+        case "pearl":return [entry("crit","暴击率",val("pearl"),"%"),entry("critDamage","暴击增伤",CoastUnits.show("crit",val("crit")),"%")];
+        case "ember":return [entry("superCrit","超暴击率",val("ember"),"%"),entry("superDamage","超暴击增伤",CoastUnits.show("super",val("super")),"%")];
+        default:return [];
+      }
+    }
+    function gainLabel(loot,n){
+      return gainStats(loot,n).map(part=>part.label+" "+part.value).join(" · ");
     }
     function tagGain(loot,n){
       if(!n)return "";
@@ -708,12 +855,22 @@ const Expedition = (() => {
     function kill(m){
       if(m.dead)return;
       const group=m.group||[m],head=group[0],s=head.site;
-      if(state.tracked===m)state.tracked=group.find(b=>b!==m&&!b.dead)||null;
       m.dead=true;m.aggressive=false;m.warn=null;m.fall=state.time;
+      // Clear the last hostile immediately. A following dialogue may pause
+      // simulation on this tick. Audio can still fade under its own clock.
+      // Retreat and monster regeneration retain the full disengage timer.
+      if(campaign&&!m.site.resource&&!mobs.some(b=>!b.dead&&!b.site.resource&&b.aggressive)){
+        state.dangerUntil=state.time;
+      }
       state.shots=state.shots.filter(q=>q.source?q.source!==m:q.from!==m.site.id);
-      fx("release",m.x,m.z,{radius:m.site.size,color:Coast.resources[s.loot].color,life:.68});
+      fx("release",m.x,m.z,{radius:m.site.size,color:Coast.resources[s.loot]?.color||"#ffdf89",life:.68});
       if(group.some(b=>!b.dead)){
         m.awaitClear=true;
+        return;
+      }
+      if(head.eventMob){
+        for(const b of group){b.awaitClear=false;b.remaining=0;}
+        cooldowns[s.id]=Infinity;
         return;
       }
       const {qty}=reward(head);
@@ -837,8 +994,8 @@ const Expedition = (() => {
       if(m.site.regionSite)mechanics(m)?.afterHit?.(m,action,result,encounter);
       if(!m.hp){kill(m);return;}
       if(!m.maxSt||m.broken>0)return;
-      if(!basic){
-        m.waitForSkill=false;
+      if(!basic)m.waitForSkill=false;
+      if(!basic&&!action.shock){
         if(result.poise>0){
           m.red=Math.min(m.st,m.red+result.poise);
           m.heat=Math.max(m.heat,action.heat);
@@ -847,8 +1004,8 @@ const Expedition = (() => {
         m.red=Math.max(0,m.red-result.spent);
         if(!m.red)m.heat=0;
         m.st=Math.max(0,m.st-result.poise);
-        if(m.st<1e-7){cue.shatter=true;enterBreak(m);}
-        else if(action.dye){
+        if(m.st<=1e-7){cue.shatter=true;enterBreak(m);}
+        else if(basic&&action.dye){
           // The physical hit spends the previous red segment. The talisman
           // leaves its own mark available for the next sword strike.
           m.red=Math.min(m.st,m.red+action.dye*st.skillMult*st.skillBreakMult);
@@ -876,7 +1033,6 @@ const Expedition = (() => {
       if(!a||a.cancel||!state.running||!canCast(a.i)||!Number.isFinite(x+z))return false;
       const i=a.i,sk=career?career.api.activeSkill(i):Rift.skills[i],end=Rift.aim(sk,p,x,z);
       if(sk.id==="R01"||sk.id==="R02"){
-        switchWeapon("blade");
         state.fields=state.fields.filter(field=>field.sk.id!=="R01");
         state.effects=state.effects.filter(e=>e.kind!=="vortex"||e.sk?.id!=="R01");
         p.territory=p.domain=null;
@@ -905,7 +1061,7 @@ const Expedition = (() => {
       if(sk.barrier){
         p.barrierTime=sk.duration;
         if(sk.haste){p.haste=sk.haste;p.hasteTime=sk.duration;}
-        g.cue=fx("ward",p.x,p.z,{...cue,color:sk.tint,life:.86,n:5});
+        g.cue=fx("ward",p.x,p.z,{...cue,color:sk.tint,life:(sk.delay||0)+.74,n:5});
       }else if(sk.shape==="line"){
         // Launches share the cast's aim, stats and animation sockets. Each shot
         // sweeps its own segment and can hit a given opponent only once.
@@ -931,7 +1087,12 @@ const Expedition = (() => {
         o.launchX=p.x;o.launchZ=p.z;
         o.x=end.x;o.z=end.z;
         if(i===0)g.cue=fx("element-flight",p.x,p.z,{...cue,duration:sk.delay,life:sk.delay+.15});
-        if(sk.id==="R06")g.cue=fx("meteor",o.x,o.z,{...cue,index:0,delay:0,life:sk.delay});
+        if(sk.id==="R06"){
+          for(let j=0;j<(sk.hits||1);j++){
+            const delay=j*(sk.interval||0),drop=fx("meteor",o.x,o.z,{...cue,index:j,delay,life:delay+sk.delay});
+            if(!j)g.cue=drop;
+          }
+        }
         if(i===7&&sk.id!=="R06"||sk.burnPower!=null){
           const n=sk.hits||1;
           for(let j=0;j<n;j++){
@@ -1036,7 +1197,8 @@ const Expedition = (() => {
         if(sk.barrier){
           residue(o);
         }else if(vortex&&first){
-          fx("vortex",o.x,o.z,{...area,life:sk.duration||.4,launchX:o.launchX,launchZ:o.launchZ});
+          const span=((sk.hits||1)-1)*(sk.interval||0);
+          fx("vortex",o.x,o.z,{...area,life:Math.max(sk.duration||0,span+(span>(sk.duration||0)?.24:0),.4),launchX:o.launchX,launchZ:o.launchZ});
           residue(o);
         }else if(i===0){
           fx("element-hit",o.x,o.z,{...area,life:1.52});
@@ -1050,7 +1212,7 @@ const Expedition = (() => {
           const x=o.x+Math.sin(a)*offset,z=o.z+Math.cos(a)*offset;
           const radius=i===6?sk.radius:sk.radius*.42;
           if(i===6)fx("burn",o.x,o.z,{...area,life:sk.duration});
-          fx("blast",x,z,{...area,radius,life:i===6?1.18:.69,small:i===7,index:o.count,centerX:o.x,centerZ:o.z,extent:sk.radius});
+          fx("blast",x,z,{...area,radius,life:i===6?1.18:last?.69:Math.max(.69,(sk.interval||0)+.05),small:i===7,index:o.count,centerX:o.x,centerZ:o.z,extent:sk.radius});
           residue(o,x,z,radius);state.shake=Math.max(state.shake,i===6?.44:.16);
         }
         const burn=sk.burnPower!=null&&!first;
@@ -1234,7 +1396,7 @@ const Expedition = (() => {
       }
       if(!reachable(m))return;
       if(m.dead){
-        if(m.awaitClear||campaign&&!m.remaining||now<cooldowns[m.site.id])return;
+        if(m.eventMob||m.awaitClear||campaign&&!m.remaining||now<cooldowns[m.site.id])return;
         if(!m.remaining)m.remaining=m.site.charges||1;
         resetMob(m);m.dead=false;
       }
@@ -1449,7 +1611,13 @@ const Expedition = (() => {
     function basicHit(victim,w,y,swing,source=null,sheet=null){
       hit(victim,w,{swing,source,sheet,power:1+(source?.trick?.bonus||0)});
       const bead=gainOrb(sheet.orbChance);
-      if(bead)fx("bead",victim.x,victim.z,{y,bead,slot:state.orbs.length-1,life:.34});
+      if(bead){
+        fx("bead",victim.x,victim.z,{y,bead,slot:state.orbs.length-1,life:.34});
+        if(state.frenzyUntil>state.time){
+          const extra=obtainOrb("prism")||obtainOrb(Rift.palette[0]);
+          if(extra)fx("bead",victim.x,victim.z,{y:y+.28,bead:extra,slot:state.orbs.length-1,life:.38});
+        }
+      }
     }
     // Sweep the same three segments as the visible ricochet. A fixed step
     // can straddle a bounce, so finish one leg before starting the next.
@@ -1632,7 +1800,7 @@ const Expedition = (() => {
           state.drops.splice(i, 1);
           if(!drop.qty)continue;
           const before=stats(), increase=gainLabel(drop.loot,drop.qty);
-          bag[drop.loot]+=drop.qty;
+          grantBag(drop.loot,drop.qty);
           const after=stats();
           if(drop.loot==="bud"){
             p.hp=Math.min(after.maxHp,p.hp+after.maxHp-before.maxHp);
@@ -1673,7 +1841,172 @@ const Expedition = (() => {
       }
 
       career?.step(dt);
+      tickWorldEvents();
+      if(partyLedger&&!trial&&!state.story.freePlay){
+        const curZone=zone();
+        if(curZone==="guild"&&!state.story.act2Started&&defeated.chime>0){
+          state.story.act2Started=true;
+          if(campaign.hero!=="ric"){
+            save(false,{nextHero:"ric",nextCamp:"guild",handoff:null});
+            if(typeof location!=="undefined"&&typeof location.assign==="function"){campaign.select("ric",false);return;}
+          }
+        }
+        if(curZone==="plorant"&&!state.story.act3Started&&defeated.rift>0){
+          state.story.act3Started=true;
+          if(campaign.hero!=="haart"){
+            save(false,{nextHero:"haart",nextCamp:"plorant",handoff:null});
+            if(typeof location!=="undefined"&&typeof location.assign==="function"){campaign.select("haart",false);return;}
+          }
+        }
+      }
       ageEffects();
+    }
+    const worldEventMap=new Map((Coast.worldEvents||[]).map(e=>[e.id,e]));
+    function worldEventStatus(id){
+      const ev=worldEventMap.get(id);
+      if(!ev)return null;
+      if(state.activeEvent?.id===id){
+        return {id,ev,active:true,done:!!worldEvents[id],ready:false,
+          remaining:state.activeEvent.endsAt?Math.max(0,state.activeEvent.endsAt-state.time):null,
+          label:ev.kind==="trial"?"试炼进行中 · "+ev.name:"奇遇进行中 · "+ev.name};
+      }
+      if(ev.kind==="adventure"){
+        const done=!!worldEvents[id];
+        return {id,ev,done,hidden:done,ready:!done&&!state.activeEvent,label:"奇遇 · "+ev.name};
+      }
+      if(ev.kind==="purifier"){
+        const done=!!worldEvents[id];
+        return {id,ev,done,hidden:false,ready:!done,label:done?"已点亮 · "+ev.name:"点亮 · "+ev.name};
+      }
+      const cd=Math.max(0,(state.altarCooldowns[id]||0)-state.time);
+      if(ev.kind==="altar"){
+        return {id,ev,done:!!worldEvents[id],cooldown:cd,ready:cd<=0,
+          label:cd>0?`充能 ${Math.ceil(cd)}s · ${ev.name}`:`激活 · ${ev.name}`};
+      }
+      const done=!!worldEvents[id];
+      return {id,ev,done,cooldown:cd,ready:cd<=0&&!state.activeEvent,
+        label:cd>0?`冷却 ${Math.ceil(cd)}s · ${ev.name}`:(done?"再战 · ":"开启试炼 · ")+ev.name};
+    }
+    function clearEventMobs(eventId){
+      for(let i=mobs.length-1;i>=0;i--){
+        if(mobs[i].eventMob===eventId){
+          const victim=mobs[i];
+          state.shots=state.shots.filter(q=>q.source!==victim&&q.from!==victim.site.id);
+          mobs.splice(i,1);
+        }
+      }
+    }
+    function spawnEventMobs(ev){
+      const spec=ev.spawns,count=spec.count||1,spawned=[];
+      for(let k=0;k<count;k++){
+        const angle=k*2*Math.PI/count+.35,rad=count===1?1.8:2.65;
+        let x=ev.x+Math.sin(angle)*rad,z=ev.z+Math.cos(angle)*rad;
+        if(!Coast.walkable(x,z,true)||!Coast.clear(ev,{x,z})){x=ev.x;z=ev.z;}
+        const site={
+          id:ev.id+"-mob-"+k,home:ev.home,zone:1,stage:1,role:"supply",
+          loot:"salt",amount:0,charges:1,respawn:9999,recharge:9999,
+          defense:Coast.monsterDefense,moveSpeed:4.35,interval:1.35,windup:.22,
+          ranged:false,reach:3.3,notice:14,heavyMult:spec.heavyMult||2,
+          heavyCd:spec.heavyCd||4.5,warning:spec.warning||.75,
+          ...spec,x,z
+        };
+        const m={site,eventMob:ev.id,phase:k*1.3,dead:false,dir:Math.atan2(p.x-x,p.z-z),remaining:1,used:0};
+        resetMob(m);
+        if(!site.resource){
+          m.aggressive=true;
+          state.dangerUntil=Math.max(state.dangerUntil,state.time+rules.combat.disengageTime);
+        }
+        mobs.push(m);
+        spawned.push(m);
+      }
+      return spawned;
+    }
+    function interactWorldEvent(id){
+      const status=worldEventStatus(id);
+      if(!status||state.fallenAt!=null||state.aim||state.travel)return false;
+      const {ev}=status;
+      if(ev.kind==="altar"){
+        if(!status.ready){news(status.label);return false;}
+        state.frenzyUntil=state.time+(ev.duration||45);
+        state.altarCooldowns[id]=state.time+(ev.cooldown||180);
+        obtainOrb("prism");
+        fx("ring",ev.x,ev.z,{color:"#d896ff",radius:3.6,life:.65});
+        if(!worldEvents[id]){
+          worldEvents[id]=true;
+          grantBag(ev.firstLoot,ev.firstQty);
+          const gainText=gainLabel(ev.firstLoot,ev.firstQty);
+          pushBanner("元素狂热激活 · 45秒","移速 +15% · 普攻额外产虹珠 · 首通 "+gainText);
+          fx("number",p.x,p.z,{text:"首通 "+gainText,color:"#ffe399",size:16,life:1.3});
+        }else{
+          news("✦ 元素狂热 45s · 移速 +15% · 普攻必额外产虹珠");
+        }
+        cacheKey=null;save();
+        return {ok:true,kind:"altar"};
+      }
+      if(ev.kind==="purifier"){
+        if(!status.ready){news("大型净雾导魔塔已常驻运行 · 周围 11m 紫雾清朗");return false;}
+        worldEvents[id]=true;
+        eventPerks[ev.perkKey]=ev.perkValue;
+        cacheKey=null;
+        fx("ring",ev.x,ev.z,{color:"#6ef7d4",radius:ev.clearRadius||11,life:.95});
+        pushBanner("大型净雾导魔塔已点亮","周围 11m 永久净化 · 首通奖励："+ev.perkLabel);
+        save();
+        return {ok:true,kind:"purifier",lines:ev.lines||null};
+      }
+      if(!status.ready){
+        if(status.cooldown>0)news(status.label);
+        else if(state.activeEvent)news("请先完成当前事件挑战");
+        return false;
+      }
+      const spawned=spawnEventMobs(ev);
+      state.activeEvent={id:ev.id,kind:ev.kind,ev,mobs:spawned,endsAt:ev.duration?state.time+ev.duration:0};
+      fx("ring",ev.x,ev.z,{color:ev.kind==="trial"?"#ff9666":"#ffd97d",radius:3.5,life:.6});
+      if(ev.kind==="trial")news("⚔ 试炼开启 · 限时 "+ev.duration+" 秒清剿狂暴兽潮！");
+      return {ok:true,kind:ev.kind,lines:ev.intro||null};
+    }
+    function tickWorldEvents(){
+      for(let i=mobs.length-1;i>=0;i--){
+        const m=mobs[i];
+        if(m.eventMob&&m.dead&&m.eventMob!==state.activeEvent?.id&&state.time-(m.fall??state.time)>.45){
+          mobs.splice(i,1);
+        }
+      }
+      const cur=state.activeEvent;
+      if(!cur)return;
+      if(cur.mobs.every(m=>m.dead)){
+        const {id,kind,ev,endsAt}=cur;
+        state.activeEvent=null;
+        if(kind==="adventure"){
+          worldEvents[id]=true;
+          state.orbCapacity=calcOrbCapacity();
+          state.orbSerial++;
+          obtainOrb("prism");
+          pushBanner("城邦奇遇完成 · 元素珠槽上限 +1","全队珠槽容量已永久提升至 "+state.orbCapacity+" 格");
+          if(ev.outro?.length)state.pendingEventStory={id:"outro-"+id,lines:ev.outro};
+          save();
+        }else if(kind==="trial"){
+          state.altarCooldowns[id]=state.time+90;
+          if(!worldEvents[id]){
+            worldEvents[id]=true;
+            eventPerks[ev.perkKey]=ev.perkValue;
+            cacheKey=null;
+            pushBanner("古战试炼突破！","首通永久奖励 · "+ev.perkLabel);
+            fx("number",p.x,p.z,{text:ev.perkLabel,color:"#ffdf89",size:17,life:1.5});
+          }else{
+            const elapsed=Math.max(.1,(ev.duration||35)-Math.max(0,endsAt-state.time));
+            news("试炼完成 · 用时 "+elapsed.toFixed(1)+" 秒");
+          }
+          save();
+        }
+        return;
+      }
+      if((cur.endsAt>0&&state.time>=cur.endsAt)||state.fallenAt!=null||dist(p,cur.ev)>34){
+        clearEventMobs(cur.id);
+        state.activeEvent=null;
+        if(state.fallenAt==null){
+          news(cur.kind==="trial"?"试炼超时未清完 · 可随时重新挑战古碑":"事件脱离范围 · 可返回重新触发");
+        }
+      }
     }
     function ageEffects(){
       for (const e of state.effects) e.t = state.time-e.at;
@@ -1702,13 +2035,13 @@ const Expedition = (() => {
       recover() { p.hp=stats().maxHp; p.rollCd=p.orbCd=p.shotCd=p.dodgeCd=0; },
       addOrb(e) {
         if (!elementNames.includes(e)&&!(campaign&&e==="prism")) return false;
-        enqueue(e); return true;
+        return !!enqueue(e);
       },
       fillOrbs() {
         const stock=counts();
         while (state.orbs.length<state.orbCapacity) {
           const e=elementNames.reduce((a,b)=>stock[a]<=stock[b]?a:b);
-          state.orbs.push(e); stock[e]++;
+          enqueue(e); stock[e]++;
         }
       },
       emptyOrbs() { while(state.orbs.length)removeOrb(state.orbs.length-1); },
@@ -1770,9 +2103,9 @@ const Expedition = (() => {
         p.dirX=(m.x-p.x)/span;p.dirZ=(m.z-p.z)/span;
         Object.assign(flags,{freeCast:true,stopBasic:false,freezeFoes:true});
         this.unlockCards();equip(Rift.starter,0);
-        switchWeapon(campaign?.ric?"spear":"wand");state.previousWeapon="blade";
+        if(!campaign){switchWeapon("wand");state.previousWeapon="blade";}
         state.shots=[];state.events=[];state.banners=[];
-        news("1 "+Rift.skills[Rift.starter].name+"　→　X "+(campaign?.haart?"切星摆":"切剑")+"　→　击溃后 Z 切回　→　1");
+        news("1 "+Rift.skills[Rift.starter].name+"　→　普攻击溃　→　1");
       },
       openGate() {
         for (const site of seals) {
@@ -1818,7 +2151,8 @@ const Expedition = (() => {
       }
     } : null;
     return {...career?.api,state,gm,harbor,stats,preview,weapons,applyBalance,ownsWeapon,switchWeapon,opened,save,resetSave,abandonSave,warpToZone,roll,drive,begin,cast,aimVector,equip,unequip,
-      pool,canCast,counts,orbSlots,missingOrbs,target,step,news,canTravel,canDrive,available,currentHunt,objective,reward,gainLabel,tagGain,zone};
+      partyInfo,activeParty,nearSwitchAnchor,switchHeroCheck,requestSwitchHero,worldEventStatus,interactWorldEvent,
+      pool,canCast,counts,orbSlots,missingOrbs,target,step,news,canTravel,canDrive,available,currentHunt,objective,reward,gainStats,gainLabel,tagGain,zone};
   }
   return {create};
 })();

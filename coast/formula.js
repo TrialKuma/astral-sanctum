@@ -27,7 +27,7 @@ function createCombatTable(){
     dye:"普攻削韧后追加染色，受魔力和技能染色效率影响",haste:"障壁生效后，只加快佩剑普攻",
     recharge:"当日还可挑战时的重生间隔，用尽后跨日恢复",respawn:"旧版重生间隔",
     hitStop:"命中时的短暂停顿",minInterval:"攻速成长后的间隔下限",minFlight:"近距离射击也保留飞行时间",
-    windupCap:"前摇最多占本次攻击间隔的比例",swapDelay:"换武器打断前摇后的最长等待",
+    windupCap:"前摇最多占本次攻击间隔的比例",swapDelay:"领域切换攻击形态时的最长等待",
     flickTime:"只统计这段时间内的摇杆净位移",flickDistance:"同一次拖动只能触发一次翻滚",aimReach:"越大，瞄准到最远需要的拖距越长",
     aimTime:"100% 为正常速度",rollTime:"翻滚期间免伤",rollExtra:"翻滚结束后继续免伤",hurtGrace:"受击后短暂无敌",
     hp:"升阶前的基础值",poise:"击溃槽上限",power:"敌人的单次普通攻击",amount:"击败一次获得的基础数量",
@@ -64,7 +64,9 @@ function createCombatTable(){
     if(k==="skillMult")label="魔力加成";
     if(k==="skillMult")hint=weapon?"武器提供的魔力，装备期间生效":"角色魔力，提高技能伤害和染色量";
     if(card&&(k==="baseDamage"||k==="breakPower")){
-      label="Lv.1 "+label;hint=k==="breakPower"?"每段染色基础值，另计成长与魔力":"每段攻击基础值，另计成长与魔力";
+      const shock=k==="breakPower"&&!!Rift.skills[Rift.index(id)]?.shock;
+      if(shock){label="震荡系数";unit="%";}
+      label="Lv.1 "+label;hint=k==="breakPower"?(shock?"每段按角色击溃力百分比直接削槽":"每段染色基础值，另计成长与魔力"):"每段攻击基础值，另计成长与魔力";
     }
     if(id.startsWith("site/")){
       if(k==="moveSpeed")hint="追击时的移动速度";
@@ -293,6 +295,7 @@ function createFormulaEditor({table,game,nav,params,output,read}){
     }
     ledger+=label("未取整面板",n(r.panel))+label("防御后保留",action.ignoreDefense?"无视防御":pct(r.defenseFactor));
     if(basic)ledger+=label("击溃力",n(r.bp))+label("红槽 / 黄槽削减",`${n(Rift.resolveDamage(st,action,{red:Infinity}).poise)} / ${n(panel.hit.poise)}`);
+    else if(action.shock)ledger+=label("震荡系数 / 全中削韧",`${n(action.breakPower)}% / ${n(closed.poise)}`);
     else ledger+=label("卡片击溃力 / 全中染色",`${n(action.breakPower)} / ${n(closed.poise)}`);
     if(action.brokenBonus||action.extra?.exploit)ledger+=label("本技能对击溃目标额外倍率","×"+n(r.punishFactor));
     if(action.barrier)ledger+=label("障壁 · 减伤 "+n(data.formula.barrierReduction)+"%",n(action.duration)+" 秒");
@@ -317,7 +320,7 @@ function createFormulaEditor({table,game,nav,params,output,read}){
       equation("实际前摇 · 秒",n(Math.min(st.weapon.windup,st.attackInterval*data.formula.windupCap/100)));
     if(state.group==="poise")calc=equation("普攻 · 击溃力 × 强化后的系数",`${n(st.breakPower)} × ${n(st.poiseEff)} ＝ ${n(st.breakPower*st.poiseEff)}`)+
       (basic?equation("红槽 / 黄槽效率",`${pct(st.redRate)} / ${pct(st.goldRate)}`):
-        equation("技能 · 首段染色",`${n(r.bp)} × ${n(st.skillMult)} × ${n(st.skillBreakMult)} × ${n(st.poiseEff)} × ${n(closed.hit.affinity==="weak"?1+(action.extra.weakBreak||0)/100:1)} → ${n(closed.hit.poise)}`));
+        equation(action.shock?"震荡 · 首段削韧预算":"技能 · 首段染色",`${n(r.bp)} × ${n(st.skillMult)} × ${n(st.skillBreakMult)} × ${n(st.poiseEff)} × ${n(closed.hit.elementFactor*(closed.hit.affinity==="weak"?1+(action.extra.weakBreak||0)/100:1))} → ${n(closed.hit.budget)}`));
     lines.innerHTML=`<h3>属性来源 <small>${action.name}</small></h3>`+ledger+`<button data-expand-math>${lines.classList.contains("expanded")?"收起明细":"展开全部明细"}</button>`;
     output.innerHTML=calc;
   }

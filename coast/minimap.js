@@ -1,5 +1,90 @@
 "use strict";
 
+// Both map scales use the same visual language. Local points are a drawing
+// layer only: dragging the chart over a monster always pans the map.
+const CoastMapPoints=(()=>{
+  function tier(site){
+    if(site.isBoss||site.leader||site.seal||site.type==="warden")return 3;
+    if(site.elite)return 2;
+    return site.resource?0:1;
+  }
+  function paint(c,x,y,kind,unit){
+    const outline="#10202b",r=[3,3.9,6,8.3][kind]*unit;
+    c.save();c.translate(x,y);
+    c.strokeStyle=outline;c.lineJoin="round";c.lineWidth=unit*1.65;
+    c.fillStyle=["#e5dcbe","#ed8975","#ffb471","#ffe099"][kind];
+    function shape(points){
+      c.beginPath();
+      for(let i=0;i<points.length;i+=2)c.lineTo(r*points[i],r*points[i+1]);
+      c.closePath();c.stroke();c.fill();
+    }
+    if(kind===0)shape([0,-1,.78,0,0,1,-.78,0]);
+    else if(kind===1){
+      c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.stroke();c.fill();
+    }else if(kind===2){
+      shape([-1,-.34,0,-1,1,-.34,1,.17,0,-.37,-1,.17]);
+      shape([-1,.5,0,-.07,1,.5,1,1,0,.48,-1,1]);
+    }else{
+      shape([-1,-.54,-.45,-.04,0,-.96,.45,-.04,1,-.54,.72,.66,-.72,.66]);
+      c.fillStyle=outline; c.fillRect(-r*.56,r*.28,1.12*r,.14*r);
+    }
+    c.restore();
+  }
+  function paintEvent(c,x,y,kind,done,unit){
+    const r=6.8*unit;
+    c.save();c.translate(x,y);
+    c.strokeStyle="#0d1e28";c.lineJoin="round";c.lineWidth=unit*1.55;
+    c.fillStyle=done?"#82bba9":kind==="adventure"?"#ffe07d":kind==="altar"?"#d79eff":kind==="purifier"?"#6ef7d4":"#ff9c6b";
+    c.beginPath();
+    const pts=kind==="adventure"?[0,-1.15,.34,-.34,1.15,0,.34,.34,0,1.15,-.34,.34,-1.15,0,-.34,-.34]:
+      kind==="altar"?[0,-1.15,.76,-.22,.76,.52,0,1.12,-.76,.52,-.76,-.22]:
+      [-.68,.95,-.56,-.64,0,-1.15,.56,-.64,.68,.95];
+    for(let i=0;i<pts.length;i+=2)c.lineTo(r*pts[i],r*pts[i+1]);
+    c.closePath();c.stroke();c.fill();
+    c.restore();
+  }
+  function draw(canvas,game,project,placed,width,height,scale){
+    if(!canvas)return;
+    const ratio=Math.min(2,window.devicePixelRatio||1);
+    const w=Math.round(width*ratio),h=Math.round(height*ratio);
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+    const c=canvas.getContext("2d");
+    c.setTransform(ratio,0,0,ratio,0,0);
+    c.clearRect(0,0,width,height);
+    const bands=[[],[],[],[]],s=game.state;
+    const unit=Math.min(1.25,(width<480?.84:1)+.09*(scale-1));
+    for(const ev of Coast.worldEvents||[]){
+      if(ev.home!==s.localZone)continue;
+      const done=!!s.worldEvents?.[ev.id];
+      if(ev.kind==="adventure"&&done)continue;
+      const pt=project(ev.x,Coast.floor(ev.x,ev.z)+.5,ev.z);
+      if(pt.x<0||pt.x>width||pt.y<0||pt.y>height)continue;
+      paintEvent(c,pt.x,pt.y,ev.kind,done,unit);
+      placed.push({x:pt.x,y:pt.y,r:7.5*unit,w:7.5*unit});
+    }
+    for(const head of s.mobs){
+      if(head.member||head.site.home!==s.localZone)continue;
+      const m=game.available(head)?head:head.group?.find(game.available);
+      if(!m)continue;
+      const pt=project(m.x,Coast.floor(m.x,m.z)+.3,m.z);
+      if(pt.x<0||pt.x>width||pt.y<0||pt.y>height)continue;
+      bands[tier(head.site)].push(pt);
+    }
+      // Never move a point into the next street just to fit an icon. Reveal
+      // occluded lower tiers as the player zooms in.
+      for(let k=3;k>=0;k--)for(const pt of bands[k]){
+      const r=[3.6,4.6,7.4,9.6][k]*unit;
+      // At island scale leave negative space between encounters. Small
+      // harvest diamonds fill in as the player zooms down to street level.
+      const gap=1+Math.max(0,2-scale)*[15,8,4,2][k];
+      if(placed.some(v=>(v.x-pt.x)**2+(v.y-pt.y)**2<(r+(v.r??14)+gap)**2))continue;
+      paint(c,pt.x,pt.y,k,unit);
+      placed.push({x:pt.x,y:pt.y,r,w:r});
+    }
+  }
+  return {tier,paint,paintEvent,draw};
+})();
+
 // A local chart in world metres. Keep a single piece of terrain in memory,
 // independent of the WebGL scene, camera zoom and the size of the world.
 function makeMiniChart(){
@@ -136,7 +221,7 @@ function makeMinimap(canvas,view){
     c.restore();
   }
   function draw(game,now,bend){
-    const s=game.state,p=s.player,goal=s.tracked||s.guide;
+    const s=game.state,p=s.player,goal=s.guide;
     const elapsed=now-last;
     if(s===owner&&tracking===goal&&elapsed<160){
       if(elapsed<32||px===p.x&&pz===p.z&&dx===p.dirX&&dz===p.dirZ)return;
@@ -164,10 +249,12 @@ function makeMinimap(canvas,view){
       if(!m||m===goal||m.site===goal?.site||m.group?.includes(goal))continue;
       const a=(m.x-px)*unit,b=(m.z-pz)*unit;
       if(!near(a,b))continue;
-      const site=m.site;
-      if(site.resource)circle(a,b,1.6,"#f0e0b5","#1c3339",.8);
-      else if(site.isBoss||site.leader||site.elite)jewel(a,b,4.2,"#ff8069");
-      else circle(a,b,2.35,"#ff7967","#491f2c",1);
+      const tier=CoastMapPoints.tier(m.site);
+      // North rotates with the terrain projection, but crowns stay upright.
+      if(tier>=2){
+        c.save();c.translate(a,b);c.rotate(-yaw);
+        CoastMapPoints.paint(c,0,0,tier,.62);c.restore();
+      }else CoastMapPoints.paint(c,a,b,tier,.58);
     }
     for(const n of Prologue.npcs){
       const a=(n.x-px)*unit,b=(n.z-pz)*unit;
@@ -177,6 +264,15 @@ function makeMinimap(canvas,view){
       const a=(w.x-px)*unit,b=(w.z-pz)*unit;
       if(!near(a,b))continue;
       jewel(a,b,4.6,s.beacons[w.id]?"#68ffeb":"#acbfc5");
+    }
+    for(const ev of Coast.worldEvents||[]){
+      const done=!!s.worldEvents?.[ev.id];
+      if(ev.kind==="adventure"&&done)continue;
+      const a=(ev.x-px)*unit,b=(ev.z-pz)*unit;
+      if(!near(a,b))continue;
+      c.save();c.translate(a,b);c.rotate(-yaw);
+      CoastMapPoints.paintEvent(c,0,0,ev.kind,done,.56);
+      c.restore();
     }
     if(goal){
       const a=(goal.x-px)*unit,b=(goal.z-pz)*unit,d=Math.hypot(a,b);

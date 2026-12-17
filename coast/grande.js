@@ -16,11 +16,20 @@ for(const r of globalThis.GrandeWorld?.regions.values()||(globalThis.GrandeRegio
 // Physical animation and VFX channels are stable. Card IDs and the order in
 // the player's book belong to the hero, never to the animation channel.
 function makeCampaign(fromURL,runId,loadout,rehearsal=false){
+  // A named playtest can follow both chapters without touching ordinary slots
+  // or importing custom balance settings into a default-value run.
+  const run=typeof runId==="string"&&/^[a-z0-9_-]{1,32}$/i.test(runId)?runId:"";
+  // Preview links stay isolated from the ordinary campaign journal.
+  const kit=["dual","full"].includes(loadout)?loadout:"";
   const destination=globalThis.GrandeRegion?.id;
   const crossing=typeof location!=="undefined"&&new URLSearchParams(location.search).get("travel")==="1";
   const joined=!!globalThis.GrandeWorld;
+  if(joined&&!fromURL&&!destination&&!rehearsal){
+    const remembered=globalThis.GrandeWorld.currentHero(run,kit);
+    if(remembered)fromURL=remembered;
+  }
   const haart=joined?fromURL==="haart"||!fromURL&&destination==="plorant":
-    destination==="plorant"?(!crossing||fromURL==="haart"):destination==="north-ebisdo"&&fromURL==="haart";
+    destination==="plorant"?(!crossing||fromURL==="haart"):(destination==="north-ebisdo"||rehearsal)&&fromURL==="haart";
   // The combat gallery uses its own flat practice stage, never a region save.
   const region=rehearsal?undefined:globalThis.GrandeRegion;
   const roster=[
@@ -30,27 +39,24 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   ];
   const heroes=["knibbs","ric"];
   const hero=haart?"haart":heroes.includes(fromURL)?fromURL:"knibbs";
-  const ric=hero==="ric",home=region?.id||(ric?"guild":"port");
+  const ric=hero==="ric",home=region?.id||(haart?"plorant":ric?"guild":"port");
   const gate=joined?(haart?"pl-giant":ric?"rift":"chime"):region?.gate||(ric?"rift":"chime");
   const title=roster.find(r=>r.id===hero).name;
-  const primary=ric?"blade":"wand",secondary=ric?"spear":"blade";
-  // A named playtest can follow both chapters without touching ordinary slots
-  // or importing custom balance settings into a default-value run.
-  const run=typeof runId==="string"&&/^[a-z0-9_-]{1,32}$/i.test(runId)?runId:"";
-  // A direct chapter visit can preview equipment without writing unlocks or
-  // defeating any of the quest targets in either campaign save.
-  const kit=["dual","full"].includes(loadout)?loadout:"";
+  const primary=ric?"blade":"wand";
   const prefixFor=area=>"astral-grande-v7-"+(area?"region-"+area+"-":"")+(kit?"preview-"+kit+"-":"")+(run?"play-"+run+"-":"");
   const primaryArea=id=>id==="haart"?"plorant":"";
   const prefix=prefixFor(joined?primaryArea(hero):region?.id);
   const slotKey=(id,area=joined?primaryArea(id):region?.id)=>prefixFor(area)+id+"-save";
   function saveKeys(all){
     const ids=all?[...heroes,"haart"]:[hero];
-    return ["","plorant","north-ebisdo"].flatMap(area=>ids.map(id=>slotKey(id,area)));
+    const keys=["","plorant","north-ebisdo"].flatMap(area=>ids.map(id=>slotKey(id,area)));
+    if(all&&joined)keys.push(globalThis.GrandeWorld.worldSlot(run,kit));
+    return keys;
   }
   function pageLink(page,id=hero,area=region){
     const visit=crossing||joined&&area&&!haart;
-    return "./"+page+".html?hero="+id+(visit?"&travel=1":"")+(area?"&region="+area.id:"")+
+    const survey=area?area.id:id==="haart"&&page!=="index"?"plorant":"";
+    return "./"+page+".html?hero="+id+(visit?"&travel=1":"")+(survey?"&region="+survey:"")+
       (run?"&run="+run:"")+(kit?"&kit="+kit:"");
   }
   // Resume the selected hero's own journal. An expedition can share a hero's
@@ -58,8 +64,8 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   function heroLink(id,trial=false){
     if(!roster.some(r=>r.id===id)||id===hero)return null;
     const url=new URL(location.href);
-    let area=id==="haart"?"plorant":"",last=0,linked=false;
-    if(!trial)for(const key of ["","plorant","north-ebisdo"]){
+    let area=joined?"":id==="haart"?"plorant":"",last=0,linked=false;
+    if(!trial&&!joined)for(const key of ["","plorant","north-ebisdo"]){
       if(!key&&id==="haart")continue;
       try{
         const journal=JSON.parse(localStorage.getItem(slotKey(id,key)));
@@ -71,7 +77,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     for(const k of ["visit","region","travel"])url.searchParams.delete(k);
     url.searchParams.set("hero",id);
     if(area)url.searchParams.set("region",area);
-    if(linked||(area==="plorant"&&id!=="haart"))url.searchParams.set("travel","1");
+    if(!joined&&(linked||(area==="plorant"&&id!=="haart")))url.searchParams.set("travel","1");
     url.hash=trial?"trial":"play";
     return url.href;
   }
@@ -85,7 +91,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   const storage=prefix+hero+"-",preferences=CoastTables.prefs(storage);
   const weapons={};
   function refreshWeapons(){
-    for(const r of Object.values(GrandeData.weapons))if(r.hero===hero)weapons[r.slot]=CoastTables.weapon(r,GrandeData.formulas);
+    for(const r of Object.values(GrandeData.weapons))if(r.hero===hero&&r.slot===primary)weapons[r.slot]=CoastTables.weapon(r,GrandeData.formulas);
   }
   refreshWeapons();
   function cards(base,mods){
@@ -104,7 +110,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     const port=list[0];
     Object.assign(port,{name:"南埃比斯度",icon:"南",x:-158,z:242,rx:210,rz:164,
       camp:portPoint(port.camp),hill:[-88,-46,4.7,44],
-      text:"潮鸣浅滩 · 回收散落在东西两湾的源质残片，击退北崖巨蟹，打通前往联合工会的西北关道。"});
+      text:"潮鸣浅滩 · 查明外湾漏货真相，平息东西两湾受惊巨兽，打通前往联合工会的西北关道。"});
     port.trails=port.trails.map(path=>path.map(p=>p==="camp"?p:portPoint(p)));
     port.trails.push([[-90,-76],[-130,-98]],[[92,-62],watch],
       [[-104,42],[-137,53],[-163,26],[-162,-10],[-125,-35],[-98,-20]],
@@ -164,7 +170,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     for(const id of ["dock-salt","harbor-bellcrab","north-snail","west-line-0"])at(id,{loot:"salt",amount:1});
     at("east-snail",{loot:"dew",amount:1});
     at("west-pack",{heavyCd:5,leader:true});
-    at("east-pack",{type:"shell",kind:"brute",name:"古礁岩甲兽",leader:true,pattern:"slam",weapon:ric?undefined:"blade"});
+    at("east-pack",{type:"shell",kind:"brute",name:"古礁岩甲兽",leader:true,pattern:"slam"});
     at("chime",{type:"dockCrab",kind:"bellcrab",name:"浅滩镇关兽·鸣钟巨蟹",ranged:false,special:"slam",reach:3.8,heavyCd:4.1,warning:.78,weapon:undefined});
     // Fixed survey anchors also seed the scenery. Playable positions are set after the survey.
     const pier={"harvest-0":[13.4,93.9],"harvest-1":[19.5,94.6],"harvest-2":[16,87],
@@ -180,7 +186,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     }
     // Local stock, patrols and named encounters.
     const props={
-      crate:["封魔晶石货箱","salt"],barrel:["橡木酒桶","salt"],lamp:["源质魔导路灯","bud"],amethyst:["紫晶簇","bud"],canister:["水幕凝露补给罐","dew"]
+      crate:["封魔晶石货箱","salt"],barrel:["橡木酒桶","salt"],lamp:["魔导路灯","bud"],amethyst:["紫晶簇","bud"],canister:["水幕凝露补给罐","dew"]
     };
     // Keep breakable HP with each supply when moving it between streets.
     const nodes=[
@@ -202,7 +208,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     }
     patrols.forEach((skin,i)=>patrol("patrol-"+i,skin,...plan.patrols[i],{loot:i===13?"dew":i%2?"bud":"salt"}));
     patrol("alley","thug",...west,{leader:true,size:1.38});
-    patrol("market","clock",...market,{leader:true,weapon:ric?"spear":undefined,size:1.46});
+    patrol("market","clock",...market,{leader:true,size:1.46});
     patrol("stairs","guard",...plan.stairs,{leader:true,size:1.45});
     patrol("rift","rift",...plan.rift,{isBoss:true,size:1.92,pattern:"boss_star",heavyCd:4.5,warning:.86});
     // Each spur has an approach reward, a choice of fights and a landmark.
@@ -217,7 +223,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     ];
     for(const [id,x,z,loot,value] of growing){
       plant("port","vein-"+id,x,z,z< -70?165:z<0?102:62,loot,value);
-      at("vein-"+id,{name:byReward[loot]?.name||"源质晶簇"});
+      at("vein-"+id,{name:byReward[loot]?.name||"魔晶簇"});
     }
     const cliffs=[
       ["ridge","deer",-109,-35,"mana",3],
@@ -267,7 +273,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     for(const s of sites){
       delete s.unlockSkill;
       if(rewards[s.id]!=null)s.unlockSkill=rewards[s.id];
-      if(s.home==="wood")delete s.weapon;
+      delete s.weapon;
       if(s.role==="reef"&&!s.resource&&s.home==="wood")s.leader=true;
       if(s.isBoss||s.leader){
         s.firstOnly=true;
@@ -308,7 +314,80 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
       daily(s);
     }
   }
-  return {region,haart,title,addRoutes,applyMonsters,daily,hubs,byReward,roster,heroLink,select,pageLink,hero,home,gate,ric,portPoint,guildX,plan,watch,tower,west,market,primary,secondary,slotKey,saveKeys,palette,order,cardId,cards,weapons,islands,populate,
+  function worldEvents(byId){
+    const defs=[
+      // 4 处【城邦风物奇遇】（首通永久奖励：元素珠槽上限 +1，10 -> 14）
+      {id:"adv-port",home:"port",kind:"adventure",name:"浅滩牧场晶簇",lx:-45,lz:46.4,
+        intro:[
+          ["hunter","哎哟，几只偷食漏网晶簇的狂躁蟹钻进浅滩牧场了，再啃下去连蓄水槽都要被夹穿！","urgent"],
+          ["knibbs","包在我身上，两下把这群偷嘴的家伙清干净！","resolve"]
+        ],
+        outro:[
+          ["knibbs","蟹壳底下还压着一枚成色极纯的聚灵海珠，镶进珠匣正好能多添一格槽位。","relieved"],
+          ["hunter","这枚海珠本就是早年渔会留下的旧物，会长尽管收着！","relieved"]
+        ],
+        spawns:{type:"crab",kind:"crab",name:"偷晶狂躁蟹",element:"ice",count:4,hp:320,poise:56,power:11,size:1.05}},
+      {id:"adv-guild",home:"guild",kind:"adventure",name:"失窃的陈年酒桶",lx:-65.2,lz:56,
+        intro:[
+          ["informant","那几个趁乱顺走小黑屋陈年麦酒的醉鬼就躲在这条后巷里，桶塞都快被撬松了！","urgent"],
+          ["ric","敢顺我酒窖里的压箱货……把酒桶放下，人可以滚远点。","scorn"]
+        ],
+        outro:[
+          ["ric","木桶没漏，封泥底下嵌的储魔铜环也完好无损。拿来扩充珠匣正好顺手。","relieved"],
+          ["informant","嘿嘿，老板这桶陈酿保住了，明晚咱们又能喝上口热乎的！","wry"]
+        ],
+        spawns:{skin:"thug",type:"shell",kind:"brute",name:"偷酒醉鬼",element:"fire",count:3,hp:460,poise:72,power:14,size:1.08}},
+      {id:"adv-plorant",home:"plorant",kind:"adventure",name:"积灰的废晶箱",lx:-99.1,lz:-62.2,
+        intro:[
+          ["haart","……等一下，侧廊窗台上那摞厚得像砖头的东西，是魔法部主任派人塞过来的季度催审公文吧。","concern"],
+          ["haart","趁没人路过，把旁边这口废晶箱敲碎，连纸带盒一块埋进碎晶堆里。","dry"]
+        ],
+        outro:[
+          ["haart","眼不见心不烦。箱底还剩一枚学院早年配发的扩容晶扣，正好归咱们了。","relieved"],
+          ["haart","只要公文找不着我，明天的质询会就自动不存在。","wry"]
+        ],
+        spawns:{regionSite:true,resource:true,skin:"crate",type:"crystal",kind:"crystal",name:"积灰的废晶箱",element:"none",count:1,hp:260,poise:0,power:0,size:1.25}},
+      {id:"adv-north",home:"north-ebisdo",kind:"adventure",name:"水幕活体巨螺",lx:-110.6,lz:-5.9,
+        intro:[
+          ["ne-broker","这只大号活体盲盒螺刚从水幕里捞上来，重得邪乎，几位手劲大要不要撬开瞧瞧？","wry"],
+          ["knibbs","我最喜欢开这种海货盲盒了——哎，里头怎么钻出来一只拟态寄居蟹？！","alert"]
+        ],
+        outro:[
+          ["knibbs","好家伙，螺壳夹层里真养着一颗通透的潮汐珠托！这趟盲盒血赚！","relieved"],
+          ["ne-broker","哈哈，能在拟态蟹嘴底下掏出珠托，几位真是好彩头！","relieved"]
+        ],
+        spawns:{regionSite:true,skin:"shell",type:"shell",kind:"brute",name:"惊醒的拟态寄居蟹",element:"ice",count:1,hp:1850,poise:165,power:34,size:1.32,pattern:"slam",special:"slam",heavyMult:1.9,heavyCd:4.2,warning:.8}},
+      // 4 处【元素狂热共鸣祭坛】（45s 移速+15% + 普攻产珠必额外产虹珠，180s 冷却，首通赠整数成长）
+      {id:"altar-port",home:"port",kind:"altar",name:"浅滩共鸣方碑",lx:58.8,lz:34.4,cooldown:180,duration:45,firstLoot:"mana",firstQty:8},
+      {id:"altar-guild",home:"guild",kind:"altar",name:"西市共鸣方碑",lx:-41,lz:31.2,cooldown:180,duration:45,firstLoot:"focus",firstQty:6},
+      {id:"altar-plorant",home:"plorant",kind:"altar",name:"紫雾共鸣方碑",lx:79.2,lz:12.4,cooldown:180,duration:45,firstLoot:"mana",firstQty:12},
+      {id:"altar-north",home:"north-ebisdo",kind:"altar",name:"潮汐共鸣方碑",lx:-82.5,lz:-30.1,cooldown:180,duration:45,firstLoot:"focus",firstQty:10},
+      // 4 处【限时兽潮古碑 / 大型净雾导魔塔】（首通奖励独立二阶乘区！）
+      {id:"trial-port",home:"port",kind:"trial",name:"古战试炼碑·潮鸣",lx:-115.5,lz:-3.6,duration:35,
+        perkKey:"orbRate",perkValue:5,perkLabel:"普攻产珠率 +5%",
+        spawns:{type:"crab",kind:"crab",name:"狂暴潮鸣蟹",element:"ice",count:5,hp:280,poise:48,power:12,size:1.04}},
+      {id:"trial-guild",home:"guild",kind:"trial",name:"古战试炼碑·商道",lx:-43.2,lz:-79.5,duration:35,
+        perkKey:"breakDamage",perkValue:15,perkLabel:"击溃伤害 +15%",
+        spawns:{skin:"hound",type:"deer",kind:"stag",name:"狂暴蚀魔猎犬",element:"dark",count:5,hp:480,poise:68,power:18,size:1.06}},
+      {id:"trial-plorant",home:"plorant",kind:"purifier",name:"大型净雾导魔塔",lx:15.2,lz:44,clearRadius:11,
+        perkKey:"weakDamage",perkValue:15,perkLabel:"弱点伤害 +15%",
+        lines:[
+          ["haart","这座矿道岔路的大型净雾导魔塔只是晶芯松了。重新接通回路，周围一圈的紫雾就能散干净。","thoughtful"],
+          ["ric","视野敞亮多了，顺手调校出的棱镜折射还能照出魔物甲壳的弱点缝隙。","relieved"]
+        ]},
+      {id:"trial-north",home:"north-ebisdo",kind:"trial",name:"古战试炼碑·沧澜",lx:74.9,lz:-104.7,duration:35,
+        perkKey:"superCrit",perkValue:15,perkLabel:"超暴击值 +15",
+        spawns:{regionSite:true,skin:"hunter",type:"deer",kind:"stag",name:"狂暴棘鳍猎手",element:"earth",count:5,hp:920,poise:110,power:28,size:1.06}}
+    ];
+    const out=[];
+    for(const e of defs){
+      const area=byId.get(e.home);
+      if(!area)continue;
+      out.push({...e,x:area.x+e.lx,z:area.z+e.lz});
+    }
+    return out;
+  }
+  return {region,haart,title,addRoutes,applyMonsters,daily,hubs,worldEvents,byReward,roster,heroLink,select,pageLink,hero,home,gate,ric,portPoint,guildX,plan,watch,tower,west,market,primary,slotKey,saveKeys,palette,order,cardId,cards,weapons,islands,populate,
     run,kit,crossing,storage,preferences,refreshWeapons};
 }
 window.Grande=(()=>{

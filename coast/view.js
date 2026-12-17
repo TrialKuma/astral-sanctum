@@ -329,7 +329,6 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   }
   const heroRing=flat(ringGeometry,"#ffe6a6",.92);
   const shellGlow=flat(ringGeometry,"#ffc677",.85);
-  const pin=flat(ringGeometry,"#ffdb79",.85);
   // Only a narrow band is shaded. Sample the ground at the same horizontal
   // range used by target(), so slopes do not turn it into a shorter circle.
   const slices=112,band=new T.BufferGeometry(),axis=[],indices=[],edges=[];
@@ -497,33 +496,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   position.id="you-are-here";position.setAttribute("aria-label","当前位置");
   mapLabels.after(position);
   const textFx=new Map();
-  // The atlas needs one symbol per site, regardless of pack size. Sharing
-  // two draws also keeps hidden map symbols out of the live scene tree.
-  let symbols;
-  function drawSymbols(mobs,game,atlas){
-    if(!atlas){if(symbols)for(const batch of symbols)batch.visible=false;return;}
-    if(!symbols){
-      symbols=[new T.SphereGeometry(.64,10,7),new T.OctahedronGeometry(.76)].map(geo=>{
-        const batch=new T.InstancedMesh(geo,material("#ffffff"),Coast.sites.length);
-        batch.frustumCulled=false;scene.add(batch);return batch;
-      });
-    }
-    for(const batch of symbols)batch.count=0;
-    const matrix=new T.Matrix4(),tint=new T.Color();
-    for(let j=0;j<Coast.sites.length;j++){
-      const m=mobs[j];
-      if(!m||!game.available(m)&&!m.awaitClear)continue;
-      const enemy=m.group?.find(q=>!q.dead)||m,site=m.site;
-      const elite=site.seal||site.type==="warden",batch=symbols[elite?1:0],k=batch.count++;
-      const scale=elite?1.85:.8;
-      matrix.makeScale(scale,scale,scale).setPosition(enemy.x,Coast.floor(enemy.x,enemy.z)+2.7,enemy.z);
-      batch.setMatrixAt(k,matrix);batch.setColorAt(k,tint.set(Coast.resources[site.loot].color));
-    }
-    for(const batch of symbols){
-      batch.visible=batch.count>0;
-      if(batch.visible)batch.instanceMatrix.needsUpdate=batch.instanceColor.needsUpdate=true;
-    }
-  }
+  const mapPoints=document.getElementById("map-points");
   const routeLine=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:"#fff0a9",transparent:true,opacity:.75}));
   scene.add(routeLine);let lastRoute=null;
   const mapRoutes=Coast.bridges.map(b=>{
@@ -588,8 +561,9 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     if(atlas!==lastMode)size();
     if(dialogue&&frozen===game.state&&!dirty&&lastMode===false&&!atlas)return;
     frozen=dialogue?game.state:null;
-    if(atlas&&lastMode===true&&!dirty&&atlasSelection===selection)return;
-    dirty=false;atlasSelection=selection;
+    const atlasKey=atlas?[selection,game.state.localAtlas,game.state.day].join("/"):null;
+    if(atlas&&lastMode===true&&!dirty&&atlasSelection===atlasKey)return;
+    dirty=false;atlasSelection=atlasKey;
     const s=game.state,p=s.player,aspect=width/Math.max(1,height);
     const area=world?.at(p)||region;
     if(!islandsReady&&(p.x>Grande.guildX+Grande.plan.rx+3&&p.z> -128||atlas&&(!s.localAtlas||!area&&s.localZone!=="guild")))visitIslands();
@@ -786,7 +760,6 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       for(const o of creatures.splice(Coast.sites.length))if(o?.parent)scene.remove(o);
       creatures.length=s.mobs.length;
     }
-    drawSymbols(s.mobs,game,atlas);
     if(occluders.size){
       for(const [mesh,mat] of occluders)mesh.material=mat;
       occluders.clear();
@@ -839,11 +812,6 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       queued=true;
       if(window.requestIdleCallback)window.requestIdleCallback(warmNext,{timeout:180});
       else setTimeout(warmNext,24);
-    }
-    const selected=Coast.islands.find(i=>i.id===selection),tracked=s.tracked;
-    pin.visible=atlas||!!tracked;
-    if(pin.visible){
-      const u=local?s.huntList.find(m=>m.site.id===selection)||p:atlas?selected:tracked;pin.position.set(u.x,Coast.floor(u.x,u.z)+.18,u.z);pin.scale.setScalar(atlas?5.2:1.45+.12*Math.sin(t*3));
     }
     contacts?.(hero,creatures,atlas);
     markEdge(!atlas&&s.aim,p);
@@ -913,6 +881,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     if(local){
       const pt=pos(p.x,hero.position.y+1.5,p.z);
       position.style.left=pt.x+"px";position.style.top=pt.y+"px";
+      position.style.setProperty("--facing",Math.atan2(p.dirX,-p.dirZ*chartSlope)+"rad");
       placed.push(pt);
     }
     if(local)for(const {a,tag} of beaconPins){
@@ -925,29 +894,20 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       tag.style.left=pt.x+"px";tag.style.top=pt.y+"px";
       placed.push(pt);
     }
-    if(atlas)(local?s.huntList:atlasOrder).forEach((i,j)=>{
-      const tag=mapTag(j),mob=local?i:null;
-      tag.dataset.zone=local?s.localZone:i.id;
-      if(world&&!local&&!chapter(i)&&i.id!==selection&&worldPerPixel>2.15)return;
+    if(local)CoastMapPoints.draw(mapPoints,game,pos,placed,width,height,chartScale);
+    if(atlas&&!local)atlasOrder.forEach((i,j)=>{
+      const tag=mapTag(j);
+      tag.dataset.zone=i.id;
+      if(world&&!chapter(i)&&i.id!==selection&&worldPerPixel>2.15)return;
+      const pt=pos(i.label[0],2.8,i.label[1]);
+      if(pt.x<0||pt.y<0||pt.x>width||pt.y>height)return;
       tag.hidden=false;
-      const pt=mob?pos(mob.x,Coast.floor(mob.x,mob.z)+3.2,mob.z):pos(i.label[0],2.8,i.label[1]);
-      if(pt.x<0||pt.y<0||pt.x>width||pt.y>height){tag.hidden=true;return;}
-      tag.classList.toggle("locked",!local&&!game.canTravel(i.id));
-      tag.textContent=mob?String(j+1):i.id==="guild"?"联合工会":i.name;
-      tag.setAttribute("aria-label",mob?mob.site.name:i.name);
-      tag.dataset.hunt=mob?mob.site.id:"";
-      tag.setAttribute("aria-pressed",(mob?mob.site.id:i.id)===selection);
-      tag.classList.toggle("chosen",(mob?mob.site.id:i.id)===selection);
-      if(local){
-        const size=width<640?25:32;
-        const point={...pt};
-        for(let step=0;step<60 && placed.some(v=>Math.hypot(v.x-pt.x,v.y-pt.y)<size);step++){
-          const angle=step*2.4,d=size*(.67+.045*step);
-          pt.x=Math.max(16,Math.min(width-16,point.x+Math.cos(angle)*d));
-          pt.y=Math.max(16,Math.min(height-16,point.y+Math.sin(angle)*d));
-        }
-        placed.push(pt);
-      }else{
+      tag.classList.toggle("locked",!game.canTravel(i.id));
+      tag.textContent=i.id==="guild"?"联合工会":i.name;
+      tag.setAttribute("aria-label",tag.textContent);
+      tag.setAttribute("aria-pressed",i.id===selection);
+      tag.classList.toggle("chosen",i.id===selection);
+      {
         // The new inland area changes the atlas scale. Keep chapter labels
         // inside the viewport and out of the way of adjacent islands.
         const small=width<640,w=Math.ceil(i.name.length*(small?5.5:6.5))+(small?7:13);

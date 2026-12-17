@@ -22,7 +22,7 @@ const CoastTuning = (() => {
       field("breakMult","击溃伤害","倍",2,1,20,.01),
       field("weakMult","弱点伤害","倍",2,1,20,.01),
       field("critMult","基础暴伤加成","倍",1.5,1,20,.01),
-      field("resistMult","同属性减伤","倍",.7,.01,1,.01),
+      field("resistMult","同属性减伤","倍",.5,.01,1,.01),
       field("critChance","暴击率","%",0,0,100,.1),
       field("breakExtra","击溃增伤","%",0,0,10000,.1),
       field("weakExtra","弱点增伤","%",0,0,10000,.1),
@@ -37,8 +37,8 @@ const CoastTuning = (() => {
       .map(([key,label])=>field("bonus_"+key,label+"强化","%",0,0,10000,.5))},
     { name: "元素珠", fields: [
       field("orbChance","普攻产珠率","%",60,0,100,.1),
-      field("orbCapacity","珠槽容量","格",10,10,10),
-      ...Rift.palette.map(e=>field(e,"初始"+Rift.elements[e]+"珠","颗",0,0,10))
+      field("orbCapacity","珠槽容量","格",10,10,14),
+      ...Rift.palette.map(e=>field(e,"初始"+Rift.elements[e]+"珠","颗",0,0,14))
     ]}
   ];
   const tier = field("worldTier","世界阶位","阶",1,1,20);
@@ -317,7 +317,7 @@ const CoastBalance = (() => {
     }
     if(s.recharge)fields.push(number("recharge","刷新间隔","秒",s.recharge,.1,86400));
     if(!window.Grande||!s.recharge)fields.push(number("respawn","重生时间","秒",s.respawn,.1,86400));
-    if(s.elite)fields.push(choice("eliteReward","强化材料",s.eliteReward||"skill",{skill:"技能 · 源质核与残卷",metal:"武器 · 锻材"}),
+    if(s.elite)fields.push(choice("eliteReward","强化材料",s.eliteReward||"skill",{skill:"技能 · 共鸣晶髓与残卷",metal:"武器 · 锻材"}),
       number("materialSets","每次掉落材料份数","份",s.materialSets??1,1,100,1));
     else fields.push(choice("loot","精华种类",s.loot,lootNames),number("amount","掉落数量","枚",s.amount,0,100000,1));
     group(siteKey(s),s.name,fields);
@@ -356,8 +356,8 @@ const CoastBalance = (() => {
     const result=defaults();
     for(let [id,record] of Object.entries(data)){
       if(id==="formula"&&record&&Object.hasOwn(record,"wardRate")){record={...record};delete record.wardRate;}
-      // v0.7 exports could also contain the retired third basic attack.
-      if(window.Grande&&id===(window.Grande.ric?"wand":"spear"))continue;
+      // Older GM profiles can contain two or three attack slots.
+      if(window.Grande&&["wand","spear","blade"].includes(id)&&id!==Grande.primary)continue;
       if(window.Grande&&defs[id]?.recharge&&record&&typeof record==="object"&&!Array.isArray(record)){
         record={...record};
         // The daily limit ends at reset. Only the interval between charges is editable.
@@ -469,7 +469,7 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   const star=k=>book?.stars[k]?.[0]||0;
   const grade=(key,n)=>cfg?CoastTables.rating(key,n,cfg):0;
   const area=globalThis.GrandeWorld?GrandeWorld.at(state.player):window.Grande?.region;
-  const law=state.player&&area?.fieldLaw?.(state.player);
+  const law=state.player&&area?.fieldLaw?.(state.player,state);
   const st={law,weapon,rows,modifiers,redRate:formula.redRate/100,goldRate:combat.goldRate/100,
     rounding:formula.rounding,minDamage:formula.minDamage};
   const item=(key,value,per)=>({name:Coast.resources[key].name+" × "+bag[key],value,per});
@@ -486,17 +486,21 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   row("defense","生存与行动","防御","%",1-formula.armorMult,{flat:[{name:weapon.name,value:(weapon.defenseBonus+(cfg?Math.min(cfg.weaponDefenseCap,star("defense")*cfg.weaponDefense):0))/100}],max:1,note:"防御与障壁分别减伤，相乘后统一取整。"});
   st.armorMult=1-st.defense;
   const [startAtk,startHp,startMana]=({guild:[5,25,12],plorant:[10,50,30],"north-ebisdo":[22,110,60]})[state.origin]||[0,0,0];
+  st.startAtk=startAtk;st.startHp=startHp;
+  st.startMagic=cfg?startMana*cfg.magicPerPoint:0;
   row("baseAtk","进攻","角色攻击力","",profile.baseAtk+startAtk,{flat:[drop("salt",g.salt)],note:"只强化普攻，技能各有独立的基础伤害。"});
   st.baseBreakPower=st.baseBreak=profile.breakPower+(cfg?(bag.focus||0)*cfg.breakPerPoint:0);
   // Character magic is expressed in percentage points. Only the combat
   // multiplier includes the neutral 1×, never the bag or equipment bonus.
-  st.baseMagic=CoastUnits.show("skillMult",profile.skillMult)+
-    (cfg?cfg.magicBase+(startMana+(bag.mana||0))*cfg.magicPerPoint:0);
+  const growthMagic=CoastUnits.show("skillMult",profile.skillMult)+
+    (cfg?cfg.magicBase+(bag.mana||0)*cfg.magicPerPoint:0);
+  st.baseMagic=growthMagic+st.startMagic;
   st.weaponMagic=CoastUnits.show("skillMult",weapon.skillMult)+(perks.magic||0);
   row("breakPower","进攻","击溃力","",st.baseBreak,{more:[{name:weapon.name+" · 击溃力",value:weapon.breakScale}],
     note:"只影响普攻击溃槽。红槽优先，剩余击溃力按 "+combat.goldRate+"% 扣除黄槽。"});
   row("skillBreakMult","进攻","技能染色效率","%",profile.skillBreakMult,{note:"增加技能染红的韧性量，独立于伤害。"});
-  row("magic","进攻","魔力","%",st.baseMagic/100,{flat:[
+  row("magic","进攻","魔力","%",growthMagic/100,{flat:[
+    ...(st.startMagic?[{name:"章节起点",value:st.startMagic/100}]:[]),
     {name:weapon.name,value:st.weaponMagic/100},
     ...(law==="mist"?[{name:"紫雾魔素潮",value:.35}]:[])
   ],min:-.99,
@@ -511,15 +515,20 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   st.baseHp=profile.maxHp+startHp+vitality.value;
   row("maxHp","生存与行动","HP 上限","",profile.maxHp+startHp,{flat:[vitality,{name:weapon.name,value:weapon.hpBonus}]});
   row("regen","生存与行动","生命回复","/秒",profile.regen,{flat:[drop("dew",g.dew)],note:"在野外持续回复。在营地内每秒持续恢复 14% 生命。"});
+  const frenzyActive=!!(state.frenzyUntil>state.time);
   row("moveSpeed","生存与行动","移动速度","m/s",profile.moveSpeed,
-    {add:[...(cfg?[item("swift",grade("swift",bag.swift))]:[]),item("silk",g.silkMove/100*bag.silk/(1+g.silkDecay/100*bag.silk))],note:"疾风羽加成 = "+g.silkMove+"% × 数量 ÷ (1 + "+g.silkDecay+"% × 数量)"});
+    {add:[...(cfg?[item("swift",grade("swift",bag.swift))]:[]),item("silk",g.silkMove/100*bag.silk/(1+g.silkDecay/100*bag.silk)),...(frenzyActive?[{name:"元素狂热",value:.15}]:[])],note:"疾风羽加成 = "+g.silkMove+"% × 数量 ÷ (1 + "+g.silkDecay+"% × 数量)"});
   row("rollCooldown","生存与行动","翻滚冷却","秒",profile.rollCooldown);
   function chance(key,group,label,percent,loot,per,cap,lock,note){
     const base=percent/100,flat=[drop(loot,per)];
     if(key==="critRate"){
       if(cfg)flat.splice(0,1,{name:"暴击值",value:grade("crit",(bag.keen||0)+(bag.pearl||0))});
       flat.push({name:weapon.name,value:(weapon.critBonus+(cfg?star("crit")*cfg.weaponCrit:0))/100});
-    }else if(key==="orbChance"&&perks.orbs)flat.push({name:weapon.name,value:perks.orbs/100});
+    }else if(key==="orbChance"){
+      if(perks.orbs)flat.push({name:weapon.name,value:perks.orbs/100});
+      const eventOrbs=Number(state.eventPerks?.orbRate)||0;
+      if(eventOrbs>0)flat.push({name:"古战试炼·潮鸣",value:eventOrbs/100});
+    }
     const max=key==="orbChance"&&base===0?0:Math.max(cap,base);
     row(key,group,label,"%",base,{flat,max,lock,note});
   }
@@ -532,7 +541,10 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   // Bonuses in the same bucket add percentage points to its base. Conditional
   // totals are then multiplied exactly once by Rift.resolveDamage.
   function conditional(key,group,name,loot,per,note){
-    const bonus=row(key+"Bonus",group,name+"增伤","%",profile[key+"Extra"]/100,{flat:[drop(loot,cfg&&loot==="pearl"?0:per),{name:weapon.name,value:(perks[key+"Damage"]||0)/100}]});
+    const eventBonus=key==="weak"?(Number(state.eventPerks?.weakDamage)||0):key==="break"?(Number(state.eventPerks?.breakDamage)||0):0;
+    const flat=[drop(loot,cfg&&loot==="pearl"?0:per),{name:weapon.name,value:(perks[key+"Damage"]||0)/100}];
+    if(eventBonus>0)flat.push({name:key==="weak"?"净雾导魔塔":"古战试炼·商道",value:eventBonus/100});
+    const bonus=row(key+"Bonus",group,name+"增伤","%",profile[key+"Extra"]/100,{flat});
     row(key+"Mult",group,name+"伤害","%",profile[key+"Mult"],{flat:[{name:name+"增伤",value:bonus}],note});
   }
   conditional("weak","元素与击溃","弱点","fault",g.fault,"冰火相互克制。多属性技能取最有利的一档。");
@@ -542,8 +554,13 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   chance("critRate","暴击","暴击率",profile.critChance,"pearl",g.pearl/100,st.critCap,formula.critStage);
   conditional("crit","暴击","暴击","pearl",g.crit,"总伤害为 100% 加基础暴伤加成和暴击增伤，仅暴击时生效。");
   const superBase=profile.superChance/100;
-  row("sCritRate","暴击","超暴击率","%",superBase,{flat:[cfg?item("ember",grade("super",bag.ember)):drop("ember",g.ember/100),{name:"世界阶位 "+state.worldTier,value:(state.worldTier-1)*world.superRate/100}],
-    max:Math.max((cfg?cfg.superCap:extra.superCap)/100,superBase),lock:formula.superStage,note:"暴击后再次判定的条件概率。"});
+  const eventSuper=Number(state.eventPerks?.superCrit)||0;
+  const totalEmber=(bag.ember||0)+eventSuper;
+  const superLock=(window.Grande&&totalEmber>0)?1:formula.superStage;
+  const superFlat=cfg?[{name:eventSuper>0&&!bag.ember?"古战试炼·沧澜":Coast.resources.ember.name+" × "+totalEmber,value:grade("super",totalEmber)}]:
+    [drop("ember",g.ember/100),...(eventSuper>0?[{name:"古战试炼·沧澜",value:eventSuper*g.ember/100}]:[])];
+  row("sCritRate","暴击","超暴击率","%",superBase,{flat:[...superFlat,{name:"世界阶位 "+state.worldTier,value:(state.worldTier-1)*world.superRate/100}],
+    max:Math.max((cfg?cfg.superCap:extra.superCap)/100,superBase),lock:superLock,note:"暴击后再次判定的条件概率。"});
   st.sCritMult=1+row("sCritBonus","暴击","超暴击增伤","%",profile.superMult-1,{flat:[drop("ember",cfg?0:g.super)],note:"超暴击同时保留普通暴击倍率。"});
   for(const [tag,name] of Object.entries(Rift.tagNames)){
     if(tag==="guard")continue;

@@ -5,11 +5,11 @@ function makeCoastTables(){
   const palettes={knibbs:["fire","wind","earth"],ric:["dark","ice","fire"],haart:["dark","earth","wind"]};
   const names={skills:"技能",weapons:"武器",formulas:"公式",monsters:"怪物"};
   const fixedSkills=["N01","N02","N03","N04","N05","N06","N07","R01","R02","R03","R04","R05","R06","H01","H02","H03","H04"];
-  const fixedWeapons={NW1:["knibbs","wand"],NW2:["knibbs","blade"],RW1:["ric","blade"],RW2:["ric","spear"],HW1:["haart","wand"],HW2:["haart","blade"]};
+  const fixedWeapons={NW1:["knibbs","wand"],RW1:["ric","blade"],HW1:["haart","wand"]};
   const extras=["return","exploit","weakBreak","sunder","quick"];
   const passives=["starter","draw","prism","burst"];
   const traits=["breakDamage","weakDamage","orbs","magic","poise","critDamage","recovery"];
-  const materials=["alloy","eastSteel","marketSeal","scroll","fire","wind","earth","ice","dark"];
+  const materials=["alloy","scroll","fire","wind","earth","ice","dark"];
   const int=(low,high)=>[low,high,true],num=(low,high)=>[low,high,false];
   const word=n=>({limit:n}),pick=(...values)=>({values});
   const col=(key,label,check)=>({key,label,check});
@@ -25,7 +25,7 @@ function makeCoastTables(){
     col("recovery","施法后摇(s)",num(0,5)),col("heat","染色持续(s)",num(.1,60)),
     col("baseDamage","Lv1攻击力",num(0,1e6)),col("atkGrowth","每级攻击成长",num(0,1e5)),
     col("breakPower","Lv1击溃力",num(0,1e5)),col("breakGrowth","每级击溃成长",num(0,1e4)),
-    col("stars","自带暴击星(★)",int(0,10)),col("ignoreDefense","无视防御",int(0,1)),
+    col("stars","自带暴击星(★)",int(0,10)),col("ignoreDefense","无视防御",int(0,1)),col("shock","震荡破韧",int(0,1)),
     col("push","击退(m)",num(0,15)),col("pull","牵引(m/s)",num(0,35)),
     col("status","附加状态",pick("none","barrier","slow","root")),col("statusTime","状态时长(s)",num(0,60)),
     col("slowSpeed","减速后移速(m/s)",num(0,4.2)),col("haste","佩剑攻速(%)",num(0,500)),
@@ -44,7 +44,6 @@ function makeCoastTables(){
     col("pierceCount","贯穿数",int(1,20)),col("dye","染色值",num(0,1000)),
     ...[["crit","暴击"],["defense","防御"],["speed","迅捷"]].flatMap(([k,n])=>[
       col(k,"初始"+n+"★",int(0,10)),col(k+"Max","最大"+n+"★",int(0,10))]),
-    col("craft","打造所需BOSS材料",pick("none",...materials)),col("craftQty","打造数量",int(0,9999)),
     col("cost","单次改造材料",pick(...materials)),col("costQty","改造数量",int(1,9999)),
     ...[1,2,3,4].flatMap(i=>[col("trait"+i,"词条"+i+"类型",pick("none",...traits)),
       col("start"+i,"词条"+i+"初始值",num(0,1000)),col("max"+i,"词条"+i+"上限",num(0,1000)),col("step"+i,"词条"+i+"步长",num(0,1000))]),detail
@@ -171,7 +170,6 @@ function makeCoastTables(){
     if(r.hero!==hero||r.slot!==slot)throw Error("角色或动作槽与武器 ID 不符");
     if((slot!=="blade"&&r.boltSpeed<1)||(slot==="blade"&&r.boltSpeed))throw Error("远程弹速至少 1，近战填 0");
     if(r.slot!=="spear"&&r.dye)throw Error("染色值只用于咒符，其余武器填 0");
-    if((r.craft==="none")!==(r.craftQty===0)||r.id.endsWith("2")===(r.craft==="none"))throw Error("副武器须有打造材料及数量，主武器填 none 和 0");
     for(const k of ["crit","defense","speed"])if(r[k]>r[k+"Max"])throw Error("初始星级超过上限");
     const seen=new Set();
     for(let j=1;j<=4;j++){
@@ -260,7 +258,7 @@ function makeCoastTables(){
         a.materialSets=materialSets;
       }
       if(materialIndex!==undefined){
-        if(!a.elite||![0,1,2].includes(materialIndex))throw Error("备用源质核无效 · "+a.id);
+        if(!a.elite||![0,1,2].includes(materialIndex))throw Error("备用共鸣晶髓无效 · "+a.id);
         a.materialIndex=materialIndex;
       }
       selected.push(a);
@@ -333,7 +331,7 @@ function makeCoastTables(){
     return k;
   }
   function skill(r,f){
-    const result={...r,cost:r.cost.split("+"),elements:r.elements.split("+"),ignoreDefense:!!r.ignoreDefense,
+    const result={...r,cost:r.cost.split("+"),elements:r.elements.split("+"),ignoreDefense:!!r.ignoreDefense,shock:!!r.shock,
       critChanceBonus:r.stars*f.skillCrit,extras:[1,2,3].map(j=>({id:r["effect"+j],value:r["value"+j],level:r["level"+j],required:r["casts"+j]})),
       passive:r.passive==="none"?null:{id:r.passive,color:r.color,amount:r.amount},role:r.name};
     if(r.status==="barrier"){result.barrier=true;result.duration=r.statusTime;}

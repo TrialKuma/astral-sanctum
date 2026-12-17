@@ -1,0 +1,467 @@
+"use strict";
+
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+
+const root=path.resolve(__dirname,"..");
+const scripts=new Map();
+
+function boot({hero="",run="",kit="",storage=new Map(),seed=42}={}){
+  const math=Object.create(Math);
+  math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const params=new URLSearchParams();
+  if(hero)params.set("hero",hero);
+  if(run)params.set("run",run);
+  if(kit)params.set("kit",kit);
+  const search=params.toString()?"?"+params.toString():"";
+  const navigated=[];
+  const location={
+    search,
+    href:"https://example.test/index.html"+search,
+    assign(url){navigated.push(String(url));},
+    replace(url){navigated.push(String(url));}
+  };
+  const c={
+    Math:math,Date,URL,URLSearchParams,location,
+    document:{write(){}},Image:class{},
+    localStorage:{
+      getItem:k=>storage.get(k)??null,
+      setItem:(k,v)=>storage.set(k,String(v)),
+      removeItem:k=>storage.delete(k)
+    }
+  };
+  c.window=c;
+  vm.createContext(c);
+  const order=[
+    "config/tables-data","config/table-codec","world","region-entry",
+    "plorant","north-ebisdo","grande","guild-kit","guild-frontier",
+    "guild-guide","guild","spells","chart","tuning","model",
+    "progression","hunt","insignia","build","prologue"
+  ];
+  for(const id of order){
+    if(!scripts.has(id)){
+      const file=path.join(root,"coast",id+".js");
+      scripts.set(id,new vm.Script(fs.readFileSync(file,"utf8"),{filename:file}));
+    }
+    scripts.get(id).runInContext(c);
+  }
+  const api=vm.runInContext("({Coast,CoastArt,Grande,GrandeWorld,GrandeProgression,CoastTuning,CoastBalance,Expedition,Rift,Prologue})",c);
+  return {...api,storage,navigated,ctx:c};
+}
+
+function advance(g,sec){
+  const steps=Math.max(1,Math.round(sec*60));
+  for(let i=0;i<steps;i++)g.step(1/60);
+}
+
+function collectDrop(g,loot,qty){
+  const p=g.state.player;
+  g.state.drops.push({source:"test",sx:p.x,sz:p.z,x:p.x,z:p.z,age:0,life:.2,loot,qty,spawnAt:g.state.time});
+  advance(g,.35);
+}
+
+test("三主角五阶段分合流：单人章独立记账、十字集市双人同加、特纳学院三人同加",()=>{
+  const storage=new Map();
+
+  // 阶段 1：南埃比斯度 · 尼布斯单人章
+  let w=boot({storage});
+  assert.equal(w.Grande.hero,"knibbs");
+  let g=w.Expedition.create();
+  assert.equal(g.zone(),"port");
+  assert.deepEqual([...g.activeParty()],["knibbs"]);
+  assert.equal(g.canTravel("guild"),false);
+  assert.equal(g.canTravel("plorant"),false);
+  assert.equal(g.canTravel("north-ebisdo"),false);
+
+  collectDrop(g,"salt",5);
+  collectDrop(g,"mana",10);
+  assert.equal(g.state.heroBags.knibbs.salt,5);
+  assert.equal(g.state.heroBags.knibbs.mana,10);
+  assert.equal(g.state.heroBags.ric.salt,0);
+  assert.equal(g.state.heroBags.haart.salt,0);
+
+  // 击败北崖关底 chime，前往尼布斯拉姆自动切换操控 ric 开启第二幕单人章
+  g.state.defeated.chime=1;
+  g.state.story["end-chime"]=true;
+  assert.equal(g.canTravel("guild"),true);
+  assert.ok(g.warpToZone("guild"));
+  assert.ok(w.navigated.some(u=>u.includes("hero=ric")));
+
+  // 阶段 2：尼布斯拉姆前半 · 雷克单人章（不带 URL 参数也能自动恢复 ric！）
+  w=boot({storage});
+  assert.equal(w.Grande.hero,"ric");
+  g=w.Expedition.create();
+  assert.equal(g.zone(),"guild");
+  assert.deepEqual([...g.activeParty()],["ric"]);
+  // 雷克保有第二幕单人开荒基础起点底盘（+5攻/+25血/+12%魔力），且个人背包从 0 起算
+  assert.equal(g.state.bag.salt,0);
+  assert.equal(g.stats().baseAtk,15);
+  assert.equal(g.stats().maxHp,125);
+  assert.equal(g.stats().baseMagic,12);
+  // 汇合前无法切换回 knibbs
+  assert.equal(g.switchHeroCheck("knibbs").ok,false);
+
+  collectDrop(g,"salt",4);
+  collectDrop(g,"focus",6);
+  assert.equal(g.state.heroBags.ric.salt,4);
+  assert.equal(g.state.heroBags.ric.focus,6);
+  assert.equal(g.state.heroBags.knibbs.salt,5,"不覆盖亦不混入尼布斯第一章属性");
+  assert.equal(g.state.heroBags.haart.salt,0);
+
+  // 阶段 3：十字集市击败失控押运构装体 market 并完成汇合对话 end-market -> 双人正式汇合！
+  g.state.defeated.alley=1;
+  g.state.defeated.market=1;
+  g.state.story["end-market"]=true;
+  assert.deepEqual([...g.activeParty()],["knibbs","ric"]);
+  assert.equal(g.canTravel("port"),true);
+
+  // 汇合后操控雷克拾取属性 -> 尼布斯与雷克同时各加一份，哈特仍为 0
+  collectDrop(g,"salt",3);
+  collectDrop(g,"bud",2);
+  assert.equal(g.state.heroBags.ric.salt,7);
+  assert.equal(g.state.heroBags.knibbs.salt,8);
+  assert.equal(g.state.heroBags.ric.bud,2);
+  assert.equal(g.state.heroBags.knibbs.bud,2);
+  assert.equal(g.state.heroBags.haart.salt,0);
+  assert.equal(g.state.heroBags.haart.bud,0);
+
+  // 双人推进通关 stairs 与钟楼关底 rift，站在营地切回 knibbs 验证属性与跨角色技能晶髓同步
+  g.state.defeated.stairs=1;
+  g.state.defeated.rift=1;
+  g.state.story["end-rift"]=true;
+  const [gx,gz]=w.Coast.warps.guild;
+  g.state.player.x=gx;g.state.player.z=gz;
+  assert.ok(g.requestSwitchHero("knibbs").ok);
+
+  w=boot({hero:"knibbs",storage});
+  g=w.Expedition.create();
+  assert.equal(g.state.bag.salt,8);
+  assert.equal(g.state.bag.bud,2);
+  // 雷克打通的 alley/stairs/rift 已同步解锁尼布斯对应的待共鸣晶髓 N05/N06/N07
+  for(const code of ["N05","N06","N07"]){
+    const idx=w.Rift.index(code);
+    assert.equal(g.cardInfo(idx).canResonate,true,code+" 晶髓已同步");
+  }
+  // 操控尼布斯回南岸补刷 -> 同样双人同步增加！
+  assert.ok(g.warpToZone("port"));
+  collectDrop(g,"salt",2);
+  assert.equal(g.state.heroBags.knibbs.salt,10);
+  assert.equal(g.state.heroBags.ric.salt,9);
+  assert.equal(g.state.heroBags.haart.salt,0);
+
+  // 阶段 4：双人打完 rift 后首次前往博洛伦 -> 自动切换操控 haart 开启博洛伦单人前半章！
+  assert.equal(g.canTravel("plorant"),true);
+  assert.ok(g.warpToZone("plorant"));
+  assert.ok(w.navigated.some(u=>u.includes("hero=haart")));
+
+  w=boot({storage});
+  assert.equal(w.Grande.hero,"haart");
+  g=w.Expedition.create();
+  assert.equal(g.zone(),"plorant");
+  assert.deepEqual([...g.activeParty()],["haart"]);
+  assert.equal(g.state.bag.salt,0);
+  assert.equal(g.stats().baseAtk,20);
+  assert.equal(g.stats().maxHp,150);
+  assert.equal(g.stats().baseMagic,30);
+  assert.equal(g.switchHeroCheck("knibbs").ok,false);
+
+  // 哈特单人段推进 pl-haze 与 pl-scales，野外属性仅记入哈特个人账本
+  g.state.defeated["pl-haze"]=1;
+  g.state.defeated["pl-scales"]=1;
+  collectDrop(g,"mana",15);
+  collectDrop(g,"salt",6);
+  assert.equal(g.state.heroBags.haart.mana,15);
+  assert.equal(g.state.heroBags.haart.salt,6);
+  assert.equal(g.state.heroBags.knibbs.salt,10,"哈特单人段不影响尼布斯账本");
+  assert.equal(g.state.heroBags.ric.salt,9,"哈特单人段不影响雷克账本");
+
+  // 阶段 5：抵达特纳学院院长办公室完成 pl-door 堵门剧情 -> 三人正式全员汇合！
+  g.state.story["pl-door"]=true;
+  assert.deepEqual([...g.activeParty()],["knibbs","ric","haart"]);
+
+  collectDrop(g,"salt",5);
+  collectDrop(g,"keen",8);
+  assert.equal(g.state.heroBags.knibbs.salt,15);
+  assert.equal(g.state.heroBags.ric.salt,14);
+  assert.equal(g.state.heroBags.haart.salt,11);
+  assert.equal(g.state.heroBags.knibbs.keen,8);
+  assert.equal(g.state.heroBags.ric.keen,8);
+  assert.equal(g.state.heroBags.haart.keen,8);
+
+  // 三人打通魔晶巨人 pl-giant 后开放第四幕北埃比斯度，打通沧渊龙鳐后开放外海八岛
+  assert.equal(g.canTravel("north-ebisdo"),false);
+  g.state.defeated["pl-giant"]=1;
+  g.state.story["end-pl-giant"]=true;
+  assert.equal(g.canTravel("north-ebisdo"),true);
+  assert.ok(g.warpToZone("north-ebisdo"));
+  collectDrop(g,"bud",4);
+  assert.equal(g.state.heroBags.knibbs.bud,6);
+  assert.equal(g.state.heroBags.ric.bud,6);
+  assert.equal(g.state.heroBags.haart.bud,4);
+
+  assert.equal(g.canTravel("wood"),false);
+  g.state.defeated["ne-leviathan"]=1;
+  g.state.story["end-ne-leviathan"]=true;
+  assert.equal(g.canTravel("wood"),true,"第四幕通关后开放外海群岛");
+});
+
+test("特定地点切换限制：仅脱战且在营地或已点亮引路信标 5.5m 内可切换，支持原地接力与调试豁免",()=>{
+  const storage=new Map();
+  let w=boot({hero:"ric",storage});
+  let g=w.Expedition.create();
+  g.state.story.act2Started=true;
+  g.state.story["end-market"]=true; // 双人已汇合
+
+  const p=g.state.player;
+  // 1. 远离营地与未点亮信标的半路野外 -> 禁止切换，提示精确文案
+  p.x=w.Grande.guildX-20;p.z=45;
+  let check=g.switchHeroCheck("knibbs");
+  assert.equal(check.ok,false);
+  assert.equal(check.reason,"需在营地或已点亮的引路信标旁切换同行角色");
+  assert.equal(g.requestSwitchHero("knibbs").ok,false);
+
+  // 2. 站在尚未点亮的信标旁 -> 仍不可切换；点亮信标且在 5.5m 内 -> 允许切换！
+  const arcade=w.Coast.waypoints.find(b=>b.id==="arcade");
+  p.x=arcade.x+3.2;p.z=arcade.z+2.1; // 距离约 3.83m <= 5.5m
+  assert.equal(Boolean(g.state.beacons.arcade),false);
+  assert.equal(g.switchHeroCheck("knibbs").ok,false);
+
+  g.state.beacons.arcade=true;
+  assert.equal(g.switchHeroCheck("knibbs").ok,true);
+
+  // 3. 交战状态中 -> 即使在信标旁也禁止切换
+  g.state.dangerUntil=g.state.time+4;
+  assert.equal(g.switchHeroCheck("knibbs").ok,false);
+  assert.match(g.switchHeroCheck("knibbs").reason,/脱战后/);
+  g.state.dangerUntil=0;
+
+  // 4. 脱战站在信标 5.5m 内执行切换 -> 切换到 knibbs 后精确落在同一信标旁坐标！
+  const res=g.requestSwitchHero("knibbs");
+  assert.equal(res.ok,true);
+  w=boot({hero:"knibbs",storage});
+  g=w.Expedition.create();
+  assert.ok(Math.hypot(g.state.player.x-p.x,g.state.player.z-p.z)<1e-6,"无缝在原信标位置接力");
+
+  // 5. 带 ?run= 调试参数或自由试玩直开不受地点限制
+  const debugRun=boot({hero:"knibbs",run:"devtest"}).Expedition.create();
+  debugRun.state.player.x=debugRun.state.player.x+40;
+  assert.equal(debugRun.switchHeroCheck("haart").ok,true);
+
+  p.x=w.Grande.guildX-20;p.z=45;
+  g.state.player.x=p.x;g.state.player.z=p.z;
+  assert.equal(g.switchHeroCheck("haart").ok,false);
+  assert.equal(g.requestSwitchHero("haart",{freePlay:true}).ok,true);
+});
+
+test("4 处城邦风物奇遇将珠槽上限从 10 扩至 14、全队共享，且 14 格满槽防死锁正常工作",()=>{
+  const storage=new Map();
+  let w=boot({hero:"knibbs",storage});
+  w.CoastArt.landscape(true);
+  let g=w.Expedition.create();
+  g.state.story["pl-door"]=true;
+  g.state.defeated["pl-giant"]=1;
+
+  // 验证全部 12 处大世界事件坐标均合法可通行
+  assert.equal(w.Coast.worldEvents.length,12);
+  for(const ev of w.Coast.worldEvents){
+    assert.ok(w.Coast.walkable(ev.x,ev.z,true),ev.id+" walkable");
+    for(let a=0;a<8;a++){
+      const th=a*Math.PI/4;
+      assert.ok(w.Coast.walkable(ev.x+Math.cos(th)*2.4,ev.z+Math.sin(th)*2.4,true),ev.id+" ring "+a);
+    }
+  }
+
+  assert.equal(g.state.orbCapacity,10);
+  const adventures=["adv-port","adv-guild","adv-plorant","adv-north"];
+  adventures.forEach((id,idx)=>{
+    const ev=w.Coast.worldEvents.find(e=>e.id===id);
+    g.state.player.x=ev.x;g.state.player.z=ev.z;
+    const res=g.interactWorldEvent(id);
+    assert.ok(res&&res.ok,id+" triggered");
+    assert.ok(Array.isArray(res.lines)&&res.lines.length>=2,id+" intro lines");
+    assert.equal(g.state.activeEvent.id,id);
+    g.state.player.inv=999;
+    for(const m of g.state.activeEvent.mobs)m.hp=1;
+    for(let step=0;step<20&&g.state.activeEvent;step++){
+      const alive=g.state.activeEvent.mobs.find(m=>!m.dead);
+      if(!alive){advance(g,.1);break;}
+      g.state.player.x=alive.x;g.state.player.z=alive.z+1.2;g.state.player.shotCd=0;
+      advance(g,.35);
+    }
+    assert.equal(g.state.activeEvent,null);
+    assert.equal(g.state.orbCapacity,11+idx,id+" expanded capacity");
+    assert.ok(g.state.pendingEventStory?.lines?.length>=2,id+" outro queued");
+    g.state.pendingEventStory=null;
+  });
+  assert.equal(g.state.orbCapacity,14);
+
+  // 存满 14 颗珠子保存并切到 ric / haart，验证全员共享 14 格且读档不截断为 10 颗
+  g.state.orbs=Array(14).fill("fire");
+  const [px,pz]=w.Coast.warps[g.zone()];
+  g.state.player.x=px;g.state.player.z=pz;
+  g.save();
+
+  let reloaded=boot({hero:"knibbs",storage}).Expedition.create();
+  assert.equal(reloaded.state.orbCapacity,14);
+  assert.equal(reloaded.state.orbs.length,14);
+
+  reloaded.requestSwitchHero("ric");
+  const ricGame=boot({hero:"ric",storage}).Expedition.create();
+  assert.equal(ricGame.state.orbCapacity,14,"雷克共享 14 格珠槽上限");
+
+  // 验证 14 格满槽下的防死锁阀门
+  for(const i of w.Rift.order)reloaded.state.unlockedSkills[i]=true;
+  reloaded.state.slots=4;
+  reloaded.state.deck=[0,5]; // N01(fire*3), N04(fire*2+wind)
+  const dummy=reloaded.state.mobs.find(m=>m.site.id==="west-pack");
+  dummy.hp=dummy.maxHp=1e6;
+  reloaded.applyBalance({orbChance:100});
+  reloaded.state.player.x=dummy.x;reloaded.state.player.z=dummy.z+2.5;
+  reloaded.state.player.inv=999;
+
+  // 14/14 满槽且有卡可放（2 fire + 1 wind + 11 earth -> N04 可放）：严格锁止不挤珠
+  reloaded.state.orbs=["fire","fire","wind",...Array(11).fill("earth")];
+  assert.equal(reloaded.canCast(5),true);
+  const lockedSnapshot=[...reloaded.state.orbs];
+  for(let k=0;k<5;k++){reloaded.state.player.shotCd=0;advance(reloaded,.35);}
+  assert.deepEqual([...reloaded.state.orbs],lockedSnapshot,"14 格满槽有卡可放时不顶珠");
+
+  // 14/14 满槽但全卡缺色死锁（1 fire + 6 wind + 7 earth -> N01/N04 均缺火珠）：自动替换废珠破死锁！
+  reloaded.state.orbs=["fire",...Array(6).fill("wind"),...Array(7).fill("earth")];
+  assert.equal(reloaded.canCast(0),false);
+  assert.equal(reloaded.canCast(5),false);
+  for(let k=0;k<18&&!reloaded.canCast(5);k++){reloaded.state.player.shotCd=0;advance(reloaded,.35);}
+  assert.equal(reloaded.state.orbs.length,14);
+  assert.equal(reloaded.canCast(5),true,"14 格满槽死锁成功替换为火珠解锁");
+});
+
+test("元素狂热共鸣祭坛与古战试炼碑 / 大型净雾导魔塔独立二阶乘区全部实装生效",()=>{
+  const storage=new Map();
+  const w=boot({hero:"knibbs",storage});
+  const g=w.Expedition.create();
+  g.state.story["pl-door"]=true; // 三人全员合流态
+
+  // 1. 元素狂热共鸣祭坛：首通双/三人同加属性 + 45s 移速+15% + 普攻产珠必额外产虹珠 + 180s 冷却
+  const baseSpeed=g.stats().moveSpeed;
+  g.applyBalance({orbChance:100});
+  g.state.orbs=[];
+  const resAltar=g.interactWorldEvent("altar-port");
+  assert.ok(resAltar.ok);
+  assert.equal(g.state.heroBags.knibbs.mana,8);
+  assert.equal(g.state.heroBags.ric.mana,8);
+  assert.equal(g.state.heroBags.haart.mana,8);
+  assert.ok(Math.abs(g.stats().moveSpeed-baseSpeed*1.15)<1e-6,"移速提升 15%");
+  assert.equal(g.interactWorldEvent("altar-port"),false,"180s 冷却内不可重复激活");
+
+  // 狂热期间普攻一次：本身产 1 颗主色珠 + 必额外产 1 颗 prism 虹珠！
+  const tree=g.state.mobs.find(m=>m.site.id==="harvest-0");
+  tree.hp=tree.maxHp=1e5;
+  g.state.player.x=tree.x;g.state.player.z=tree.z+2;
+  advance(g,.05); // 先完成离营 starter 充能判定
+  g.state.orbs=[];
+  g.state.player.swing=null;g.state.player.shotCd=0;
+  advance(g,.22);
+  assert.equal(g.state.orbs.length,2,"狂热期间单次普攻产出 2 颗珠子");
+  assert.ok(g.state.orbs.includes("prism"),"额外产出一颗万能虹珠");
+
+  // 推进超过 45 秒后狂热到期，移速恢复原值，单次普攻恢复只产 1 颗珠子
+  g.state.player.x=w.Coast.warps.port[0];g.state.player.z=w.Coast.warps.port[1];
+  advance(g,45.5);
+  assert.ok(Math.abs(g.stats().moveSpeed-baseSpeed)<1e-6,"45s 后元素狂热到期恢复移速");
+  g.state.player.x=tree.x;g.state.player.z=tree.z+2;
+  advance(g,.05);
+  g.state.orbs=[];
+  g.state.player.swing=null;g.state.player.shotCd=0;
+  advance(g,.22);
+  assert.equal(g.state.orbs.length,1);
+
+  // 2. 博洛伦大型净雾导魔塔：点亮前 mist -> 点亮后 11m 内永久 clear + 弱点伤害 +15%
+  const tower=w.Coast.worldEvents.find(e=>e.id==="trial-plorant");
+  g.state.player.x=tower.x+6;g.state.player.z=tower.z; // 距离 6m <= 11m
+  assert.equal(g.stats().law,"mist");
+  const weakBefore=g.stats().weakMult;
+  const resTower=g.interactWorldEvent("trial-plorant");
+  assert.ok(resTower.ok);
+  assert.equal(g.stats().law,"clear","周围 11m 永久转化为清朗净雾区");
+  assert.ok(Math.abs(g.stats().weakMult-(weakBefore+.15))<1e-6,"弱点伤害 +15%");
+
+  // 3. 三座古战试炼碑：限时 35s 超时可重开，35s 内清完分别奖励 产珠率+5% / 击溃伤害+15% / 超暴击值+15
+  g.applyBalance({orbChance:60});
+  const orbBefore=g.stats().orbChance,brkBefore=g.stats().breakMult,scritBefore=g.stats().sCritRate;
+  assert.equal(scritBefore,0);
+
+  // 先测超时失败回退
+  const tPort=w.Coast.worldEvents.find(e=>e.id==="trial-port");
+  g.state.player.x=tPort.x;g.state.player.z=tPort.z;g.state.player.inv=999;
+  assert.ok(g.interactWorldEvent("trial-port").ok);
+  assert.equal(g.state.activeEvent.id,"trial-port");
+  advance(g,35.5);
+  assert.equal(g.state.activeEvent,null,"35 秒未清完自动结束并清理怪群");
+  assert.equal(g.stats().orbChance,orbBefore,"超时不发奖励且无惩罚冷却");
+
+  // 限时内清完三座古碑
+  for(const id of ["trial-port","trial-guild","trial-north"]){
+    const ev=w.Coast.worldEvents.find(e=>e.id===id);
+    g.state.player.x=ev.x;g.state.player.z=ev.z;
+    assert.ok(g.interactWorldEvent(id).ok,id);
+    for(const m of g.state.activeEvent.mobs)m.hp=1;
+    for(let step=0;step<25&&g.state.activeEvent;step++){
+      const alive=g.state.activeEvent.mobs.find(m=>!m.dead);
+      if(!alive){advance(g,.1);break;}
+      g.state.player.x=alive.x;g.state.player.z=alive.z+1.2;g.state.player.shotCd=0;
+      advance(g,.35);
+    }
+    assert.equal(g.state.activeEvent,null,id+" cleared");
+  }
+  assert.ok(Math.abs(g.stats().orbChance-(orbBefore+.05))<1e-6,"南图古碑：普攻产珠率 +5%");
+  assert.ok(Math.abs(g.stats().breakMult-(brkBefore+.15))<1e-6,"工会古碑：击溃伤害 +15%");
+  assert.ok(g.stats().sCritRate>0,"北图古碑：超暴击值 +15 实装生效");
+});
+
+test("新版四幕精修对白、敌人更名、北港开放式截货钩子与远洋群岛任务引导校验",()=>{
+  const w=boot({hero:"knibbs"});
+  const g=w.Expedition.create(),P=w.Prologue;
+
+  assert.equal(w.Coast.bySite.get("market").name,"失控押运构装体");
+  assert.equal(w.Coast.bySite.get("rift").name,"钟楼拟态巨兽");
+
+  const findScene=id=>[...P.zones,...P.npcs,...P.encounters].find(s=>s.id===id);
+  // 校验各幕关键剧本台词与说话人合法性
+  for(const scene of [...P.zones,...P.npcs]){
+    for(let i=0;i<scene.lines.length;i++){
+      const line=P.readLine(scene,i);
+      assert.ok(line.name&&line.text,scene.id+" line "+i);
+      assert.doesNotMatch(line.text,/源质|世界泡|深渊裂口|老哥/);
+    }
+  }
+  for(const enc of P.encounters){
+    for(const list of [enc.before,enc.after].filter(Boolean)){
+      const key=(list===enc.before?"pre-":"end-")+enc.id;
+      for(let i=0;i<list.length;i++){
+        const line=P.readLine({id:key,lines:list},i);
+        assert.ok(line.name&&line.text,key+" line "+i);
+        assert.doesNotMatch(line.text,/源质|世界泡|深渊裂口|老哥/);
+      }
+    }
+  }
+
+  // 校验十字集市汇合、特纳学院三人汇合、北港开放式钩子关键剧情点
+  assert.equal(findScene("market").after.length,6);
+  assert.equal(findScene("pl-door").lines.length,8);
+  const ending=findScene("ne-leviathan").after;
+  assert.equal(ending.length,6);
+  assert.match(ending[1][1],/一刀剖开|母匣不在/);
+  assert.match(ending[3][1],/外海险境群岛/);
+
+  // 校验跨幕任务引导流转：双城打通 -> 前往博洛伦 -> 前往北埃比斯度 -> 外海险境 · 巡猎群岛巨兽
+  g.state.defeated.chime=1;
+  g.state.defeated.rift=1;
+  assert.deepEqual([...P.task(g).slice(0,2)],["第三幕开启","前往博洛伦"]);
+  g.state.defeated["pl-giant"]=1;
+  assert.deepEqual([...P.task(g).slice(0,2)],["第四幕开启","前往北埃比斯度"]);
+  g.state.defeated["ne-leviathan"]=1;
+  const endTask=P.task(g);
+  assert.equal(endTask[0],"外海险境");
+  assert.match(endTask[1],/巡猎群岛巨兽/);
+});

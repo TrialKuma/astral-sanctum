@@ -436,7 +436,8 @@ function buildCoastChart(scenery){
   const [x,z]=warps[campaign?.home||"port"];
   const spawn={x,z};
   const spring={...spawn,radius:2.32};
-  return {bySite:new Map(sites.map(s=>[s.id,s])),waypoints,forges,spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,scenerySites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
+  const worldEvents=campaign?.worldEvents?.(byId)||[];
+  return {bySite:new Map(sites.map(s=>[s.id,s])),waypoints,forges,worldEvents,spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,scenerySites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
     radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,walkable,district,paths,approach,pools,basin,quarry,clear,npcs,events};
 }
 const Coast=buildCoastChart();

@@ -4,14 +4,17 @@
 function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
   const full=detail==="full", yaw=Grande.plan.yaw, sn=Math.sin(yaw), cs=Math.cos(yaw);
   const world=new T.Group(), models=new Map(), items=new Map();
-  world.name="源质信标 · 营火与战利品";scene.add(world);
+  world.name="引路信标 · 营火与战利品";scene.add(world);
   const fx=makeLightBatch(), mint=[.30,.96,.93], gold=[1,.70,.22], warm=[1,.29,.07];
-  const pale=[1,.90,.57], jade=[.75,1,.95], ink=[.08,.043,.02];
+  const pale=[1,.90,.57], jade=[.75,1,.95], violet=[.82,.52,1], coral=[1,.52,.32], ink=[.08,.043,.02];
   const {sin,cos,PI,min,max,abs}=Math;
   const clamp=x=>max(0,min(1,x));
-  const landmarks=[];
+  const landmarks=[],eventSlots=[];
   for(const point of Coast.waypoints)landmarks.push({point,kind:"beacon"});
   for(const point of Coast.forges)landmarks.push({point,kind:"forge"});
+  for(const ev of Coast.worldEvents||[]){
+    eventSlots.push({point:ev,kind:ev.kind==="adventure"?"core":"beacon",eventKind:ev.kind});
+  }
   let disposed=false;
 
   // The two GLBs carry quantized Pixal3D scans with baked texture maps. One copy
@@ -201,11 +204,54 @@ function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
     return true;
   }
 
+  function eventLandmark(slot,state,dt,zone,inView){
+    const {point:ev,eventKind}=slot,{x,z,id}=ev,p=state.player,t=state.time;
+    const done=!!state.worldEvents?.[id];
+    if(zone!==ev.home||(eventKind==="adventure"&&done)||!(inView?inView(x,z):visible(p,x,z))){
+      if(slot.model)slot.model.visible=false;
+      slot.opacity=null;
+      return;
+    }
+    const base=slot.base??=ground(x,z),{y}=base,m=instance(slot);
+    const cd=Math.max(0,(state.altarCooldowns?.[id]||0)-t);
+    const active=eventKind==="purifier"?done:eventKind==="altar"?cd<=0:eventKind==="trial"?!done||cd<=0:true;
+    const breath=.5+.5*sin(2.8*t+x);
+    const across=abs((x-p.x)*cs-(z-p.z)*sn),front=(x-p.x)*sn+(z-p.z)*cs;
+    const clearance=T.MathUtils.smoothstep(Math.hypot(across,front),.65,1.45);
+    const opacity=slot.opacity=clearance?T.MathUtils.damp(slot.opacity??clearance,clearance,18,dt):0;
+    const tint=eventKind==="altar"?violet:eventKind==="purifier"?mint:eventKind==="trial"?coral:gold;
+    if(m){
+      m.visible=opacity>.01;
+      const scale=eventKind==="purifier"?1.36:eventKind==="adventure"?.92:.88;
+      m.scale.copy(models.get(slot.kind).scale).multiplyScalar(scale);
+      if(eventKind==="adventure"){
+        m.position.set(x,y+.88+.14*sin(2.4*t),z);
+        m.rotation.set(-.25,t*1.1,0,"YXZ");
+      }else{
+        m.position.set(x,y-.045-.55*Math.hypot(base.dx,base.dz),z);
+        m.rotation.y=yaw+(eventKind==="trial"?PI*.25:0);
+      }
+      m.material.opacity=opacity;
+      m.material.depthWrite=opacity>.99;
+      slot.relay.value.set(.22,active?(.72+.22*breath):.12,eventKind==="trial"&&active?.65:0);
+    }
+    fx.add(0,x,y+.052,z,1.05,.95,ink,.55*opacity,0,0,base);
+    if(active){
+      fx.add(1,x,y+.076,z,eventKind==="purifier"&&done?2.45:1.35,eventKind==="purifier"&&done?2.45:1.35,tint,(.58+.18*breath)*opacity,yaw,t*.12,base);
+      fx.add(2,x,y+1.85,z,.62,2.15,tint,.24*opacity);
+    }
+    if(eventKind==="purifier"&&done){
+      const r=ev.clearRadius||11;
+      fx.add(5,x,y+.09,z,r,r,mint,.28+.06*breath,0,t*.2,base);
+    }
+  }
+
   function update(state,dt,zone,inView){
     world.visible=!!zone;
     if(!zone||disposed)return;
     fx.begin();
     for(const slot of landmarks)landmark(slot,state,dt,zone,inView);
+    for(const slot of eventSlots)eventLandmark(slot,state,dt,zone,inView);
     // Keep arrival and pickup responses visible even in a field of unclaimed loot.
     pickupAndTravel(state);
     for(const slot of items.values())slot.found=false;
@@ -227,7 +273,7 @@ function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
 
   function dispose(){
     disposed=true;world.removeFromParent();
-    for(const slot of [...landmarks,...items.values()])slot.model?.material.dispose();
+    for(const slot of [...landmarks,...eventSlots,...items.values()])slot.model?.material.dispose();
     for(const m of models.values())release(m);
     models.clear();items.clear();fx.dispose();
   }

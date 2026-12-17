@@ -6,9 +6,9 @@
   const opts=new URLSearchParams(location.search),ric=Grande.ric;
   const haart=Grande.haart,heroName=haart?"哈特蒙斯":ric?"雷克老板":"尼布斯";
   const other=haart?"knibbs":ric?"haart":"ric";
-  const order=[...Rift.order,8,9],arms=[Grande.primary,Grande.secondary];
+  const order=[...Rift.order,8],arms=[Grande.primary];
   const skillLabels=haart?["牵心丝","晶幕","风涡","断章"]:ric?["领域","寒渊","咒缚","诡弹","剑轮","崩碎"]:["聚爆","斩波","震踏","弹幕","流沙","豪赌","群星"];
-  const weaponLabels=haart?["巨典","星摆"]:ric?["佩剑","咒符"]:["左轮","佩剑"];
+  const weaponLabels=[haart?"巨典":ric?"佩剑":"左轮"];
   const weaponFor=id=>arms[id-8],isBasic=id=>id>=8;
   const link=(page,id)=>{
     const target=new URL(Grande.pageLink(page,id),location.href);
@@ -31,7 +31,7 @@
   document.title=heroName+" · 格朗德战斗演示";
   const roster=order.map((id,index)=>{
     const basic=isBasic(id),slot=basic?id-8:index;
-    const key=basic?(slot===0?"Q":"E"):String(index+1);
+    const key=basic?"Q":String(index+1);
     const name=basic?Grande.weapons[weaponFor(id)][0]:Rift.skills[id].name;
     const button=document.createElement("button");
     button.type="button";button.dataset.id=id;button.dataset.key=key;
@@ -162,9 +162,8 @@
     const single=targets.length===1;
     points=single?[[idx===5?6.4:8.2,0]]:idx===2?row:Rift.skills[idx]?.shape==="line"?line:idx===5?spread:cluster;
     if(isBasic(idx)){
-      game.switchWeapon(weaponFor(idx));
       const d=Math.min(6.5,game.stats().weapon.range*.81);
-      points=haart&&idx===9?[[d,0],[d*.25,d*.92],[-d*.51,-d*.77]]:
+      points=
         [[d,0],[d+2.4,1.42],[d+2.13,-1.44]];
     }
     if(idx===3)points=points.map(([x,z],j)=>[2.32+j*.24,z*.8]);

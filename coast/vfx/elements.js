@@ -365,7 +365,8 @@ const ElementVFX=(()=>{
       return [a,ground(a,b)+y,b];
     }
     function iceFlight(e){
-      const t=e.t,life=e.duration,range=e.range;
+      const lead=e.launchDelay||0,t=e.t-lead,life=e.duration-lead,range=e.range;
+      if(t<0)return;
       const spread=e.width/1.4;
       const d=min(range,t*e.speed),a=fade(t,life,life+.095),p=rail(e,d),o=rail(e,0);
       const f=heading(e),l=side(e),base=rail(e,max(0,d-3.63));

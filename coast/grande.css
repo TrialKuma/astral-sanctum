@@ -29,8 +29,45 @@
 .pip.earth{--element:#ffdc7a;--core:#ad6719}
 .pip.earth::before{clip-path:polygon(50% 6%,96% 40%,92% 86%,8% 86%,4% 40%)}
 .pip.dark::before{clip-path:polygon(50% 0,70% 34%,100% 50%,70% 66%,50% 100%,30% 66%,0% 50%,30% 34%)}
-#play-hud #cancel-cast{right:5%;top:28%;bottom:auto;width:clamp(54px,11cqh,82px);font-size:11px}
+/* Keep the cancel target just beyond the last occupied socket. */
+.action-dock{--rise:0px}
+.action-dock:has([data-slot="1"]:not([hidden])){--rise:calc(var(--arc)*.5)}
+.action-dock:has([data-slot="2"]:not([hidden])){--rise:calc(var(--arc)*.866)}
+.action-dock:has([data-slot="3"]:not([hidden])){--rise:var(--arc)}
+#play-hud #cancel-cast{top:auto;right:auto;left:50%;translate:-50% 0;bottom:calc(50% + max(var(--key)*1.18,var(--rise) + var(--key)*.96));
+ width:clamp(56px,14.4cqw,70px);font-size:11px;z-index:9}
 #play-hud #cancel-cast b{font-size:21px}
+#skillbar button{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+#skill-peek{position:absolute;right:max(var(--edge),4cqw);bottom:55%;width:min(296px,92cqw);
+ padding:12px 15px;border:1px solid #b19c6e;border-radius:8px;background:#0b202bf7;color:#f3eee0;z-index:12;
+ box-shadow:0 5px 14px #03121f66;pointer-events:none;font:500 14px/1.55 system-ui,sans-serif;text-align:left}
+#skill-peek header,#skill-peek footer,#skill-peek header span{display:flex;align-items:center;gap:6px}
+#skill-peek header b{font-size:16px;color:#ffdf99;overflow-wrap:anywhere}
+#skill-peek small{flex:none}
+#skill-peek footer span{display:flex;align-items:center;gap:4px;white-space:nowrap}
+#skill-peek small,#skill-peek footer{font-size:12px;color:#b7cdcf}
+#skill-peek header span{margin-left:auto;gap:3px}
+#skill-peek .pip{width:16px;box-shadow:none}
+#skill-peek p{margin:6px 0 8px}
+#skill-peek footer{padding-top:7px;border-top:1px solid #e4ca873a;gap:4px}
+#skill-peek footer b{color:#fff1cf;font-size:14px;margin:0 15px 0 2px}
+@container sea (max-height:700px){
+  #play-hud:has(#skill-peek:not([hidden])) :is(#show-map,#tools,#bearing,#quest){visibility:hidden}
+}
+@container sea (max-width:299px) or (max-height:420px){
+  #skill-peek{padding:7px 9px;font-size:12px;line-height:1.35;border-radius:6px}
+  #skill-peek header b{font-size:13px}
+  #skill-peek header,#skill-peek header span{gap:3px}
+  #skill-peek .pip{width:12px}
+  #skill-peek p{margin:4px 0}
+  #skill-peek footer{justify-content:space-between;padding-top:4px}
+  #skill-peek footer,#skill-peek small{font-size:11px}
+  #skill-peek footer b{margin:0;font-size:12px}
+}
+@container sea (max-width:220px){
+  #skill-peek{padding:6px}
+  #skill-peek footer span{gap:2px}
+}
 #spell-editor [data-compare] .weapon-icon{width:36px}
 #play-hud #quest{position:absolute;top:var(--inset);left:12px;font:600 12px/24px system-ui,sans-serif;display:flex;gap:6px;
   padding:2px 12px 2px 8px;color:#fffbe6;text-shadow:0 1px 3px #031321;background:linear-gradient(90deg,#0a1a24e8,#0a1f29b5 93%,transparent);
@@ -41,6 +78,10 @@
 #play-hud .npc::before{content:"···";font:bold 13px/12px sans-serif;text-align:center;background:#ffd686;color:#4f321a;width:16px;border-radius:4px}
 #play-hud .npc::after{content:"";position:absolute;left:calc(50% - 4px + var(--pin-shift,0px));top:100%;border:5px solid transparent;border-top-color:#152135}
 #play-hud .npc.known::before{background:#c9dbce}
+#play-hud .npc.world-event::before{content:"✦";background:#f7d57e;color:#3d240b}
+#play-hud .npc.world-event[data-event-kind="altar"]::before{content:"❖";background:#dfb2ff;color:#2b1244}
+#play-hud .npc.world-event[data-event-kind="trial"]::before{content:"⚔";background:#ffb088;color:#3d1608}
+#play-hud .npc.world-event[data-event-kind="purifier"]::before{content:"✧";background:#86f7dc;color:#0a332b}
 #speak{position:absolute;right:6%;bottom:calc(9% + clamp(143px,40cqh,210px));padding:10px 14px;background:#152535e8;color:#fff2c7;
   font:600 13px/1.2 system-ui;border:1px solid #f8dea1;border-radius:20px;box-shadow:0 3px 8px #06201861}
 /* Dialogue-only subsets of LXGW WenKai Medium and Noto Sans SC. Licenses live beside the fonts. */
@@ -91,8 +132,12 @@
 @container sea (max-height:540px){
   #play-hud #quest{left:5px;font-size:10px;line-height:19px;top:calc(var(--inset) + 39px)}
   #play-hud .action-dock{right:4cqw;bottom:4cqh;--key:clamp(39px,12.4cqh,54px)}
-  #play-hud #cancel-cast{top:25%;right:22%;width:52px;font-size:9px}
+  #play-hud #cancel-cast{width:52px;font-size:9px}
+  .aiming #show-map{visibility:hidden}
   #speak{right:4%;bottom:56%}
+}
+@container sea (max-height:540px) and (min-width:500px){
+  #skill-peek{right:auto;left:max(var(--edge),3cqw);bottom:16%;width:min(288px,40cqw)}
 }
 @container sea (max-height:540px) and (max-width:499px){
   #speak{bottom:auto;top:max(calc(var(--map-bottom) + 41px),calc(44cqh - 30px));font-size:11px;padding:7px 10px}
@@ -121,8 +166,6 @@
 #chart-controls button:disabled{opacity:.45}
 #chart-controls button:enabled:hover,#chart-controls button[aria-pressed=true]{background:#345552}
 #chart-controls :is(#chart-in,#chart-out){font-size:18px;line-height:1}
-.atlas.chart-wide #app .ledger{display:none}
-.atlas.chart-wide #app #sea{margin:0}
 .atlas #terrain{cursor:grab;touch-action:none}
 .atlas #terrain:active{cursor:grabbing}
 .port-atlas #districts{display:block;position:absolute;inset:0;pointer-events:none;z-index:1}
@@ -132,64 +175,3 @@
 #line:has(#line-art[hidden]){--start:clamp(20px,5cqw,42px)}
 #line-art[hidden]{display:none}
 #line-art.single img{width:100%;height:100%;object-fit:contain;object-position:center bottom;transform:none;top:0}
-
-@container stage (max-height:480px){
-  .atlas:not(.port-atlas) .ledger .section-heading:has(#atlas-seals){display:flex;padding:2px 3px 4px}
-}
-
-/* Preserve destination access in a simulated portrait viewport on a landscape screen. */
-.atlas .ledger{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.atlas .ledger-body{flex:1 0 108px}
-.atlas:not(.port-atlas) .ledger-body{flex-basis:126px}
-.atlas #zone-list{grid-template-columns:repeat(2,minmax(0,1fr))}
-.atlas #zone-list .zone-card{gap:6px;min-height:44px;padding:4px 6px}
-.atlas #zone-list .zone-glyph{width:24px;height:24px;font-size:13px}
-.atlas #zone-list .zone-copy strong{font-size:13px}
-.atlas #zone-list .zone-copy small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-@container stage (max-height:760px){
-  .atlas:not(.port-atlas) .ledger .masthead{display:none}
-  .atlas:not(.port-atlas) .ledger .ledger-body{flex-basis:102px}
-  .atlas:not(.port-atlas) .ledger #zone-panel>.section-heading{display:none}
-  .atlas:not(.port-atlas) .ledger #destination{padding:5px 1px 3px}
-  .atlas:not(.port-atlas) .ledger #dest-exits{margin-top:2px;gap:2px 4px}
-  .atlas:not(.port-atlas) .ledger .ledger-links{margin-top:3px}
-  .atlas:not(.port-atlas) .ledger .map-actions{margin-top:3px}
-}
-@container stage (max-width:345px){
-  .atlas #zone-list .zone-glyph{display:none}
-  .atlas #zone-list .zone-copy strong{font-size:12px}
-}
-@container stage (max-width:275px){
-  .atlas #zone-list .zone-card{display:grid;gap:2px;padding:3px}
-  .atlas #zone-list .zone-state{margin:0}
-  .atlas #zone-list .zone-copy small{display:none}
-}
-.atlas .ledger-foot{container:ledger-actions / inline-size}
-.atlas .ledger-links{
-  display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:0;
-  row-gap:2px;align-items:stretch;padding:0;margin:7px 0 0;
-}
-.atlas .ledger-links>:not([hidden]){
-  display:flex;align-items:center;justify-content:center;gap:3px;grid-column:span 4;
-  margin:0;min-height:32px;min-width:0;font-size:12px;line-height:1.18;padding:0 2px;
-}
-.atlas .ledger-links>:is(:focus-visible,:hover){background:#a0d5cf14;border-radius:4px;color:#f5e9bf}
-@container ledger-actions (max-width:305px){
-  .atlas .ledger-links>:not([hidden]){font-size:11px;min-height:30px;padding:0}
-  .atlas .ledger-links #run-camera kbd{display:none}
-}
-@container ledger-actions (max-width:269px){
-  .atlas #app .ledger .map-actions button{min-width:0;font-size:11px;padding:4px 1px;white-space:normal;text-wrap:balance}
-  .atlas .ledger .map-actions #depart{flex-grow:1.55}
-}
-@container stage (max-width:300px) and (max-height:570px){
-  .atlas .ledger{inset:auto 0 0;width:100%;height:63%;border:0;border-top:1px solid #c9ad72}
-  .atlas #sea{margin:0 0 61cqh}
-  .atlas .ledger-foot{display:flex;flex-direction:column}
-  .atlas .ledger .map-actions{order:-1;gap:3px}
-  .atlas .ledger-body{flex-basis:140px;overscroll-behavior:auto}
-  .atlas .ledger .section-heading{font-size:10px}
-  .atlas .ledger .atlas-tabs button{font-size:11px;padding:6px 2px}
-  .atlas .ledger #destination{padding:5px 0}
-  .atlas .ledger :is(#dest-name,#zone-list .zone-copy strong){font-size:12px}
-}

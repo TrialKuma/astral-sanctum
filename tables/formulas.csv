@@ -40,10 +40,10 @@ bossDaily,领主及首领每日次数,2,次
 resetHour,本地刷新整点,0,时
 gatherWait,南埃比斯度及工会采集物刷新,300,秒
 normalWait,南埃比斯度及工会普通怪与怪群刷新,300,秒
-plorantGatherWait,博洛伦采集物刷新,180,秒
-plorantNormalWait,博洛伦普通怪与怪群刷新,180,秒
-northGatherWait,北埃比斯度采集物刷新,210,秒
-northNormalWait,北埃比斯度普通怪与怪群刷新,210,秒
+plorantGatherWait,博洛伦采集物刷新,300,秒
+plorantNormalWait,博洛伦普通怪与怪群刷新,300,秒
+northGatherWait,北埃比斯度采集物刷新,300,秒
+northNormalWait,北埃比斯度普通怪与怪群刷新,300,秒
 eliteWait,精英刷新,1200,秒
 bossWait,领主及首领刷新,1800,秒
 beaconRadius,信标激活半径,4.5,米

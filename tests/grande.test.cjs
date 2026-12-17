@@ -11,11 +11,11 @@ function campaign(hero="knibbs",store={},seed=1,run="",kit=""){
   math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const c={Math:math,localStorage,URLSearchParams,location:{search:"?hero="+hero+"&run="+encodeURIComponent(run)+"&kit="+encodeURIComponent(kit)}};
   c.window=c;vm.createContext(c);
-  for(const id of ["grande","guild","spells","chart","tuning","model","hunt","prologue"]){
+  for(const id of ["config/tables-data","config/table-codec","grande","guild","spells","chart","tuning","model","progression","hunt","prologue"]){
     const file=join(__dirname,"..","coast",id+".js");
     vm.runInContext(readFileSync(file,"utf8"),c,{filename:file});
   }
-  const api=vm.runInContext("({Grande,Coast,CoastArt,Rift,CoastBalance,CoastTuning,Expedition,Prologue})",c);
+  const api=vm.runInContext("({Grande,GrandeData,Coast,CoastArt,Rift,CoastBalance,CoastTuning,Expedition,Prologue})",c);
   api.trial=(opts={})=>api.Expedition.create({trialProfile:{...api.CoastTuning.defaults(),...opts}});
   return api;
 }
@@ -32,6 +32,25 @@ function beat(g,id){
   advance(g,.95);assert.ok(m.dead,id);
   return m;
 }
+function retrieve(g,m){
+  const s=g.state,i=m.site.unlockSkill;
+  if(i!=null)assert.equal(s.unlockedSkills[i],false,"击杀不直接解锁");
+  for(const drop of s.drops.filter(d=>d.source===m.site.id&&d.kind)){
+    Object.assign(s.player,{x:drop.x,z:drop.z});advance(g,.7);
+    assert.ok(!s.drops.includes(drop),drop.kind);
+  }
+  if(i!=null){
+    assert.ok(g.cardInfo(i).canResonate,m.site.id);
+    assert.ok(g.resonate(i));assert.equal(g.resonate(i),false);
+  }
+}
+function returnToForge(g,api){
+  const a=api.Coast.forges.find(v=>v.home===api.Grande.home);
+  Object.assign(g.state.player,{x:a.x,z:a.z});advance(g,6.2);
+  assert.equal(g.inCombat(),false);
+  assert.equal(g.state.weapon,api.Grande.primary);
+  assert.equal(g.craftWeapon,undefined);
+}
 function strike(g,i,m){
   assert.ok(g.begin(i),"begin "+i);assert.ok(g.cast(m.x,m.z));
 }
@@ -40,25 +59,26 @@ test("每轮投放、前庭预算、首领系数和可达性",()=>{
   CoastArt.landscape(true);
   function budget(sites,both=true){
     const tally={salt:0,bud:0,dew:0};
-    for(const s of sites)if(s.amount)tally[s.loot]+=s.amount*(both?s.charges:1);
-    return [tally.salt,tally.bud*5,tally.dew*.5];
+    for(const s of sites)if(s.amount&&s.loot in tally)tally[s.loot]+=s.amount*(both?s.charges:1);
+    return [tally.salt,tally.bud*5,tally.dew];
   }
   const port=c.sites.filter(a=>a.home==="port"),guild=c.sites.filter(a=>a.home==="guild");
-  assert.deepEqual(budget(port),[20,95,2]);
-  assert.deepEqual(budget(guild),[24,110,2]);
-  assert.equal(port.filter(s=>s.resource).length,17);
-  assert.equal(port.filter(s=>s.charges===2).length,10);
-  assert.equal(guild.filter(s=>s.resource).length/guild.length,.55);
+  assert.deepEqual([port.length,guild.length],[88,189]);
+  assert.deepEqual(budget(port),[92,505,16]);
+  assert.deepEqual(budget(guild),[116,600,32]);
+  assert.equal(port.filter(s=>s.resource).length,46);
+  assert.equal(guild.filter(s=>s.resource).length,122);
   assert.deepEqual(budget(port.filter(s=>/^harvest-[0-5]$|^dock-/.test(s.id)),false),[6,30,0]);
   for(const m of [...port,...guild,...Prologue.npcs,...Prologue.zones]){
     assert.ok(c.walkable(m.x,m.z),m.id);
     if(!m.home)continue;
-    assert.equal(m.respawn,m.firstOnly?180:360);
-    if(m.charges===2)assert.equal(m.recharge,45);
+    const boss=m.leader||m.isBoss;
+    assert.equal(m.charges,m.resource||boss||m.elite?2:m.formation==="solo"?3:4,m.id);
+    assert.equal(m.recharge,boss?1800:m.elite?1200:300);
   }
   const boss=b.site(port.find(s=>s.id==="chime")),west=b.site(port.find(s=>s.id==="west-pack"));
-  assert.deepEqual([boss.hp,boss.poise,boss.power,boss.power*boss.heavyMult],[1050,96,15,38]);
-  assert.deepEqual([west.hp,west.poise,west.power],[280,40,8]);
+  assert.deepEqual([boss.hp,boss.poise,boss.power,boss.power*boss.heavyMult],[3200,270,48,120]);
+  assert.deepEqual([west.hp,west.poise,west.power],[920,112,18]);
   const pass=c.bridges.find(b=>b.to==="guild");
   for(let j=0;j<=100;j++){const p=c.crossing(pass,j/100);assert.ok(c.walkable(p.x,p.z),"road "+j);}
 });
@@ -79,8 +99,8 @@ for(const hero of ["knibbs","ric"]){
     assert.deepEqual({...g.counts()},starts);
     assert.deepEqual(Array.from(g.orbSlots(),i=>g.state.orbs[i]),Array.from(h.palette).flatMap((k,i)=>Array(i+1).fill(k)));
     const st=g.stats();
-    assert.deepEqual([st.maxHp,st.regen,st.baseAtk,st.moveSpeed,st.enemyDefense,st.breakMult,st.weakMult,st.resistMult],[100,.5,10,6,.5,2,2,.7]);
-    assert.deepEqual(Object.values(g.weapons).map(w=>w.range),h.ric?[2.9,5]:[8.5,2.9]);
+    assert.deepEqual([st.maxHp,st.regen,st.baseAtk,st.moveSpeed,st.enemyDefense,st.breakMult,st.weakMult,st.resistMult],[100,.5,10,6,.5,2,2,.5]);
+    assert.deepEqual(Object.values(g.weapons).map(w=>w.range),[h.ric?2.9:4.2]);
     assert.equal(st.orbChance,.6);
   });
   test(hero+" 暗袋随已学颜色扩展，每种颜色严格三颗",()=>{
@@ -90,6 +110,7 @@ for(const hero of ["knibbs","ric"]){
     function beads(n){
       const list=[];
       for(let j=0;j<n;j++){
+        if(s.orbs.length===s.orbCapacity)g.gm.emptyOrbs();
         const serial=s.orbSerial;s.player.shotCd=0;
         advance(g,.4);assert.equal(s.orbSerial,serial+1);list.push(s.orbs.at(-1));
       }
@@ -119,11 +140,13 @@ for(const hero of ["knibbs","ric"]){
       const q=Prologue.next(g);assert.equal(q.id,"end-"+id);g.state.story[q.id]=true;
       assert.ok(g.state.cooldowns[id]-g.state.time>178);
       assert.equal(g.reward(mob(g,id)).qty,0);
+      retrieve(g,mob(g,id));
     }
     assert.equal(g.state.deck.length,4);
-    assert.deepEqual(Object.keys(g.weapons),h.ric?["blade","spear"]:["wand","blade"]);
-    assert.ok(g.ownsWeapon(h.primary)&&g.ownsWeapon(h.secondary));
-    assert.ok(!g.switchWeapon(h.ric?"wand":"spear"));
+    assert.deepEqual(Object.keys(g.weapons),[h.primary]);
+    returnToForge(g,api);
+    assert.ok(g.ownsWeapon(h.primary));
+    assert.ok(!g.switchWeapon(h.ric?"spear":"blade"));
     assert.ok(g.warpToZone(destination));
     g.save();g=Expedition.create();
     assert.equal(g.zone(),destination);assert.ok(g.state.story["end-"+h.gate]);
@@ -134,22 +157,24 @@ for(const hero of ["knibbs","ric"]){
     assert.equal(other.canTravel(h.home),false);
   });
 }
-test("资源延迟入账、45/360 秒充能轮转，营地 14% 平滑恢复",()=>{
+test("资源延迟入账、45 秒冷却与当日次数分开，营地 14% 平滑恢复",()=>{
   const {Expedition}=campaign();
   let g=Expedition.create(),p=g.state.player;p.hp=20;advance(g,1);
   assert.ok(Math.abs(p.hp-34)<.01);
   const tree=jump(g,"harvest-0");tree.hp=1;advance(g,.42);
   assert.equal(g.stats().baseAtk,10);assert.equal(g.state.drops.length,1);
   g.save();g=Expedition.create();advance(g,.75);assert.equal(g.stats().baseAtk,11);
-  assert.ok(mob(g,"harvest-0").dead);assert.ok(g.state.cooldowns["harvest-0"]>358);
+  assert.ok(mob(g,"harvest-0").dead);assert.ok(g.state.cooldowns["harvest-0"]>43);
   beat(g,"dock-stag");g.save();g=Expedition.create();
   const m=mob(g,"dock-stag"),s=g.state;
-  assert.equal(m.remaining,1);assert.ok(s.cooldowns[m.site.id]>43);
-  s.time=s.cooldowns[m.site.id]-.5;advance(g,.3);assert.ok(m.dead);
-  advance(g,.3);assert.ok(!m.dead);beat(g,m.site.id);
-  assert.equal(m.remaining,0);assert.ok(s.cooldowns[m.site.id]-s.time>359);
-  g.warpToZone("port");s.time=s.cooldowns[m.site.id];advance(g,.05);
-  assert.equal(m.remaining,2);assert.ok(!m.dead);
+  assert.equal(m.remaining,2);assert.ok(s.cooldowns[m.site.id]>43);
+  for(const left of [1,0]){
+    s.time=s.cooldowns[m.site.id]-.5;advance(g,.3);assert.ok(m.dead);
+    advance(g,.3);assert.ok(!m.dead);beat(g,m.site.id);
+    assert.equal(m.remaining,left);
+  }
+  s.time+=360;advance(g,.05);assert.equal(m.remaining,0);assert.ok(m.dead);
+  g.save();g=Expedition.create();assert.equal(mob(g,m.site.id).remaining,0);assert.ok(mob(g,m.site.id).dead);
 });
 test("雷克的领域、寒渊同调、符咒定身、连射、牵引和范围爆发",()=>{
   const {trial,Rift:r}=campaign("ric"),g=trial(),s=g.state;
@@ -159,41 +184,41 @@ test("雷克的领域、寒渊同调、符咒定身、连射、牵引和范围�
   strike(g,4,m);advance(g,2.3);assert.ok(m.red>0&&m.slow>0);
   const speed=g.stats().attackInterval;strike(g,3,m);
   assert.ok(s.player.barrierTime===6&&g.stats().attackInterval<speed);
-  g.switchWeapon("spear");assert.equal(g.stats().attackInterval,.8*g.weapons.spear.tempo);
+  assert.equal(g.switchWeapon("spear"),false);assert.equal(g.state.weapon,"blade");
   advance(g,.2);strike(g,1,m);advance(g,.4);assert.ok(m.rooted>0);
   m.simCrit="normal";
   strike(g,5,m);const hp=m.hp;advance(g,.9);
-  assert.equal(hp-m.hp,r.summary(g.stats(),r.skills[5],{target:m.site.element,defense:.5}).total);
+  assert.equal(hp-m.hp,r.summary(g.stats(),r.skills[5],{target:m.site.element,defense:.5,power:1.3}).total);
   advance(g,2);g.equip(6,0);const z=m.z;
   assert.ok(g.begin(6));g.cast(m.x,m.z-3);advance(g,3);assert.ok(m.z<z-1);
   g.equip(7,0);m.z=s.player.z-13.8;const prev=m.hp;strike(g,7,m);advance(g,.5);assert.ok(m.hp<prev);
 });
-test("镇魂咒符命中后保留染色，换佩剑接力削红",()=>{
-  const g=campaign("ric").trial(),{gm,state:s}=g;
-  gm.setFlag("freezeFoes",true);gm.emptyOrbs();
-  const m=jump(g,"alley",2.4);m.hp=m.maxHp=500;
-  assert.ok(g.switchWeapon("spear"));advance(g,.55);
-  assert.ok(m.red>0&&m.st<m.maxSt&&m.heat>0);
+test("赤符由卡片施放，定身染色后由佩剑普攻削红，无须养第二件武器",()=>{
+  const {g,s,targets:[m],cast}=exercise("ric","R03",[[0,-2.4]]);
+  assert.equal(g.switchWeapon("spear"),false);
+  cast();advance(g,.55);
+  assert.ok(m.red>0&&m.rooted>0);assert.equal(m.st,m.maxSt);
   const red=m.red,before=m.st;
-  assert.ok(g.switchWeapon("blade"));advance(g,.8);
-  assert.equal(m.red,0);assert.ok(before-m.st>=red);
-  assert.equal(s.weapon,"blade");
+  g.gm.setFlag("stopBasic",false);advance(g,.55);
+  assert.ok(m.red<red&&m.st<before);assert.equal(s.weapon,"blade");
 });
-test("同一钟蟹的裸装与 75% 预算实战（空袋、默认 60% 产珠、无 GM 免伤）",()=>{
+test("同一钟蟹的裸装与推荐配装实战（空袋、默认 60% 产珠、无 GM 免伤）",()=>{
   // Compare the same orb roll with and without dodging the telegraphed slam.
   for(const [rich,dodge] of [[false,false],[true,false],[false,true],[true,true]]){
     const g=campaign("knibbs",{},1).trial(),s=g.state,p=s.player;
-    if(rich)for(const [k,n] of Object.entries({salt:15,bud:14,dew:3}))g.gm.setResource(k,n);
+    if(rich)for(const [k,n] of Object.entries({salt:41,bud:41,mana:81,focus:52,dew:12}))assert.ok(g.gm.setResource(k,n));
     g.gm.unlockCards();g.gm.emptyOrbs();
-    // Compare the same point-blank sword build after changing the starter.
-    assert.ok(g.switchWeapon("blade"));
+    assert.equal(s.weapon,"wand");
     const m=jump(g,"chime",2.3);
     let breaks=0,broken=0,next=0;
-    for(let j=0;j<2200&&!s.deaths&&!m.dead;j++){
+    for(let j=0;j<60*60&&!s.deaths&&!m.dead;j++){
       if(dodge){
         const dx=m.x-p.x,dz=m.z-p.z,d=Math.hypot(dx,dz);
         if(m.warn&&m.windup<.16&&!p.rollCd)g.roll({x:dx,z:dz});
-        s.manual=!p.roll&&d>2.5?{x:dx/d,z:dz/d}:{x:0,z:0};
+        // Step beyond the claw on its tell, then return to shooting range.
+        const retreat=m.action?.pending&&d<4.15||d<3.4;
+        const sign=retreat?-1:d>3.85?1:0;
+        s.manual={x:sign*dx/d,z:sign*dz/d};
       }
       if(rich&&!p.roll&&p.shotCd>.4&&s.time>next&&!p.swing?.pending)for(const i of [3,0,2]){
         if(i===3&&(m.broken||p.barrierTime||(!m.warn&&p.hp>50)))continue;
@@ -205,44 +230,46 @@ test("同一钟蟹的裸装与 75% 预算实战（空袋、默认 60% 产珠、�
     }
     if(!rich||!dodge){
       assert.equal(s.deaths,1);
-      assert.equal(breaks,rich?1:0);
-      assert.ok(rich?s.time>15:s.time<10);
+      assert.equal(breaks,0);
+      assert.ok(rich?s.time>5:s.time<8);
       continue;
     }
-    assert.equal(s.deaths,0);assert.ok(m.dead);assert.equal(breaks,1);
-    assert.ok(s.time>=20&&s.time<=30,s.time);
+    assert.equal(s.deaths,0);assert.ok(m.dead);assert.equal(breaks,2);
+    assert.ok(s.time>=30&&s.time<=45,s.time);
   }
 });
 
-test("普通启动直入南港，试跑不算双武器，东湾取剑后第二章开场直接持有剑和咒符",()=>{
+test("普通启动直入南港，东湾与西市只解锁技能，跨章不发放第二把武器",()=>{
   const store={"grande-v7-hero":"ric"};
   const api=campaign("",store),k=api.Expedition.create();
   assert.equal(api.Grande.hero,"knibbs");
   assert.equal(k.zone(),"port");assert.equal(k.state.weapon,"wand");
   assert.equal(k.ownsWeapon("blade"),false);
   const intro=api.Prologue.next(k);
-  assert.deepEqual(Array.from(intro.lines,row=>row[0]),["hunter","knibbs","hunter"]);
+  assert.deepEqual(Array.from(intro.lines,row=>row[0]),["hunter","knibbs","hunter","knibbs","knibbs"]);
   const rehearsal=api.trial();beat(rehearsal,"east-pack");rehearsal.save();
   const guild=campaign("ric",store);
   const fresh=guild.Expedition.create();
   assert.equal(fresh.ownsWeapon("spear"),false);
-  assert.equal(mob(fresh,"market").site.weapon,"spear");
-  beat(k,"east-pack");k.save();assert.ok(k.ownsWeapon("blade"));
+  assert.equal(mob(fresh,"market").site.weapon,undefined);
+  retrieve(k,beat(k,"east-pack"));k.save();
+  assert.equal(guild.Expedition.create().ownsWeapon("spear"),false);
+  returnToForge(k,api);k.save();assert.ok(!k.ownsWeapon("blade"));
   const ric=guild.Expedition.create();
   assert.equal(ric.zone(),"guild");assert.equal(ric.state.weapon,"blade");
-  assert.ok(ric.ownsWeapon("spear"));assert.ok(ric.switchWeapon("spear"));
+  assert.ok(!ric.ownsWeapon("spear"));assert.ok(!ric.switchWeapon("spear"));
   assert.equal(mob(ric,"market").site.weapon,undefined);
   assert.equal(ric.ownsWeapon("wand"),false);
   assert.equal(guild.Rift.skills[5].id,"R04");
   assert.equal(ric.state.deck.length,1);assert.equal(ric.state.defeated["east-pack"],0);
   assert.equal(ric.state.defeated.market,0);
   ric.save();delete store[api.Grande.slotKey("knibbs")];
-  assert.ok(guild.Expedition.create().ownsWeapon("spear"));
+  assert.ok(guild.Expedition.create().ownsWeapon("blade"));
 });
-test("普攻距离用两套主副武器的默认值，兼容旧三武器 GM 的自定义距离",()=>{
+test("角色只暴露一项普攻距离，GM 不载入其他武器的配置",()=>{
   for(const id of ["knibbs","ric"]){
     const {Grande:h,CoastBalance:b,Expedition}=campaign(id),g=Expedition.create();
-    const ranges=h.ric?{blade:2.9,spear:5}:{wand:8.5,blade:2.9};
+    const ranges=h.ric?{blade:2.9}:{wand:4.2};
     assert.deepEqual(Object.keys(g.weapons),Object.keys(ranges));
     for(const [k,v] of Object.entries(ranges)){
       assert.equal(g.weapons[k].range,v);
@@ -250,7 +277,7 @@ test("普攻距离用两套主副武器的默认值，兼容旧三武器 GM 的�
     }
     const old=b.expand({blade:{range:3.7},wand:{range:8.8},spear:{range:5.2}});
     assert.equal(old[h.primary].range,h.ric?3.7:8.8);
-    assert.equal(old[h.secondary].range,h.ric?5.2:3.7);
+    assert.equal(old[h.ric?"spear":"blade"],undefined);
     assert.equal(old[h.ric?"wand":"spear"],undefined);
   }
 });
@@ -271,9 +298,11 @@ test("流程试玩链接隔离进度、里程碑和设置，切换主角与预�
   const store={},ordinary=campaign("knibbs",store),a=campaign("knibbs",store,1,"pace-1");
   assert.equal(ordinary.Grande.slotKey("knibbs"),"astral-grande-v7-knibbs-save");
   assert.notEqual(a.Grande.storage,ordinary.Grande.storage);
-  const g=a.Expedition.create();beat(g,"east-pack");g.save();
+  const g=a.Expedition.create();retrieve(g,beat(g,"east-pack"));returnToForge(g,a);g.save();
   const next=campaign("ric",store,1,"pace-1");
-  assert.ok(next.Expedition.create().ownsWeapon("spear"));
+  assert.ok(a.Expedition.create().state.defeated["east-pack"]);
+  assert.equal(ordinary.Expedition.create().state.defeated["east-pack"],0);
+  assert.ok(!next.Expedition.create().ownsWeapon("spear"));
   assert.equal(campaign("ric",store,1,"pace-2").Expedition.create().ownsWeapon("spear"),false);
   assert.equal(ordinary.Expedition.create().ownsWeapon("blade"),false);
   assert.equal(next.Grande.pageLink("index"),"./index.html?hero=ric&run=pace-1");
@@ -293,18 +322,18 @@ test("对话逐句切换说话人与神情，往返交谈及逐句表情覆盖�
     return id+"."+expression;
   });
   const shoot=a.zones.find(q=>q.id==="shoal");
-  assert.deepEqual(sequence(a,shoot),["hunter.concern","knibbs.relieved","hunter.urgent"]);
+  assert.deepEqual(sequence(a,shoot),["hunter.relieved","knibbs.wry","hunter.urgent","knibbs.thoughtful","knibbs.resolve"]);
   const memory=a.encounters.find(q=>q.id==="east-pack");
-  assert.deepEqual(sequence(a,{id:"end-east-pack",lines:memory.after}),["knibbs.fond","ric.tender","knibbs.relieved"]);
-  assert.deepEqual(sequence(b,b.zones.find(q=>q.id==="bar")),["informant.urgent","ric.thoughtful","informant.dry","ric.dry"]);
+  assert.deepEqual(sequence(a,{id:"end-east-pack",lines:memory.after}),["knibbs.thoughtful","knibbs.fond"]);
+  assert.deepEqual(sequence(b,b.zones.find(q=>q.id==="bar")),["informant.urgent","ric.dry","informant.concern","ric.thoughtful"]);
   const npc=a.npcs.find(n=>n.id==="herald");
   assert.deepEqual(sequence(a,{...npc,lines:npc.reply}),["herald.relieved","herald.thoughtful"]);
   assert.deepEqual(sequence(a,{id:"bar",lines:[["hunter","嗯。","resolve"]]}),["hunter.resolve"]);
-  assert.deepEqual(sequence(b,{id:"end-rift",lines:b.encounters.find(q=>q.id==="rift").after}),["ric.relieved","knibbs.wry","ric.tender"]);
+  assert.deepEqual(sequence(b,{id:"end-rift",lines:b.encounters.find(q=>q.id==="rift").after}),["knibbs.relieved","ric.thoughtful","knibbs.wry","ric.dry"]);
   const finalFace=(api,id)=>api.readLine(api.zones.find(q=>q.id===id),1).expression;
-  assert.equal(finalFace(b,"curtain"),"worried");
+  assert.equal(finalFace(b,"curtain"),"wry");
   assert.equal(finalFace(b,"north-road"),"weary");
-  assert.equal(finalFace(a,"steps"),"dare");
+  assert.equal(finalFace(a,"steps"),"dry");
   assert.equal(sequence(b,{id:"end-alley",lines:b.encounters.find(q=>q.id==="alley").after})[0],"ric.scorn");
   for(const api of [a,b]){
     for(const scene of [...api.zones,...api.npcs])sequence(api,scene);
@@ -327,21 +356,21 @@ test("短任务保留目的地，战斗中不循环展示操作说明",()=>{
   }
 });
 
-test("左轮和咒符普攻发射后保持直线，变速不改变普攻结算",()=>{
-  for(const [hero,gear,enemy,d,speed] of [["knibbs","wand","west-pack",7.8,64],["ric","spear","alley",4.5,32]]){
-    const g=campaign(hero).trial(),s=g.state;
-    g.gm.unlockCards();g.gm.tryBasic(enemy,gear);
-    const m=jump(g,enemy,d),hp=m.hp;
-    for(let i=0;i<60&&!s.bolts.length;i++)g.step(1/60);
-    const {target,event:e}=s.bolts[0];
-    assert.equal(target,m);assert.equal(e.path,"straight");
-    assert.ok(Math.abs(e.duration-d/speed)<1e-6);
-    const x=e.X;m.x+=2;advance(g,.05);
-    assert.equal(e.X,x);assert.equal(m.hp,hp);
-    advance(g,.4);assert.ok(m.hp<hp);
-  }
+test("左轮在出手帧命中，雷克无领域时不再有远程咒符普攻",()=>{
+  const g=campaign("knibbs").trial(),s=g.state;
+  g.gm.unlockCards();assert.ok(g.gm.tryBasic("west-pack","wand"));
+  const m=jump(g,"west-pack",4.18),hp=m.hp;
+  for(let i=0;i<60&&!s.player.pulse;i++)g.step(1/60);
+  assert.equal(s.bolts.length,0);
+  const e=s.player.pulse;
+  assert.equal(e.path,"hitscan");assert.equal(e.duration,0);
+  assert.equal(e.at,e.impactAt);assert.equal(e.at,m.reaction.at);assert.ok(m.hp<hp);
+  const r=campaign("ric").trial();
+  assert.equal(r.gm.tryBasic("alley","spear"),false);
+  r.gm.setFlag("freezeFoes",true);
+  const other=jump(r,"alley",4.5),before=other.hp;
+  advance(r,1.4);assert.equal(other.hp,before);assert.equal(r.state.bolts.length,0);
 });
-
 test("五位说话人的常用与剧情表情均为 2×2 透明图集，技能图标单独打包",()=>{
   const read=name=>readFileSync(join(__dirname,"..","coast","assets",name+".webp"));
   for(const id of ["knibbs","ric","hunter","informant","herald"]){
@@ -392,7 +421,7 @@ test("岩铠和寒渊均在 4.2 m 内震退染色，障壁刷新、扣血、到�
     assert.equal(far.hp,1e6);
     if(hero==="ric"){
       assert.ok(g.stats().attackInterval<speed);
-      g.switchWeapon("spear");assert.equal(g.stats().attackInterval,.8*g.weapons.spear.tempo);
+      assert.equal(g.switchWeapon("spear"),false);assert.equal(g.state.weapon,"blade");
       g.switchWeapon("blade");
     }else assert.equal(g.stats().attackInterval,speed);
     function receive(){
@@ -450,11 +479,12 @@ test("扇射逐发计伤并等到最后一发，诡弹的暴击率仅加在本�
   for(const [hero,id,n] of [["knibbs","N04",5],["ric","R04",4]]){
     const {g,sk,p,Rift:r,targets:[a,b,c],cast}=exercise(hero,id,[[0,-3],[3,-3],[3.01,-3]]);
     const st=g.stats(),last=sk.delay+sk.interval*(n-1);
-    assert.equal(r.critChance(st,sk),id==="R04" ? .4 : 0);
-    assert.equal(r.critChance(st,st.weapon),0);
+    const baseCrit=hero==="knibbs"?.04:0;
+    assert.ok(Math.abs(r.critChance(st,sk)-(id==="R04"?.4:baseCrit))<1e-8);
+    assert.ok(Math.abs(r.critChance(st,st.weapon)-baseCrit)<1e-8);
     if(id==="R04")assert.equal(r.critChance({...st,critRate:.85},sk),st.critCap);
     cast();assert.ok(p.shotCd>last);
-    const one=r.resolveDamage(st,sk,{defense:.5}).damage;
+    const one=r.resolveDamage(st,sk,{defense:.5,power:id==="R04"?1.3:1}).damage;
     advance(g,last-.03);assert.equal(1e6-a.hp,one*(n-1));
     advance(g,.1);
     for(const t of [a,b])assert.equal(1e6-t.hp,n*one);
@@ -482,7 +512,7 @@ test("终结技按角色分流，鸣枪六击与 0.35 秒后自身 14 m 坍缩",
 
 test("v0.7 配置只迁移已改参数，旧单发改为全中，多余白盾参数不再保存",()=>{
   for(const [hero,guard,salvo] of [["knibbs","N03","N04"],["ric","R02","R03"]]){
-    const {Rift,Grande:h,CoastBalance:b}=campaign(hero);
+    const {Rift,Grande:h,GrandeData,CoastBalance:b}=campaign(hero);
     const cfg=Rift.tuning,old=cfg.defaults();
     old[guard]={cost:old[guard].cost,ignoreDefense:false,baseDamage:0,breakPower:0,
       heat:8,recovery:.28,radius:4,duration:h.ric?6:8,shieldRatio:.45,push:2.1};
@@ -491,12 +521,12 @@ test("v0.7 配置只迁移已改参数，旧单发改为全中，多余白盾参
     old[salvo].baseDamage=90;old[salvo].breakPower=h.ric?60:58;
     if(!h.ric)Object.assign(old.N06,{range:11,type:"blunt",breakPower:78,baseDamage:180,delay:.45,burnPower:.09});
     const imported=JSON.stringify({version:1,skills:old}),next=cfg.decode(imported);
-    assert.equal(next[guard].duration,6);assert.equal(next[guard].baseDamage,32);
+    assert.equal(next[guard].duration,6);assert.equal(next[guard].baseDamage,30);
     assert.equal(next[guard].radius,4.2);assert.equal(next[guard].push,2.1);
     assert.equal(next[salvo].baseDamage,90/shots);
     assert.equal(next[salvo].breakPower,cfg.defaults()[salvo].breakPower);
     if(!h.ric){
-      assert.equal(next.N06.range,13);assert.equal(next.N06.breakPower,6);
+      assert.equal(next.N06.range,13);assert.equal(next.N06.breakPower,5);
       assert.equal(next.N06.baseDamage,180);assert.equal(next.N06.type,"pierce");
     }
     const out=cfg.encode(next);assert.doesNotMatch(out,/shield|burnPower/);
@@ -505,28 +535,60 @@ test("v0.7 配置只迁移已改参数，旧单发改为全中，多余白盾参
     const balance=b.expand(custom);
     assert.equal(balance.formula.armorMult,.8);assert.equal(balance.formula.barrierReduction,33);
     assert.equal(balance.hero.moveSpeed,5.9);assert.equal("wardRate" in balance.formula,false);
-    const reloaded=campaign(hero,{[h.storage+"spells"]:imported,[h.storage+"balance"]:JSON.stringify(custom)});
+    const reloaded=campaign(hero,{[h.storage+"tables-hash"]:GrandeData.hash,[h.storage+"spells"]:imported,[h.storage+"balance"]:JSON.stringify(custom)});
     assert.equal(reloaded.Rift.tuning.read()[salvo].baseDamage,90/shots);
     assert.equal(reloaded.CoastBalance.live.hero.moveSpeed,5.9);
     delete old[salvo];assert.throws(()=>cfg.decode(JSON.stringify({version:1,skills:old})));
   }
 });
 
-test("雷克观光与配装试玩只借装备，不串档或代打任务",()=>{
+test("雷克观光与配装试玩只借技能，不串档或代打任务",()=>{
   const store={};
   for(const [kit,count] of [["dual",1],["full",6],["",1]]){
     const {Expedition,Grande:h}=campaign("ric",store,1,"city",kit);
     const g=Expedition.create(),s=g.state;
     assert.equal(g.zone(),"guild");
-    assert.equal(g.ownsWeapon("spear"),!!kit);
+    assert.equal(g.ownsWeapon("spear"),false);
     assert.equal(s.unlockedSkills.filter(Boolean).length,count);
     assert.equal(s.deck.length,Math.min(count,4));assert.equal(s.weapon,"blade");
     assert.equal(s.stage,1);assert.ok(!Object.values(s.defeated).some(Boolean));
     assert.ok(!g.gm);assert.equal(h.pageLink("vfx").includes("kit="),!!kit);
-    if(kit)assert.ok(g.switchWeapon("spear"));
+    if(kit)assert.ok(!g.switchWeapon("spear"));
     g.save();
   }
-  assert.equal(Object.keys(store).length,3);
+  assert.equal(Object.keys(store).filter(k=>k.endsWith("-save")).length,3);
+  assert.equal(Object.keys(store).filter(k=>k.endsWith("-tables-hash")).length,3);
+});
+
+test("清掉最后一个追兵立即解战，另有仇恨或刚刚脱离的战斗不提前结算",()=>{
+  const g=campaign().trial(),s=g.state;
+  g.gm.setFlag("freezeFoes",true);
+  for(const id of ["dock-stag","west-pack"])mob(g,id).aggressive=true;
+  s.dangerUntil=s.time+6;
+  assert.ok(g.gm.encounter("dock-stag","defeat"));
+  assert.ok(g.inCombat());assert.equal(s.dangerUntil,s.time+6);
+  assert.ok(g.gm.encounter("west-pack","defeat"));
+  assert.equal(g.inCombat(),false);
+  s.dangerUntil=s.time+6;
+  assert.ok(g.gm.encounter("harvest-0","defeat"));
+  assert.ok(g.inCombat());
+  advance(g,5);assert.ok(g.inCombat());
+  advance(g,1.1);assert.equal(g.inCombat(),false);
+});
+
+test("满槽普攻和击溃涌珠均不挤珠、不偷抽暗袋，花掉后继续原袋",()=>{
+  const g=campaign().trial({orbChance:100}),s=g.state;
+  g.gm.setFlag("freezeFoes",true);g.gm.unlockCards();g.gm.emptyOrbs();
+  const m=jump(g,"west-pack");m.hp=m.maxHp=1e6;
+  advance(g,.35);assert.equal(s.orbs.length,1);
+  const tail=[...s.drawBag.beads];assert.ok(tail.length>2);
+  g.gm.fillOrbs();const before=[...s.orbs],n=s.orbSerial;
+  m.st=m.red=1;m.heat=6;advance(g,1.25);assert.ok(m.broken>0);
+  assert.deepEqual([...s.orbs],before);assert.deepEqual([...s.drawBag.beads],tail);
+  assert.equal(s.orbSerial,n);assert.equal(g.gm.addOrb("prism"),false);
+  strike(g,0,m);assert.ok(s.orbs.length<10);
+  advance(g,1);
+  assert.equal(s.orbs.at(-1),tail.pop());assert.deepEqual([...s.drawBag.beads],tail);
 });
 
 test("失去仇恨后不重置，脱战精确到最后一次造成或承受伤害，逐秒回 10% 并封顶",()=>{
@@ -567,4 +629,60 @@ test("持有仇恨不回血，超过任一距离边界撤回，重新受击重�
     p.z=home+32;advance(g,5.8);assert.equal(m.hp,hp);
     advance(g,.3);assert.ok(m.hp>hp&&m.hp<hp+25);
   }
+});
+
+test("单卡期防废珠污染，满槽有卡可放严格不顶珠，全卡缺色死锁时精准替换多余废珠解锁",()=>{
+  // 1. Single unlocked card only produces its own recipe color
+  const solo=campaign("knibbs").trial({orbChance:100}),ss=solo.state;
+  solo.gm.setFlag("freezeFoes",true);
+  const tree=jump(solo,"harvest-0");tree.hp=tree.maxHp=1e6;
+  for(let j=0;j<15;j++){
+    if(ss.orbs.length>=9)solo.gm.emptyOrbs();
+    ss.player.shotCd=0;advance(solo,.4);
+  }
+  assert.deepEqual([...solo.pool()],["fire"]);
+  assert.ok(ss.orbs.length>0&&ss.orbs.every(c=>c==="fire"));
+
+  // 2. Full slot (10/10) with at least 1 castable card NEVER replaces orbs;
+  //    Full slot with 100% deadlocked deck replaces a non-essential waste orb until unlocked
+  const g=campaign("knibbs").trial({orbChance:100}),s=g.state;
+  g.gm.setFlag("freezeFoes",true);
+  g.gm.unlockCards();
+  s.deck=[0,5]; // N01 (fire*3), N04 (fire*2+wind)
+  const dummy=jump(g,"west-pack");dummy.hp=dummy.maxHp=1e6;
+
+  // Case A: 10/10 orbs, N04 is castable (2 fire + 8 earth), N01 is not -> NOT deadlocked, no replacement!
+  s.orbs=["fire","fire",...Array(8).fill("earth")];
+  assert.equal(g.canCast(0),false);
+  assert.equal(g.canCast(5),false); // wait: N04 needs wind! Let's put 1 wind + 7 earth so N04 IS castable
+  s.orbs=["fire","fire","wind",...Array(7).fill("earth")];
+  assert.equal(g.canCast(5),true);
+  const snapshot=[...s.orbs],serialBefore=s.orbSerial;
+  for(let j=0;j<6;j++){s.player.shotCd=0;advance(g,.4);}
+  assert.deepEqual([...s.orbs],snapshot);
+  assert.equal(s.orbSerial,serialBefore);
+
+  // Case B: 10/10 orbs, 100% deadlocked (1 fire + 5 wind + 4 earth -> N01 lacks 2 fire, N04 lacks 1 fire)
+  s.orbs=["fire",...Array(5).fill("wind"),...Array(4).fill("earth")];
+  assert.equal(g.canCast(0),false);
+  assert.equal(g.canCast(5),false);
+  for(let j=0;j<15&&!g.canCast(5);j++){s.player.shotCd=0;advance(g,.4);}
+  assert.equal(s.orbs.length,10);
+  assert.equal(g.canCast(5),true,"deadlock valve should supply fire and unlock N04");
+  assert.equal(s.orbs.filter(c=>c==="earth").length,3,"unequipped earth waste orb evicted first");
+
+  // Once N04 is castable again, full-slot lock resumes immediately!
+  const afterUnlock=[...s.orbs],serialUnlocked=s.orbSerial;
+  for(let j=0;j<6;j++){s.player.shotCd=0;advance(g,.4);}
+  assert.deepEqual([...s.orbs],afterUnlock);
+  assert.equal(s.orbSerial,serialUnlocked);
+
+  // Case C: All colors belong to equipped cards, but counts deadlock: N05(2wind+2earth) & N06(3fire+1earth)
+  s.deck=[4,6];
+  s.orbs=["fire","fire","wind",...Array(7).fill("earth")];
+  assert.equal(g.canCast(4),false);
+  assert.equal(g.canCast(6),false);
+  for(let j=0;j<15&&!g.canCast(4)&&!g.canCast(6);j++){s.player.shotCd=0;advance(g,.4);}
+  assert.equal(s.orbs.length,10);
+  assert.ok(g.canCast(4)||g.canCast(6),"excess earth replaced to break multi-color deadlock");
 });

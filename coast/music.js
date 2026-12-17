@@ -123,7 +123,9 @@ const CoastMusic=(()=>{
       target=next===2?[now[0],1]:[Number(next===1),0];
       if(now[1]===1)now[0]=target[0];
       from=initial?target:now;
-      duration=initial?0:next===2||now[1]>.0001?2.56:next===1?.82:1.67;
+      // The audio clock keeps ticking through dialogue and open menus.
+      // Ease back to the field track without a stop or a fresh downbeat.
+      duration=initial?0:next===2?2.56:next===0?2.4:now[1]>.0001?2:.82;
       // Reversing at any point starts from the actual intermediate mix.
       for(const c of channels)c.gain.cancelScheduledValues(at);
       for(let j=0;j<=(initial?0:48);j++){

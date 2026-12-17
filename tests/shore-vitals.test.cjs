@@ -1,0 +1,166 @@
+const {test}=require("node:test"),assert=require("node:assert/strict");
+const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+const source=fs.readFileSync(path.join(__dirname,"../coast/shore.js"),"utf8");
+const p={x:0,z:0,hp:100};
+function field(){
+  // A CSS-pixel field with deliberately overlapping hero, controller and NPC
+  // projections. Count actual node removals, not just a visibility predicate.
+  class Part{
+    constructor(){
+      this.children=[];this.dataset={};this.style={setProperty(){}};
+      this.classes=new Set();this.classList={toggle:(k,on)=>on?this.classes.add(k):this.classes.delete(k)};
+    }
+    set innerHTML(value){
+      if(this.children.length)return;
+      if(value==="<b></b><i></i>"){this.firstElementChild=new Part();this.lastElementChild=new Part();return;}
+      this.children=[new Part(),new Part(),new Part(),new Part()];
+      this.lastElementChild=this.children[3];this.children[2].firstChild=new Part();
+    }
+    append(x){this.children.push(x);}
+    replaceChildren(...nodes){this.children=nodes;}
+    remove(){this.removed=true;}
+    insertAdjacentHTML(){}
+    querySelector(q){const x=new Part();x.dataset.element="ice";this.refs??={};this.refs[q]=x;return x;}
+    getBoundingClientRect(){return this.bounds||{top:0,left:0,width:390,height:700};}
+    getElementsByClassName(){return [];}
+    querySelectorAll(){return [];}
+    setAttribute(){}
+  }
+  const ui={},by=k=>ui[k]??=new Part();
+  const layer=by("field-labels");layer.clientWidth=390;layer.clientHeight=700;
+  by("roll").bounds={left:280,top:570,width:110,height:108};
+  by("quest").bounds={left:4,top:60,width:158,height:28};
+  by("build-open").bounds={left:338,top:365,width:42,height:42};
+  by("open-settings").bounds={left:274,top:124,width:106,height:36};
+  by("show-map").bounds={left:274,top:12,width:106,height:106};
+  by("resonate-use").hidden=by("bearing").hidden=true;
+  by("bearing").bounds={left:4,top:95,width:158,height:28};
+  const c={window:{GrandeInsignia:{crest(){},attribute(key){return key;}}},document:{getElementById:by,createElement:()=>new Part()},
+    performance:{now:()=>2500},Coast:{waypoints:[],resources:{}},Rift:{order:[],skills:[],affinity:()=>1,elements:{}},
+    CoastBalance:{live:{combat:{breakTime:6.5},growth:{salt:1}}}};
+  vm.createContext(c);vm.runInContext(source,c);
+  const m={x:0,z:2.86,site:{id:"stag",name:"stag",size:1,element:"ice",loot:"salt"},maxHp:210,hp:210,maxSt:46,st:46,red:0,broken:0};
+  const game={state:{mobs:[m],player:p,cooldowns:{},drops:[],time:1,unlockedSkills:[],imprints:{}},
+    available:v=>!v.dead&&!v.locked,stats:()=>({maxHp:100,enemyDefense:.5}),target:()=>m.z<=2.9?m:null,
+    inCombat:()=>true,nearForge(){},reward:()=>({qty:1}),gainStats:()=>[{key:"attack",value:"+1"}],gainLabel(){},tagGain(){}};
+  let end={x:195,y:361};
+  const bearing=by("bearing");bearing.firstElementChild=new Part();bearing.lastElementChild=new Part();
+  const hud=c.makeShoreHUD({ground:()=>0,bearing:(x,z)=>Math.atan2(x,z),screenPoint:(x,h,z)=>z===0?{x:195+x*20,y:428-h*22}:{x:end.x,y:end.y+(h?0:68)}});
+  const run=(pt=end)=>{end=pt;hud.field(game);return layer.children.find(e=>e.dataset.mob==="stag"&&!e.removed);};
+  return {c,game,run,m,bearing,layer};
+}
+test("14m 的最近活体不受武器射程、资源桩或死亡对象影响",()=>{
+  const {c,game,m}=field();
+  const other={...m,z:12};
+  game.state.mobs.push({...m,z:.05,dead:true},{...m,z:.4,site:{resource:true}},{...m,z:1,locked:true},other);
+  assert.equal(c.nearestOpponent(game,p),m);
+  m.z=12.4;assert.equal(c.nearestOpponent(game,p),other);
+  m.z=14;other.z=15;assert.equal(c.nearestOpponent(game,p),m);
+  m.z=14.01;assert.equal(c.nearestOpponent(game,p),undefined);
+});
+test("佩剑 2.9m 拉至 3–14m 再收近时血条和韧性条使用同一节点",()=>{
+  const {run,m}=field(),pin=run();assert.ok(pin);
+  for(const d of [2.91,3,3.4,4.9,7.5,13,14,3,2.8]){
+    m.z=d;assert.equal(run(),pin);assert.ok(pin.classes.has("protected"));
+    assert.equal(pin.children[2].hidden,false);
+  }
+});
+test("交战、受伤、染色、击溃和预警分别保护血条，屏幕边缘保留，击杀后销毁",()=>{
+  for(const flags of [{aggressive:true},{hp:86},{red:5},{broken:2},{warn:{}}]){
+    const {run,m}=field(),pin=run();Object.assign(m,flags,{z:18});
+    for(const [x,y] of [[195,361],[38,67],[270,-19],[386,105],[357,625],[0,699]]){
+      assert.equal(run({x,y}),pin,JSON.stringify([flags,x,y]));
+      assert.ok(pin.classes.has("protected"));assert.equal(pin.children[2].hidden,false);
+      const [,u,v]=pin.style.transform.match(/translate\((\d+)px,(\d+)px/);
+      assert.ok(+u>=42&&+u<350&&+v>=56&&+v<700);
+    }
+    m.dead=true;assert.equal(run(),undefined);assert.ok(pin.removed);
+  }
+});
+test("防遮挡先向上找空位，头顶越过上沿时留在工具条下方",()=>{
+  const {c}=field();
+  const boxes=[[301,594,60,50],[290,506,50,24],[302,80,50,20]];
+  assert.equal(c.clearPin(300,619,42,31,5,boxes,48,690),477);
+  assert.equal(c.clearPin(300,50,42,31,5,boxes,48,690),131);
+});
+
+test("暴露的核心按有效命中结算，换回本体时无血条残影",()=>{
+  const {c,m,run}=field();
+  c.window.GrandeRegion={combat:{vitals:m=>m.exposed?{maxHp:6,remaining:.25,labelHeight:2.72}:undefined}};
+  m.maxHp=1900;m.hp=19;
+  const el=run();
+  m.broken=1.6;m.hp=6;m.exposed=true;
+  assert.equal(run(),el);
+  assert.equal(el.refs["div i"].style.transform,"scaleX(1)");
+  assert.equal(el.children[2].firstChild.style.transform,"scaleX(0.25)");
+  m.hp=3;run();
+  assert.equal(el.refs["div i"].style.transform,"scaleX(0.5)");
+  assert.equal(el.refs[".echo"].style.transitionDuration,"250ms");
+  m.hp=380;m.exposed=false;m.broken=0;run();
+  assert.equal(el.refs["div i"].style.transform,"scaleX(0.2)");
+  assert.equal(el.refs[".echo"].style.transitionDuration,"0ms");
+});
+test("路标转向街角，距离仍指向目标，不把第一段长度标为全程",()=>{
+  const {c,run,game,bearing}=field();
+  game.state.guide={name:"沧渊",x:0,z:71};
+  c.window.GrandeRegion=c.GrandeRegion={waypoint:()=>({x:8,z:0})};
+  run();
+  assert.equal(bearing.lastElementChild.textContent,"沧渊 71 m");
+  assert.equal(bearing.firstElementChild.style.transform,"rotate("+Math.PI/2+"rad)");
+  c.GrandeRegion.waypoint=()=>({x:6,z:3,distance:84.2});
+  run();assert.equal(bearing.lastElementChild.textContent,"沧渊 85 m");
+});
+test("主角血条固定在脚下，正面射击时不压在目标上，切换距离不会跳位",()=>{
+  const {run,m,layer,game}=field();
+  const position=pin=>pin.style.transform.match(/translate\((\d+)px,(\d+)px/).slice(1).map(Number);
+  for(const z of [4.2,2.9,1.1,8,14,2.5]){
+    m.z=z;
+    const enemy=run({x:195,y:378});
+    const pilot=layer.children.find(v=>v.className==="vessel pilot");
+    assert.deepEqual(position(pilot),[195,464]);
+    assert.ok(position(enemy)[1]<378);
+    game.state.player.barrierTime=3;
+  }
+  delete game.state.player.barrierTime;
+});
+test("奖励和血条与交战血条重合时，优先留下交战目标",()=>{
+  const {run,m,layer,game}=field();
+  const site={...m.site,id:"crate",resource:true,kind:"crate"};
+  const crate={...m,site,maxSt:0,z:4};
+  game.state.mobs.unshift(crate);
+  const pin=run({x:96,y:301});assert.ok(pin.classes.has("protected"));
+  assert.equal(layer.children.filter(v=>v.dataset.mob==="crate"&&!v.removed).length,0);
+  m.dead=true;run({x:96,y:301});
+  assert.equal(layer.children.filter(v=>v.dataset.mob==="crate"&&!v.removed).length,1);
+});
+
+test("清完一窝才出现一个冷却钟，怪物刷新就撤下，活体从不挂次数",()=>{
+  const {run,m,layer,game}=field(),s=game.state;
+  Object.assign(m.site,{x:0,z:3,charges:4,recharge:45,respawn:45});
+  const active=()=>layer.children.filter(n=>!n.removed&&n.className==="recharge");
+  const pos={x:98,y:237};
+  m.remaining=4;s.cooldowns.stag=0;
+  run(pos);assert.deepEqual(active(),[]);
+  const other={...m,member:1,x:1};m.group=other.group=[m,other];s.mobs.push(other);
+  m.awaitClear=m.dead=true;s.cooldowns.stag=s.time+45;
+  run(pos);assert.deepEqual(active(),[]);
+  m.awaitClear=false;other.dead=true;m.remaining=3;
+  run(pos);assert.equal(active().length,1);
+  const dial=active()[0];assert.equal(dial.dataset.daily,"3/4");
+  assert.equal(dial.firstElementChild.textContent,"0:45");
+  const v=dial.style.transform;
+  s.time+=12;run(pos);assert.equal(active()[0],dial);
+  assert.equal(dial.style.transform,v);assert.equal(dial.firstElementChild.textContent,"0:33");
+  s.time+=33;other.dead=m.dead=false;run(pos);assert.deepEqual(active(),[]);
+  assert.ok(!layer.children.some(n=>n.className==="site-dots"));
+});
+test("最后一次没有虚假的倒计时，实体掉落优先且空槽短显",()=>{
+  const {run,m,game,layer}=field(),s=game.state,pos={x:120,y:245};
+  const active=()=>layer.children.filter(n=>!n.removed&&n.className==="recharge");
+  Object.assign(m.site,{x:0,z:3,charges:2,recharge:45,respawn:45});
+  m.remaining=0;m.dead=true;s.cooldowns.stag=s.time+45;
+  s.drops=[{kind:"core",x:.2,z:3}];run(pos);assert.equal(active().length,0);
+  s.drops=[];s.time+=1;run(pos);const dial=active()[0];assert.ok(dial);
+  assert.ok(dial.classes.has("empty"));assert.equal(dial.firstElementChild.textContent,"");
+  s.time+=4;run(pos);assert.equal(active().length,0);
+});

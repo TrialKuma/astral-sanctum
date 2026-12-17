@@ -25,8 +25,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     growth:"每枚精华增加的属性，调整后按已拥有的数量重新计算。移速加成按数量递减。",
     extra:"每枚精华提供的伤害标签加成。概率上限只限制成长部分，保留更高的基础值。",
     world:"每次升阶，生命乘以设定倍率。其余增量按第一阶的数值累加。",
-    blade:Grande.haart?"星摆近身扫击。击溃力决定普攻削槽，攻击力决定扣血。":"佩剑交替快斩。攻击力影响扣血，击溃力影响削槽。",
-    spear:Grande.ric?"咒符普攻削韧后追加染色，切回佩剑可快速刮除。":"长矛优先命中近处目标，攻击力和击溃力对所有贯穿目标分别生效。",
+    blade:"佩剑交替快斩。攻击力影响扣血，击溃力影响削槽。",
     wand:Grande.haart?"魔导巨典释放金线。魔力同时强化卡片攻击力和击溃力。":"弹丸离膛后保留原有伤害。施法时的魔力同时强化卡片攻击力和击溃力。"
   };
   let data,started,tab="hero",section,replaceProfile;
@@ -156,7 +155,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     by(".quick-formula").innerHTML=`<span>击溃伤害 <b>${fmt(data.combat.breakMult*100)}%</b> ＋ 增伤 <b>${fmt(st.breakBonus*100)}%</b></span>
       <strong>${nval(basic.panel)} × ${nval(st.breakMult)} → ${final.damage}</strong><small>调整公式 ›</small>`;
     const cells=items=>items.map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join("");
-    by(".orb-entry").innerHTML=`普攻产珠率 ${fmt(st.orbChance*100)}%<span>全武器共用 · 调整 ›</span>`;
+    by(".orb-entry").innerHTML=`普攻产珠率 ${fmt(st.orbChance*100)}%<span>调整 ›</span>`;
     const move=fmt(st.moveSpeed)+" 米/秒";
     by(".base-summary").innerHTML=cells([["当前移速",move],["攻击间隔",fmt(st.attackInterval)+" 秒"],
       ["红槽削减",fmt(Rift.resolveDamage(st,w,{red:Infinity}).poise)],["黄槽削减",fmt(basic.poise)],["魔力",fmt(st.magic*100)+"%"],["HP",fmt(st.maxHp)]]);
@@ -218,7 +217,8 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
        <button data-tune="plus" aria-label="增加一颗珠"${p.cost.length>=4?" disabled":""}>＋</button></div>
       <div class="tune-recipe tune-defense">
         <label><input type="checkbox" data-ignore-defense ${p.ignoreDefense?"checked":""}> 无视防御</label>
-        <small>只跳过防御减伤，保留弱点增伤和击溃增伤</small></div>
+        <label><input type="checkbox" data-shock ${p.shock?"checked":""}> 震荡破韧</label>
+        <small>震荡按角色击溃力百分比直接削减韧性并触发击溃</small></div>
       ${p.type?`<div class="tune-recipe"><label>伤害标签</label>
         ${colors.map(k=>`<button data-tag="${k}" aria-pressed="${p.elements.includes(k)}">${crest(k)}${Rift.elements[k]}</button>`).join("")}
         <select data-damage-type aria-label="物理标签">${["blunt","pierce","slash"].map(k=>`<option value="${k}"${p.type===k?" selected":""}>${Rift.types[k]}</option>`).join("")}</select></div>`:""}`;
@@ -241,7 +241,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
         const sk=GrandeProgression.card(game().state,i,cfg.makeSkill(i,p),st.weapon.slot);
         const {hit,total,n,pulse,poise}=Rift.summary(st,sk,options);
         const value=total;
-        row.children[2].textContent=fmt(sk.baseDamage)+" / "+fmt(sk.breakPower);
+        row.children[2].textContent=fmt(sk.baseDamage)+" / "+fmt(sk.breakPower)+(sk.shock?"%":"");
         row.children[3].textContent=fmt(value);
         row.children[4].textContent=fmt(value/sk.cost.length);
         if(i!==pick)continue;
@@ -249,7 +249,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
         const delta=value-before;
         const expr=sk.burnPower!=null?`${hit.damage} ＋ ${pulse.damage} × ${n-1} 次灼烧`:
           `${hit.damage} × ${n} 次命中`;
-        const factor=`${sk.ignoreDefense?"无视防御":"防御后 ×"+fmt(hit.defenseFactor)} · 元素 ×${fmt(hit.elementFactor)} · 染色 ${fmt(poise)}${sk.barrier?" · 障壁 "+sk.duration+" 秒":sk.brokenBonus||sk.extra?.exploit?" · 技能击溃额外 ×"+fmt(hit.punishFactor):sk.critChanceBonus?" · 暴击率 "+fmt(Rift.critChance(st,sk)*100)+"%":""}`;
+        const factor=`${sk.ignoreDefense?"无视防御":"防御后 ×"+fmt(hit.defenseFactor)} · 元素 ×${fmt(hit.elementFactor)} · ${sk.shock?"震荡削韧":"染色"} ${fmt(poise)}${sk.barrier?" · 障壁 "+sk.duration+" 秒":sk.brokenBonus||sk.extra?.exploit?" · 技能击溃额外 ×"+fmt(hit.punishFactor):sk.critChanceBonus?" · 暴击率 "+fmt(Rift.critChance(st,sk)*100)+"%":""}`;
         by("#tune-readout").innerHTML=`<div><small>Lv.${sk.level} 全中伤害</small>
           <strong>${fmt(value)}</strong><span class="${delta<0?"adv-down":"adv-up"}">${delta?(delta>0?"+":"")+fmt(delta):"与当前相同"}</span></div>
           <div>${expr}<br>${factor}</div>`;
@@ -369,6 +369,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     if(el.hasAttribute("data-site")){selected.mob=el.value;navigate();return;}
     if(el.dataset.costAt!=null){draft[list[pick]].cost[+el.dataset.costAt]=el.value;render();}
     if(el.hasAttribute("data-ignore-defense")){draft[tab==="formula"?formula.state.attack:list[pick]].ignoreDefense=el.checked;calculate();}
+    if(el.hasAttribute("data-shock")){draft[tab==="formula"?formula.state.attack:list[pick]].shock=el.checked;render();return;}
     if(el.hasAttribute("data-damage-type")){draft[list[pick]].type=el.value;calculate();}
   });
   const chooser=by('input[type="file"]');

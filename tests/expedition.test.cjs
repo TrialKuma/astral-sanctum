@@ -273,7 +273,7 @@ test("精英重砸前摇半秒，伤害为平 A 三倍，翻滚无敌可躲",()=
   }
 });
 
-test("满槽继续命中时按 FIFO 替换，单卡期可冲走异色珠，存档保留顺序",()=>{
+test("满槽后命中、击杀均不产珠，留住原有异色珠与存档顺序",()=>{
   const {game:g,context,create}=loadExpedition(),s=g.state,p=s.player;
   const m=hunt(g,"harvest-0");
   Object.assign(p,{x:m.x,z:m.z+2});
@@ -282,8 +282,8 @@ test("满槽继续命中时按 FIFO 替换，单卡期可冲走异色珠，存�
   tickFor(g,.4);assert.equal(s.orbs[0],"wind");assert.equal(s.orbSerial,0);
   context.rand=()=>.02;
   tickFor(g,1.65);
-  assert.deepEqual([...s.orbs],[...Array(8).fill("ice"),"fire","fire"]);
-  assert.equal(s.orbSerial,2);assert.ok(g.canCast(0));assert.ok(m.dead);
+  assert.deepEqual([...s.orbs],["wind",...Array(9).fill("ice")]);
+  assert.equal(s.orbSerial,0);assert.ok(!g.canCast(0));assert.ok(m.dead);
   g.save();assert.deepEqual([...create().state.orbs],[...s.orbs]);
 });
 
@@ -333,7 +333,7 @@ test("一区从首只蟹开始有韧性，二区火球标记 HEAT 后普攻追�
   clearSite(g,"chime");g.warpToZone("wood");
   g.switchWeapon("spear");const m=hunt(g,"deer-0");Object.assign(p,{x:m.x,z:m.z+4.2,shotCd:.5});
   s.orbs.push("fire","fire");fire(g,0,m.x,m.z);tickFor(g,.4);
-  assert.ok(m.heat>7&&m.red===32&&m.st===m.maxSt);
+  assert.ok(m.heat>7&&m.red===16&&m.st===m.maxSt);
   assert.equal(g.target(10.5).site.id,m.site.id);
   const hp=m.hp,st=m.st;tickFor(g,.48);
   const normal=hp-m.hp;assert.ok(Math.abs(st-m.st-13.2)<.01&&normal>0);
@@ -502,7 +502,7 @@ test("现场指令支持暂停单步、变速、冻结弹幕、调整精华与�
   assert.equal(gm.addOrb("ice"), true);
   gm.fillOrbs();
   assert.equal(s.orbs.length, s.orbCapacity);
-  assert.equal(gm.addOrb("fire"), true);
+  assert.equal(gm.addOrb("fire"), false);
   gm.encounter(id, "defeat");
   assert.equal(gm.encounter(id, "heat"), false);
   assert.ok(s.drops.some(d => d.source === id));
@@ -682,7 +682,7 @@ test("每只怪有自身属性，冰火互克，同系抵抗，无属性与零�
   assert.equal(hunt(g,"dock-stag").site.element,"fire");
   const factor=(i,e)=>Rift.affinity(st,cards[i],e);
   assert.equal(factor(0,"ice"),2);assert.equal(factor(1,"fire"),2);
-  assert.equal(factor(1,"ice"),.7);assert.equal(factor(2,"wind"),.7);
+  assert.equal(factor(1,"ice"),.5);assert.equal(factor(2,"wind"),.5);
   assert.equal(factor(0,"wind"),1);assert.equal(factor(3,"fire"),1);
   assert.equal(factor(7,"ice"),2);assert.equal(factor(7,"fire"),2);
   assert.equal(factor(4,"wind"),1);assert.equal(factor(7,"none"),1);
@@ -709,7 +709,7 @@ test("配置导入原子校验，数值和耗珠热更新，已发出的炎弹�
   tickFor(g,.4);assert.equal(1e7-m.hp,46);
   fire(g,0,m.x,m.z);tickFor(g,.4);
   assert.equal(1e7-m.hp,46+45);assert.equal(g.state.orbs.length,0);
-  assert.ok(m.heat>13);assert.ok(Math.abs(m.red-(32+46))<1e-5);
+  assert.ok(m.heat>13);assert.ok(Math.abs(m.red-(64+46))<1e-5);
   const saved=saves.get("astral-coast-spells-v1");
   assert.equal(cfg.encode(cfg.decode(saved)),cfg.encode(draft));
   for(const [id,patch] of [["S01",{cost:[]}],["S02",{speed:0}],["S03",{elements:["bad"]}],
@@ -1023,7 +1023,7 @@ test("旧 GM 本地模板继承新默认值，保留自定义参数和精华，�
   tuning.save({...current,breakMult:2.4});assert.equal(tuning.load().breakMult,2.4);
 });
 
-test("珠槽按火冰风排列，满槽替换、施法、存档仍按真实入手顺序",()=>{
+test("珠槽按火冰风排列，满槽停止、施法、存档仍按真实入手顺序",()=>{
   const {create,tuning}=loadExpedition(),g=create({trialProfile:tuning.defaults()}),s=g.state;
   const ordered=()=>Array.from(g.orbSlots(),i=>s.orbs[i]);
   const queue=["wind","ice","fire","wind","fire","ice","fire","ice","wind","ice"];
@@ -1031,13 +1031,14 @@ test("珠槽按火冰风排列，满槽替换、施法、存档仍按真实入�
   assert.deepEqual([...s.orbs],queue);
   assert.deepEqual([...g.orbSlots()],[2,4,6,1,5,7,9,0,3,8]);
   s.effects.push({kind:"bead",slot:0},{kind:"bead",slot:9});
-  g.gm.addOrb("fire");
-  assert.equal(s.ejected,"wind");
-  assert.deepEqual([...s.orbs],[...queue.slice(1),"fire"]);
-  assert.deepEqual(Array.from(s.effects,e=>e.slot),[-1,8]);
+  assert.equal(g.gm.addOrb("fire"),false);
+  assert.deepEqual([...s.orbs],queue);
+  assert.deepEqual(Array.from(s.effects,e=>e.slot),[0,9]);
   fire(g,0,s.player.x+3,s.player.z);
-  assert.deepEqual(ordered(),["fire","fire","ice","ice","ice","ice","wind","wind"]);
-  assert.equal(s.effects[1].slot,6);assert.equal(s.orbs[6],"ice");
+  assert.deepEqual(ordered(),["fire","ice","ice","ice","ice","wind","wind","wind"]);
+  assert.equal(s.effects[1].slot,7);assert.equal(s.orbs[7],"ice");
+  assert.ok(g.gm.addOrb("fire"));assert.ok(g.gm.addOrb("ice"));
+  assert.equal(g.gm.addOrb("wind"),false);
   g.gm.emptyOrbs();assert.deepEqual(ordered(),[]);assert.equal(s.effects[1].slot,-1);
 });
 

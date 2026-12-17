@@ -1,0 +1,218 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {readFileSync}=require("node:fs");
+const {join}=require("node:path");
+const vm=require("node:vm");
+
+// Isolate the classic scripts and save state. Only dialog events and markup
+// need a stand-in here. Equip, slot counts, recipes and progression run live.
+function book(hero,kit="full"){
+  function panel(){
+    const events={};
+    return {open:false,style:{setProperty(){}},dataset:{},classList:{add(){},remove(){}},
+      setAttribute(){},focus(){},append(){},querySelector(){},querySelectorAll(){return [];},
+      showModal(){this.open=true;},close(){this.open=false;},replaceChildren(){this.innerHTML="";},
+      addEventListener(k,fn){events[k]=fn;},
+      click(dataset){events.click({target:{closest:()=>({dataset})}});}
+    };
+  }
+  const body=panel(),dialog=panel(),children=[];
+  dialog.querySelector=s=>s==="#build-body"?body:{};
+  dialog.append=(...els)=>children.push(...els);
+  const env={URLSearchParams,location:{search:"?hero="+hero+"&kit="+kit},
+    localStorage:{getItem(){},setItem(){},removeItem(){}},document:{write(){},createElement:panel},clearTimeout(){},setTimeout(){}};
+  env.window=env;vm.createContext(env);
+  const files=hero==="haart"
+    ?["config/tables-data","config/table-codec","world","region-entry","plorant","north-ebisdo","grande","guild","spells","chart","tuning","model","progression","hunt","insignia","build"]
+    :["config/tables-data","config/table-codec","grande","guild","spells","chart","tuning","model","progression","hunt","insignia","build"];
+  for(const name of files){
+    const file=join(__dirname,"..","coast",name+".js");
+    vm.runInContext(readFileSync(file,"utf8"),env,{filename:file});
+  }
+  const game=vm.runInContext("Expedition.create()",env),order=Array.from(env.Rift.order);
+  const ui=env.createBuildPanel({dialog,getGame:()=>game,show(){},close(){},
+    orbPips:colors=>colors.map(c=>`<i class="pip ${c}"></i>`).join("")});
+  ui.open("deck");
+  return {ui,env,game,body,order,skills:env.Rift.skills,click:dialog.click,detail:children[0],popup:children[1]};
+}
+const pips=markup=>Array.from(markup.matchAll(/<i class="pip ([a-z]+)"><\/i>/g),m=>m[1]);
+
+test("三位角色和四地的每种属性收益都有同源图素，数字和单位与无障碍文本一致",()=>{
+  const css=readFileSync(join(__dirname,"..","coast/insignia.css"),"utf8");
+  const keys=new Set();
+  for(const hero of ["knibbs","ric","haart"]){
+    const {game,env,ui,body,click,popup}=book(hero);
+    ui.open("gear");click({act:"stats"});
+    for(const panel of [body,popup])assert.doesNotMatch(panel.innerHTML,/<dt>(?!<span class="stat-icon")/);
+    for(const m of game.state.mobs){
+      const {qty}=game.reward(m);
+      if(!qty)continue;
+      const parts=game.gainStats(m.site.loot,qty);
+      assert.ok(parts.length,m.site.id);assert.equal(game.gainLabel(m.site.loot,qty),parts.map(x=>x.label+" "+x.value).join(" · "));
+      for(const part of parts){
+        keys.add(part.key);
+        assert.ok(env.GrandeInsignia.attribute(part.key).includes('data-stat="'+part.key+'"'));
+        assert.ok(css.includes('[data-stat="'+part.key+'"]'));
+      }
+    }
+  }
+  for(const key of ["attack","hp","magic","regen","poise","crit"])assert.ok(keys.has(key),key);
+});
+for(const hero of ["knibbs","ric"]){
+  test(hero+" 出战四槽和全部术式使用同一套卡画与配方，点击方卡可查看详情",()=>{
+    const {body,order,skills,detail,click}=book(hero);
+    const slots=body.innerHTML.match(/<button class="bp-card"[\s\S]*?<\/button>/g);
+    assert.equal(slots.length,4);
+    slots.forEach((markup,k)=>assert.deepEqual(pips(markup),Array.from(skills[order[k]].cost)));
+    const rows=body.innerHTML.match(/<li class="bp-tile"[\s\S]*?<\/li>/g);
+    assert.equal(rows.length,order.length);
+    assert.doesNotMatch(body.innerHTML,/class="bp-(cost|inspect|metrics|detail)"/);
+    for(const [index,i] of order.entries()){
+      const recipe=Array.from(skills[i].cost);
+      assert.deepEqual(pips(rows[index]),recipe);
+      assert.match(rows[index],/class="bp-card bp-entry"/);
+      assert.ok(rows[index].includes("assets/cards/"+skills[i].id+".webp"));
+      assert.match(rows[index],/Lv\.1/);
+      click({card:String(i)});
+      assert.equal(detail.open,true);
+      assert.deepEqual(pips(detail.innerHTML),[...recipe,...recipe]);
+      assert.equal((detail.innerHTML.match(/data-extra=/g)||[]).length,3);
+      assert.equal((detail.innerHTML.match(/<dt>/g)||[]).length,4);
+      assert.doesNotMatch(detail.innerHTML,/bp-cost/);
+      click({act:"back"});
+      assert.equal(detail.open,false);
+    }
+  });
+  test(hero+" 点击出战卡面查看详情，返回后快捷替换原位置，卸下后直接装入空槽",()=>{
+    const {game,order,detail,click,body}=book(hero);
+    const [a,b,c,d,e]=order;
+    const deck=()=>Array.from(game.state.deck);
+    click({deckSlot:"1"});
+    assert.equal(detail.open,true);
+    assert.match(detail.innerHTML,/data-act="fit"/);
+    click({act:"back"});click({quick:String(e)});
+    assert.deepEqual(deck(),[a,e,c,d]);assert.equal(detail.open,false);
+    click({quick:String(d)});
+    assert.deepEqual(deck(),[a,d,c,e]);assert.equal(detail.open,false);
+    click({card:String(d)});click({act:"fit"});
+    assert.deepEqual(deck(),[a,c,e]);assert.equal(detail.open,false);
+    assert.match(body.innerHTML,/装入/);
+    click({quick:String(b)});
+    assert.deepEqual(deck(),[a,c,e,b]);
+  });
+}
+
+test("新档锁定卡可预览，HUD 共鸣与升级保留二级卡片",()=>{
+  const {game,order,ui,detail,click,popup,body}=book("knibbs","");
+  assert.equal((body.innerHTML.match(/class="bp-seal"/g)||[]).length,order.length-1);
+  assert.doesNotMatch(body.innerHTML,/bp-mini|>未习得</);
+  const [a,b]=order;
+  click({deckSlot:"3"});
+  assert.equal(detail.open,false);
+  click({card:String(b)});
+  assert.match(detail.innerHTML,/bp-source/);click({act:"back"});
+  game.state.imprints[game.cardInfo(b).id]=true;
+  for(const k in game.state.materials)game.state.materials[k]=50;
+  ui.openCard(b);assert.equal(detail.open,true);
+  assert.match(detail.innerHTML,/data-act="resonate"/);
+  click({act:"resonate"});assert.deepEqual(Array.from(game.state.deck),[a,b]);
+  click({act:"upgrade"});assert.equal(popup.open,true);
+  click({act:"level-up"});assert.equal(popup.open,false);
+  assert.equal(detail.open,true);assert.equal(game.cardInfo(b).level,2);
+  assert.match(detail.innerHTML,/Lv\.2/);
+});
+
+test("未提供卡图或觉醒配置时仍可查看四项读数并返回",()=>{
+  const {game,order,ui,detail,click}=book("knibbs");
+  const original=game.cardInfo;
+  game.cardInfo=i=>({...original(i),id:null,extras:[null],passive:null,description:'<b>表格文本</b>'});
+  ui.refresh();click({card:String(order[0])});
+  assert.match(detail.innerHTML,/class="bp-emblem"/);
+  assert.match(detail.innerHTML,/&lt;b&gt;表格文本&lt;\/b&gt;/);
+  assert.doesNotMatch(detail.innerHTML,/data-extra=|bp-passive/);
+  assert.equal((detail.innerHTML.match(/<dt>/g)||[]).length,4);
+  click({act:"back"});assert.equal(detail.open,false);
+});
+
+test("哈特蒙斯角色面板近览链接与无 region 独立预览页均识别为哈特蒙斯，更多属性拆清章节起点",()=>{
+  const {ui,env,body,popup,click}=book("haart");
+  ui.open("gear");
+  const match=body.innerHTML.match(/class="bp-model"[^>]*href="([^"]+)"/);
+  assert.ok(match,"包含近览链接");
+  const href=match[1].replace(/&amp;/g,"&");
+  assert.match(href,/^\.\/atelier\.html\?hero=haart&region=plorant&kit=full&gear=wand$/);
+  assert.equal(env.Grande.pageLink("atelier","haart",null),"./atelier.html?hero=haart&region=plorant&kit=full");
+  assert.equal(env.Grande.pageLink("vfx","haart",null),"./vfx.html?hero=haart&region=plorant&kit=full");
+  assert.equal(env.Grande.pageLink("index","haart",null),"./index.html?hero=haart&kit=full");
+
+  for(const [attr,search] of [
+    ["data-atelier","?"+href.split("?")[1]],
+    ["data-atelier","?hero=haart"],
+    ["data-rehearsal","?hero=haart"]
+  ]){
+    const loaded=[];
+    const sub={URLSearchParams,location:{search},localStorage:{getItem(){},setItem(){},removeItem(){}},
+      document:{body:{hasAttribute:k=>k===attr||k==="data-rehearsal"},
+        write:tag=>loaded.push(tag.match(/src="\.\/(.*?)"/)[1])}};
+    sub.window=sub;vm.createContext(sub);
+    for(const name of ["config/tables-data","config/table-codec","region-entry"]){
+      vm.runInContext(readFileSync(join(__dirname,"..","coast",name+".js"),"utf8"),sub);
+    }
+    assert.ok(loaded.some(s=>s.startsWith("coast/plorant.js")),attr+" "+search);
+    assert.ok(loaded.some(s=>s.startsWith("coast/plorant-actors.js")),attr+" "+search);
+    for(const s of loaded)if(s.startsWith("coast/plorant.js")){
+      vm.runInContext(readFileSync(join(__dirname,"..",s.split("?")[0]),"utf8"),sub);
+    }
+    vm.runInContext(readFileSync(join(__dirname,"..","coast","grande.js"),"utf8"),sub);
+    assert.equal(sub.Grande.hero,"haart");
+    assert.equal(sub.Grande.haart,true);
+  }
+
+  click({act:"stats"});
+  assert.equal(popup.open,true);
+  const labels=el=>el.innerHTML.replace(/<span class="stat-icon"[^>]*><\/span>/g,"");
+  assert.doesNotMatch(popup.innerHTML,/<dt>(?!<span class="stat-icon")/);
+  assert.match(labels(popup),/<div><dt>角色成长<\/dt><dd>0%<\/dd><\/div><div><dt>章节起点<\/dt><dd>30%<\/dd><\/div>/);
+
+  const knibbs=book("knibbs");
+  knibbs.ui.open("gear");knibbs.click({act:"stats"});
+  assert.match(labels(knibbs.popup),/<div><dt>角色<\/dt><dd>0%<\/dd><\/div>/);
+  assert.doesNotMatch(knibbs.popup.innerHTML,/章节起点/);
+
+  const ric=book("ric");
+  ric.ui.open("gear");ric.click({act:"stats"});
+  assert.match(labels(ric.popup),/<div><dt>角色成长<\/dt><dd>0%<\/dd><\/div><div><dt>章节起点<\/dt><dd>12%<\/dd><\/div>/);
+});
+
+test("技能详情按「标题 ➔ 描述 ➔ 四项数值 ➔ 4格被动槽 ➔ 按钮」排版，首格常驻被动点亮，震荡卡显示震荡系数%",()=>{
+  for(const [hero,normalId,shockId,coeff] of [["knibbs","N01","N04","35%"],["ric","R01","R05","25%"],["haart","H01","H02","140%"]]){
+    const {env,detail,popup,click}=book(hero);
+    const ni=env.Rift.index(normalId),si=env.Rift.index(shockId);
+    click({card:String(ni)});
+    assert.equal(detail.open,true);
+    const html=detail.innerHTML;
+    const posTitle=html.indexOf('class="bp-card-title"');
+    const posDesc=html.indexOf('class="bp-sentence"');
+    const posMetrics=html.indexOf('class="bp-metrics"');
+    const posExtras=html.indexOf('class="bp-extras"');
+    const posActions=html.indexOf('class="bp-actions"');
+    assert.ok(posTitle>0&&posTitle<posDesc&&posDesc<posMetrics&&posMetrics<posExtras&&posExtras<posActions,hero+" layout order");
+    assert.doesNotMatch(html,/bp-passive|bp-squares/);
+    const squares=html.match(/<button class="bp-awake"[\s\S]*?<\/button>/g)||[];
+    assert.equal(squares.length,4,hero+" 4 square passive slots");
+    assert.match(squares[0],/data-act="passive"\s+data-state="active"/);
+    assert.match(html,/击溃力<\/dt><dd>/);
+    click({act:"passive"});
+    assert.equal(popup.open,true);
+    assert.match(popup.innerHTML,/常驻被动/);
+    click({act:"dismiss"});
+    assert.equal(popup.open,false);
+    click({act:"back"});
+
+    click({card:String(si)});
+    assert.equal(detail.open,true);
+    assert.match(detail.innerHTML,new RegExp('data-stat="poise"[^>]*><\\/span>震荡系数<\\/dt><dd>'+coeff));
+    assert.match(detail.innerHTML,/【震荡】/);
+    click({act:"back"});
+  }
+});

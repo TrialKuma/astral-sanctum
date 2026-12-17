@@ -35,26 +35,58 @@
     by("spell-link").href=Grande.pageLink("vfx");
   }
   const heroView=by("hero-view"),heroOptions=by("hero-options");
+  const heroNote=by("hero-switch-note"),heroFree=by("hero-freeplay"),heroFreeOptions=by("hero-free-options");
   function chooseHero(){
     if(heroView.open)return;
-    // Only request other full portraits once the player opens the roster.
-    if(!heroOptions.childElementCount){
-      for(const {id,name,portrait} of Grande.roster){
-        const button=document.createElement("button"),active=id===Grande.hero;
-        button.type="button";button.dataset.pickHero=id;button.disabled=active;
-        button.innerHTML=`<img src="${portrait}" alt=""><strong>${name}</strong>`+
-          (active?'<span>已出战</span>':'<span aria-hidden="true">›</span>');
-        button.onclick=()=>{
-          ordinaryGame.save();
-          Grande.select(id,!!game.gm);
-        };
-        heroOptions.append(button);
+    heroOptions.replaceChildren();
+    heroFreeOptions?.replaceChildren();
+    const isTrial=!!game.gm;
+    const party=ordinaryGame.partyInfo?.()||{activeParty:[Grande.hero],unlocked:[Grande.hero]};
+    const atAnchor=isTrial||!!Grande.run||!!ordinaryGame.state.story?.freePlay||!!ordinaryGame.nearSwitchAnchor?.();
+    let hasLocked=false;
+    if(heroNote){
+      if(!isTrial&&!Grande.run&&!ordinaryGame.state.story?.freePlay&&party.activeParty.length>1&&!atAnchor){
+        heroNote.textContent="需在营地或已点亮的引路信标旁切换同行角色";
+        heroNote.hidden=false;
+      }else{
+        heroNote.textContent="";
+        heroNote.hidden=true;
       }
     }
+    for(const {id,name,portrait} of Grande.roster){
+      const button=document.createElement("button"),active=id===Grande.hero;
+      const check=isTrial?{ok:!active,active}:ordinaryGame.switchHeroCheck?.(id)||{ok:!active};
+      button.type="button";button.dataset.pickHero=id;
+      button.disabled=active||!!check.locked;
+      if(!active&&!check.ok)hasLocked=true;
+      const tag=active?"已出战":check.ok?"切换 ›":(check.locked?check.reason:"需回营地/信标");
+      button.innerHTML=`<img src="${portrait}" alt=""><div><strong>${name}</strong>${!active&&!check.ok?`<small>${tag}</small>`:""}</div>`+
+        `<span>${active?"已出战":check.ok?"›":"🔒"}</span>`;
+      button.onclick=()=>{
+        if(isTrial){
+          ordinaryGame.save();
+          Grande.select(id,true);
+          return;
+        }
+        const res=ordinaryGame.requestSwitchHero(id);
+        if(!res?.ok&&heroNote){
+          heroNote.textContent=res?.reason||"暂不可切换角色";
+          heroNote.hidden=false;
+        }
+      };
+      heroOptions.append(button);
+      if(!active&&heroFreeOptions){
+        const freeBtn=document.createElement("button");
+        freeBtn.type="button";
+        freeBtn.textContent="直开试玩 · "+name;
+        freeBtn.onclick=()=>ordinaryGame.requestSwitchHero(id,{freePlay:true});
+        heroFreeOptions.append(freeBtn);
+      }
+    }
+    if(heroFree)heroFree.hidden=isTrial||!hasLocked;
     clearInput();
     heroView.showModal();
   }
-  by("change-hero").onclick=chooseHero;
   by("hero-back").onclick=()=>heroView.close();
   heroView.addEventListener("click",e=>{
     if(e.target!==heroView)return;
@@ -137,24 +169,19 @@
     runCamera.firstChild.textContent=near?"切到远景 ":"切到近景 ";
     canvas.focus({preventScroll:true});
   }
-  runCamera.onclick=()=>changeDistance(0);
+  runCamera.onclick=()=>{settings.close();changeDistance(0);};
   canvas.addEventListener("wheel",e=>{
     if(gmUI?.isOpen||e.ctrlKey||!e.deltaY)return;
     e.preventDefault();
     if(atlas){chartZoom(Math.sign(-e.deltaY)*.24);return;}
     changeDistance(Math.max(-.32,Math.min(.32,e.deltaY*(e.deltaMode ? .05 : .002))));
   },{passive:false});
-  const bosses = Coast.sites.filter(site => site.isBoss && !site.role);
-  const sealSites = bosses.filter(site => site.seal);
-  const weapon=by("weapon");
-  let weaponDrag=null;
+  const rollButton=by("roll");
   function clearInput() {
-    resetSwap();
     keys.clear();
     if (stick && canvas.hasPointerCapture(stick.id)) canvas.releasePointerCapture(stick.id);
-    if (cardPointer && cardPointer.button.hasPointerCapture(cardPointer.id)) cardPointer.button.releasePointerCapture(cardPointer.id);
+    cancelAim();
     stick = null;
-    cardPointer = null;
     s.aim = null;
     s.manual = { x: 0, z: 0 };
     hideAim();
@@ -190,99 +217,30 @@
     if(e.key===Grande.storage+"save"&&e.newValue===null)restoreJournal();
   });
 
-  // Keep destination buttons in place so map selection preserves focus and scroll.
-  for (const island of [...Coast.islands].sort((a,b)=>Coast.zones[a.id]-Coast.zones[b.id])) {
-    const hunt = bosses.find(site => site.home === island.id) || Coast.sites.find(site => site.home === island.id);
-    const resource = Coast.resources[hunt.loot];
-    const button = document.createElement("button");
-    button.className = "zone-card";
-    button.dataset.region = island.id;
-    button.style.setProperty("--isle-color", island.id === "port" ? "#c6d9b6" : resource.color);
-    button.innerHTML = `<span class="zone-glyph" aria-hidden="true">${island.icon}</span>
-      <span class="zone-copy"><strong>${island.name}</strong><small>${island.id==="port"?"潮鸣浅滩":island.id==="guild"?"联合工会":island.survey||region?.id===island.id?(Coast.waypoints.find(w=>w.home===island.id)?.name||"") :resource.name}</small></span><span class="zone-state"></span>`;
-    by("zone-list").append(button);
+  // The local chart is observational. Only beacons and world destinations
+  // are actionable. A map visit never changes the current quest.
+  function selectZone(id){
+    if(s.localAtlas||!Coast.byId.has(id))return;
+    selected=id;
+    const travel=by("depart"),name=id==="guild"?"联合工会":Coast.byId.get(id).name;
+    const busy=game.inCombat()||s.travel,locked=!game.canTravel(id);
+    travel.disabled=!!(locked||busy);
+    travel.textContent=locked?name+" · 未开放":busy?(s.travel?"传送中":"交战中"):
+      game.zone()===id?"返回营地":"折跃至"+name;
   }
-
-  function listHunts(){
-    const distance=m=>Math.hypot(p.x-m.x,p.z-m.z);
-    const alive=s.mobs.filter(m=>m.site.home===s.localZone&&game.available(m)&&(!m.group||m.group.find(b=>!b.dead)===m))
-      .sort((a,b)=>Number(game.currentHunt(b))-Number(game.currentHunt(a))||distance(a)-distance(b));
-    const seen=new Set();
-    s.huntList=alive.filter(m=>{
-      if(!m.site.nearRoute&&!m.site.resource&&m.site.role!=="supply"||m===s.tracked||game.currentHunt(m))return true;
-      if(seen.has(m.site.loot))return false;
-      seen.add(m.site.loot);return true;
-    });
-    by("hunt-list").replaceChildren(...s.huntList.map((mob,j)=>{
-      const btn=document.createElement("button"), site=mob.site;
-      btn.type="button";btn.dataset.hunt=site.id;btn.className="zone-card";
-      btn.style.setProperty("--isle-color",game.currentHunt(mob)?"#ffda85":Coast.resources[site.loot].color);
-      btn.innerHTML=`<span class="zone-glyph">${j+1}</span><span class="zone-copy"><strong>${site.resource?"":TideMarks.crest(site.element)}${site.name}</strong><small>${shore.prize(game,mob)}</small></span><span class="zone-state">${Math.ceil(distance(mob))} m</span>`;
-      btn.onclick=()=>selectHunt(site.id);
-      return btn;
-    }));
+  let mapHintTimer;
+  function mapHint(message){
+    const el=by("map-hint");
+    el.textContent=message;el.hidden=false;
+    clearTimeout(mapHintTimer);
+    mapHintTimer=setTimeout(()=>el.hidden=true,1800);
   }
-
-  function selectHunt(id){
-    const mob=s.huntList.find(m=>m.site.id===id)||s.huntList[0];
-    if(!mob){
-      selected=null;by("dest-name").textContent="猎场休整";
-      by("dest-note").textContent="暂无猎物";by("depart").disabled=true;return;
-    }
-    selected=mob.site.id;
-    for(const button of by("hunt-list").children)button.setAttribute("aria-pressed",button.dataset.hunt===selected);
-    by("dest-name").textContent=mob.site.name;
-    by("dest-note").textContent=shore.prize(game,mob);
-    by("dest-exits").replaceChildren();by("depart").disabled=false;
-    by("depart").textContent="标记猎物";by("explore").textContent="返回猎场";
-  }
-  function selectZone(id) {
-    if(s.localAtlas){selectHunt(id);return;}
-    selected = id;
-    const island = Coast.islands.find(i => i.id === id);
-    const current = Coast.district(p.x, p.z).id;
-    for (const button of by("zone-list").children) {
-      const region = button.dataset.region;
-      button.setAttribute("aria-pressed", region === id);
-      button.querySelector(".zone-state").textContent = region === current ? "所在" : !game.canTravel(region) ? "封锁" : "";
-    }
-    for (const button of tags.children) {
-      button.setAttribute("aria-pressed", button.dataset.zone === id);
-      button.classList.toggle("locked", !game.canTravel(button.dataset.zone));
-    }
-    by("dest-name").textContent = island.name;
-    const locked = !game.canTravel(id);
-    const missing = sealSites.filter(site => !s.defeated[site.id]).map(site => site.name.replace("V血·", ""));
-    const guard=s.mobs.find(m=>m.site.gate===s.stage);
-    by("dest-note").textContent=locked?(guard?"先击败"+guard.site.name+"，开放下一片猎区。":"尚需讨伐"+missing.join("、")+"，取得印记。"):island.text;
-    const exits = Coast.bridges.filter(b => b.from === id || b.to === id);
-    by("dest-exits").replaceChildren(...exits.map(b => {
-      const next=Coast.byId.get(b.from===id?b.to:b.from),button=document.createElement("button");
-      button.type="button";button.dataset.next=next.id;button.textContent=b.name+" → "+next.name;
-      return button;
-    }));
-    const busy=game.inCombat()||s.travel;
-    by("depart").disabled=!!(locked||busy);
-    by("depart").textContent=locked?"尚未开通":busy?(s.travel?"传送中":"交战中"):
-      current===id?"返回营地":"折跃至"+island.name;
-  }
-  by("tab-growth").onclick=()=>build.open("gear");
-  by("tab-deck").onclick=()=>build.open("deck",s.deck.length);
-  by("tab-zones").onclick=()=>by("ledger-body").scrollTop=0;
-
   let chartPointer=null;
   function chartZoom(delta){
     const scale=view.zoomChart(delta);
     by("chart-out").disabled=scale<=1;
     by("chart-in").disabled=scale>=6;
   }
-  function showChart(wide){
-    document.body.classList.toggle("chart-wide",wide);
-    by("chart-wide").textContent=wide?"显示列表":"展开地图";
-    by("chart-wide").setAttribute("aria-pressed",String(wide));
-    view.resize();
-  }
-  by("chart-wide").onclick=()=>showChart(!document.body.classList.contains("chart-wide"));
   by("chart-fit").onclick=()=>chartZoom(0);
   by("chart-in").onclick=()=>chartZoom(.42);
   by("chart-out").onclick=()=>chartZoom(-.42);
@@ -298,45 +256,29 @@
   });
   canvas.addEventListener("lostpointercapture",e=>{if(e.pointerId===chartPointer?.id)chartPointer=null;});
   function setMode(openAtlas,local=true){
-    chartPointer=null;showChart(false);chartZoom(0);
+    chartPointer=null;chartZoom(0);by("map-hint").hidden=true;
     clearInput();atlas=openAtlas;s.running=!openAtlas&&!gmUI?.isOpen;
     document.body.classList.toggle("atlas",openAtlas);
     by("show-map").setAttribute("aria-expanded",String(openAtlas));
-    by("show-map").setAttribute("aria-label",openAtlas?"返回猎场":"打开海图与配卡");
-    by("show-map").title=openAtlas?"返回猎场 (M)":"海图与配卡 (M)";
+    by("show-map").setAttribute("aria-label",openAtlas?"返回猎场":"打开地图");
+    by("show-map").title=openAtlas?"返回猎场 (M)":"打开地图 (M)";
     document.body.classList.toggle("playing",!openAtlas);
     document.body.classList.toggle("port-atlas",openAtlas&&local);
+    view.resize();
     if(!openAtlas){canvas.focus({preventScroll:true});return;}
     s.localZone=game.zone();
     s.localAtlas=local;
-    const island=Coast.byId.get(s.localZone);
-    by("sail").textContent=local?"世界地图":"当地猎物";
-    by("zone-list").hidden=local;by("hunt-list").hidden=!local;
-    by("tab-zones").textContent=local?"当地猎物":"世界地图";
-    document.querySelector(".masthead h1").textContent=local?island.name:"格朗德";
-    document.querySelector("#zone-panel h2").textContent=local?"收益与目标":"目的地";
-    by("explore").textContent="返回猎场";
-    by("atlasTier").textContent=s.worldTier;
-    by("atlasTier").parentElement.hidden=s.stage<5;
-    const signals=Coast.waypoints.filter(a=>a.home===island.id);
-    by("atlas-seals").textContent=!local?"同角色跨区保留养成":signals.length?
-      "信标 "+signals.filter(a=>s.beacons[a.id]).length+" / "+signals.length:"第 "+Coast.zones[island.id]+" 区";
-    by("ledger-body").scrollTop=0;
-    by("destination").hidden=by("depart").hidden=by("sail").hidden=false;
-    if(local)listHunts();
-    selectZone(local?game.objective().target?.site.id:s.localZone);
-    by("tab-zones").focus({preventScroll:true});
+    selected=s.localZone;
+    by("sail").textContent=local?"世界地图":"地区地图";
+    by("depart").hidden=local;
+    if(!local)selectZone(selected);
+    by("show-map").focus({preventScroll:true});
   }
 
-  by("sail").onclick = ()=>setMode(true,!s.localAtlas);
-  by("depart").onclick = () => {
-    if(s.localAtlas) {
-      s.tracked=s.huntList.find(m=>m.site.id===selected) || null;
-      setMode(false);return;
-    }
-    if (game.warpToZone(selected)) setMode(false);
+  by("sail").onclick=()=>setMode(true,!s.localAtlas);
+  by("depart").onclick=()=>{
+    if(!s.localAtlas&&game.warpToZone(selected))setMode(false);
   };
-  by("explore").onclick = () => setMode(false);
   by("show-map").onclick = () => setMode(!atlas);
   by("beacon-use").onclick=()=>{if(s.running&&!s.travel&&!game.inCombat())setMode(true);};
   by("forge-use").onclick=()=>{if(s.running&&!s.travel&&game.nearForge()&&!game.inCombat())build.open("forge");};
@@ -349,7 +291,7 @@
     if(!id||!atlas||!s.localAtlas)return;
     if(game.teleport(id)){setMode(false);return;}
     const name=Coast.waypoints.find(a=>a.id===id)?.name||"";
-    by("dest-note").textContent=name+" · "+(!s.beacons[id]?"尚未点亮":game.inCombat()?"脱战后可传送":"暂不可传送");
+    mapHint(name+" · "+(!s.beacons[id]?"尚未点亮":game.inCombat()?"脱战后可传送":"暂不可传送"));
   };
   const settings=makeCoastSettings({detail,view,music,sound,clearInput,
     orient(wide){
@@ -365,74 +307,22 @@
       location.assign(url);
     }
   });
-  // The two circles share one gesture target. The large one always represents
-  // the equipped weapon. Commit at most once, on release, even after a reversal.
-  by("primary-arm").innerHTML=GrandeInsignia.weapon(Grande.primary);
-  by("secondary-arm").innerHTML=GrandeInsignia.weapon(Grande.secondary);
-  const equippedSide=()=>Number(s.weapon===Grande.secondary);
-  function showWeapon(){
-    const stance=Grande.ric?(p.domain?"trick":p.territory?"blade":p.hasteTime>0?"ice":""):"";
-    const single=!game.ownsWeapon(Grande.secondary);
-    weapon.hidden=single&&!stance;
-    if(weapon.dataset.stance!==stance){
-      resetSwap();
-      weapon.dataset.stance=stance;
-      weapon.disabled=!!stance;
-      by("primary-arm").innerHTML=GrandeInsignia.weapon(p.domain?"wand":Grande.primary);
-      weapon.dataset.active="";
-    }
-    if(weapon.hidden||weapon.dataset.active===s.weapon)return;
-    const side=equippedSide(),next=side?Grande.primary:Grande.secondary;
-    weapon.dataset.active=s.weapon;
-    weapon.dataset.side=side;
-    weapon.style.setProperty("--slide",side);
-    weapon.setAttribute("aria-label",stance?"当前"+game.stats().weapon.name+"，效果结束后恢复切换":
-      "当前"+game.weapons[s.weapon].name+"，横滑切换至"+game.weapons[next].name);
+  function updateRoll(){
+    const cd=Math.max(0,p.rollCd);
+    const locked=cd>0||!!p.roll||p.stunUntil>s.time||!!s.travel||!!s.aim;
+    rollButton.setAttribute("aria-disabled",String(locked));
+    rollButton.firstElementChild.textContent=cd>0?(Math.ceil(cd*10)/10).toFixed(1):"";
+    rollButton.style.setProperty("--cooldown",(360*cd/(game.stats().rollCooldown||1))+"deg");
   }
-  function cycleWeapon(back=false){
-    if(!game.ownsWeapon(Grande.secondary)||!s.running||atlas||cardPointer||weaponDrag)return;
-    const next=back&&s.previousWeapon&&s.previousWeapon!==s.weapon&&game.ownsWeapon(s.previousWeapon)?
-      s.previousWeapon:s.weapon===Grande.primary?Grande.secondary:Grande.primary;
-    if(game.switchWeapon(next))showWeapon();
-    canvas.focus({preventScroll:true});
+  function requestRoll(){
+    if(!cardPointer&&!atlas&&s.running&&game.roll())updateRoll();
   }
-  function resetSwap(e){
-    const a=weaponDrag;
-    if(!a||e&&a.id!==e.pointerId)return;
-    weaponDrag=null;
-    weapon.classList.remove("dragging");
-    weapon.style.setProperty("--slide",equippedSide());
-    if(weapon.hasPointerCapture(a.id))weapon.releasePointerCapture(a.id);
-  }
-  function dragWeapon(e){
-    const a=weaponDrag;
-    if(!a||e.pointerId!==a.id)return false;
-    const dx=Math.abs(e.clientX-a.x),dy=Math.abs(e.clientY-a.y);
-    if(dy>10&&dy>dx){resetSwap(e);return false;}
-    const fraction=dx>dy*1.35?Math.min(1,Math.max(0,(dx-4)/(a.threshold-4))):0;
-    weapon.style.setProperty("--slide",a.from?1-fraction:fraction);
-    return fraction===1&&a.from===equippedSide();
-  }
-  weapon.addEventListener("pointerdown",e=>{
-    if(e.button!==0||weaponDrag||cardPointer||s.aim||!s.running||atlas||weapon.hidden)return;
-    e.preventDefault();
-    weaponDrag={id:e.pointerId,x:e.clientX,y:e.clientY,from:equippedSide(),
-      threshold:Math.max(22,Math.min(32,weapon.getBoundingClientRect().width*.26))};
-    weapon.classList.add("dragging");
-    weapon.setPointerCapture(e.pointerId);
+  // Fire on touch-down, including when the other thumb is holding the stick.
+  rollButton.addEventListener("pointerdown",e=>{
+    if(e.button!==0)return;
+    e.preventDefault();requestRoll();
   });
-  weapon.addEventListener("pointermove",dragWeapon);
-  weapon.addEventListener("pointerup",e=>{
-    const change=dragWeapon(e);
-    resetSwap(e);
-    if(change)cycleWeapon();
-  });
-  weapon.addEventListener("pointercancel",resetSwap);
-  weapon.addEventListener("lostpointercapture",resetSwap);
-  weapon.addEventListener("click",e=>{
-    // Only keyboard and assistive activation. A pointer tap is deliberately inert.
-    if(e.detail===0&&!e.pointerType)cycleWeapon();
-  });
+  rollButton.addEventListener("click",e=>{if(!e.detail&&!e.pointerType)requestRoll();});
 
   const resetLabel="重置进度",resetView=by("reset-view");
   const choices=resetView.querySelectorAll("[data-reset]");
@@ -448,8 +338,7 @@
     by("reset-confirm").hidden=true;
     resetView.showModal();
   }
-  by("reset-gear").onclick=showReset;
-  by("btnResetSave").onclick=()=>{if(game.gm)restartTrial(initialProfile);};
+  by("reset-gear").onclick=()=>{settings.close();showReset();};
   for(const option of choices)option.onclick=()=>{
     resetScope=option.dataset.reset;
     by("reset-title").textContent=option.textContent+"？";
@@ -466,30 +355,9 @@
     if(resetScope&&!game.resetSave(resetScope))by("reset-hint").textContent="浏览器存储不可用，请检查站点权限。";
   };
 
-  by("zone-list").onclick = e => {
-    const z = e.target.closest("[data-region]");
-    if (z) selectZone(z.dataset.region);
-  };
-  by("dest-exits").onclick = e => {
-    const next=e.target.closest("[data-next]");
-    if(next){
-      selectZone(next.dataset.next);
-      by("zone-list").querySelector('[data-region="'+selected+'"]').scrollIntoView({block:"nearest"});
-      tags.querySelector('[data-zone="'+selected+'"]').focus({preventScroll:true});
-    }
-  };
-  tags.onclick = e => {
-    const z = e.target.closest("[data-zone]");
-    if (z) {
-      showChart(false);
-      if(s.localAtlas){
-        selectHunt(z.dataset.hunt);
-        by("hunt-list").querySelector('[data-hunt="'+selected+'"]')?.scrollIntoView({block:"nearest"});
-        return;
-      }
-      selectZone(z.dataset.zone);
-      by("zone-list").querySelector(`[data-region="${selected}"]`).scrollIntoView({ block: "nearest" });
-    }
+  tags.onclick=e=>{
+    const zone=e.target.closest("[data-zone]");
+    if(zone&&atlas&&!s.localAtlas)selectZone(zone.dataset.zone);
   };
 
   const orbPips = list => list.map(k => `<i class="pip ${k}"></i>`).join("");
@@ -544,7 +412,7 @@
         else game.gm.tryFormula({...practice,weapon:source.state.weapon,critical:"normal"});
       }else{
         if(buildView.open)build.refresh();
-        if(atlas&&s.localAtlas){listHunts();selectHunt(selected);}
+        if(atlas&&!s.localAtlas)selectZone(selected);
         if(gmUI?.isOpen)gmUI.refresh();
       }
       renderDeck();uiAt=0;gmRedraw=true;
@@ -593,9 +461,8 @@
       e.preventDefault();
       keys.add(k);
       keyVector();
-      if (k === " " && !e.repeat) game.roll();
+      if (k === " " && !e.repeat) requestRoll();
     }
-    if(!e.repeat&&(k==="x"||k==="z"))cycleWeapon(k==="z");
     if (game.gm?.flags.legacyDrive&&!e.repeat && !cardPointer && ["q","e","r"].includes(k)) game.drive(Rift.palette["qer".indexOf(k)]);
     if (!e.repeat && !cardPointer && ["1", "2", "3", "4"].includes(k))quick(s.deck[Number(k)-1]);
   });
@@ -642,6 +509,26 @@
   canvas.addEventListener("pointercancel", endStick);
   canvas.addEventListener("lostpointercapture", endStick);
   const pad=by("aim-pad"),cancel=by("cancel-cast"),bar=by("skillbar");
+  const peek=by("skill-peek"),holdMs=380;
+  function hideSkill(a){
+    clearTimeout(a.hold);
+    a.button.removeAttribute("aria-describedby");
+    peek.hidden=true;
+  }
+  function showSkill(a){
+    if(a!==cardPointer||a.moved||!s.running||atlas||!s.deck.includes(a.i))return;
+    const sk=game.activeSkill(a.i),c=game.cardInfo(a.i);
+    const head=peek.querySelector("header");
+    head.querySelector("b").textContent=sk.name;
+    head.querySelector("small").textContent="Lv."+c.level;
+    head.querySelector("span").innerHTML=orbPips(sk.cost);
+    peek.querySelector("p").textContent=c.description;
+    const stat=(key,value,unit="")=>"<span>"+TideMarks.attribute(key)+key+" <b>"+Number(value.toFixed(2))+unit+"</b></span>";
+    peek.querySelector("footer").innerHTML=stat("攻击力",c.attack)+stat(c.shock?"震荡系数":"击溃力",c.breakPower,c.shock?"%":"");
+    a.peek=true;
+    peek.hidden=false;
+    a.button.setAttribute("aria-describedby","skill-peek");
+  }
   function hideAim(){
     pad.hidden=cancel.hidden=true;
     cancel.classList.remove("inside");document.body.classList.remove("aiming","cancelling");
@@ -649,6 +536,7 @@
   function cancelAim(e){
     if(!cardPointer||e&&cardPointer.id!==e.pointerId)return;
     const {id,button}=cardPointer;
+    hideSkill(cardPointer);
     s.aim=null;cardPointer=null;hideAim();
     if(button.hasPointerCapture(id))button.releasePointerCapture(id);
   }
@@ -661,13 +549,15 @@
       return (n>1?n:"")+Rift.elements[e];
     }).join("、")+"珠";
   }
+  bar.addEventListener("contextmenu",e=>e.preventDefault());
   bar.addEventListener("pointerdown",e=>{
     const el=e.target.closest("[data-skill]");
-    if(!el||cardPointer||weaponDrag||e.button!==0||atlas||!s.running)return;
+    if(!el||cardPointer||e.button!==0||atlas||!s.running)return;
     e.preventDefault();
     const i=+el.dataset.skill;
-    if(!game.canCast(i)){game.news("还缺 "+missingLabel(game.missingOrbs(i)));return;}
-    cardPointer={id:e.pointerId,i,button:el,x:e.clientX,y:e.clientY,moved:false};
+    // Inspect even when the cost isn't met. Only a tap or deliberate drag casts.
+    const a=cardPointer={id:e.pointerId,i,button:el,x:e.clientX,y:e.clientY,moved:false,at:e.timeStamp,ready:game.canCast(i)};
+    a.hold=setTimeout(()=>showSkill(a),holdMs);
     el.setPointerCapture(e.pointerId);
   });
   function aimAt(e){
@@ -676,7 +566,9 @@
     const dx=e.clientX-a.x,dz=e.clientY-a.y,d=Math.hypot(dx,dz);
     if(!a.moved){
       if(d<=CoastBalance.live.motion.aimStart)return;
-      if(!game.begin(a.i)){cancelAim();return;}
+      if(a.peek&&d<a.button.offsetWidth*.55)return;
+      hideSkill(a);
+      if(!a.ready||!game.begin(a.i)){cancelAim();return;}
       a.moved=true;
       pad.hidden=cancel.hidden=false;
       const surface=canvas.getBoundingClientRect();
@@ -709,16 +601,21 @@
   bar.addEventListener("pointerup",e=>{
     aimAt(e);
     if(!cardPointer||e.pointerId!==cardPointer.id)return;
-    const {moved,i}=cardPointer;
-    if(!moved)quick(i);
-    else if(s.aim&&!s.aim.cancel)game.cast(s.aim.x,s.aim.z);
+    const {moved,i,ready,peek:inspected,at}=cardPointer;
+    if(moved){
+      if(s.aim&&!s.aim.cancel)game.cast(s.aim.x,s.aim.z);
+    }else if(!inspected&&e.timeStamp-at<holdMs){
+      const missing=game.missingOrbs(i);
+      if(missing.length)game.news("还缺 "+missingLabel(missing));
+      else if(ready)quick(i);
+    }
     cancelAim(e);
   });
   bar.addEventListener("pointercancel",cancelAim);
   bar.addEventListener("lostpointercapture",cancelAim);
   bar.addEventListener("click",e=>{
     const el=e.target.closest("[data-skill]");
-    if(el&&e.detail===0&&!atlas&&!cardPointer)quick(+el.dataset.skill);
+    if(el&&e.detail===0&&!e.pointerType&&!atlas&&!cardPointer)quick(+el.dataset.skill);
   });
   let lastInventory="",orbSerial=-1;
   function renderDeck(){
@@ -727,21 +624,10 @@
     lastInventory=inventory;
     const stock=game.counts();
     by("play-hud").dataset.slots=s.slots;
+    by("play-hud").style.setProperty("--cap",String(s.orbCapacity));
     bar.dataset.equipped=s.deck.length;
     const beads=by("beads"),slots=game.orbSlots(),ordered=slots.map(i=>s.orbs[i]);
     const gained=orbSerial>=0&&s.orbSerial>orbSerial;
-    if(gained&&s.ejected){
-      // The oldest bead may be anywhere on the strip. Fade it at its former position.
-      const ghost=beads.querySelector(".pip."+s.ejected);
-      if(ghost){
-        const left=beads.offsetLeft+ghost.offsetLeft,top=beads.offsetTop+ghost.offsetTop,width=ghost.offsetWidth;
-        ghost.className="pip departing "+s.ejected;
-        ghost.removeAttribute("data-queue");
-        Object.assign(ghost.style,{left:left+"px",top:top+"px",width:width+"px"});
-        beads.parentElement.append(ghost);
-        ghost.onanimationend=ghost.onanimationcancel=()=>ghost.remove();
-      }
-    }
     beads.innerHTML=orbPips(ordered.concat(Array(s.orbCapacity-slots.length).fill("empty")));
     beads.setAttribute("aria-label",ordered.map(e=>e==="prism"?"虹":Rift.elements[e]).join(" ")+" "+slots.length+"/"+s.orbCapacity);
     slots.forEach((queueIndex,position)=>{
@@ -764,16 +650,20 @@
         pip.classList.toggle("filled",ready||match||usePrism);
         pip.classList.toggle("wild",usePrism);
       });
-      el.title=sk.name;el.setAttribute("aria-label",(slot+1)+" "+sk.name+" "+hint);
+      el.setAttribute("aria-label",(slot+1)+" "+sk.name+" "+hint);
     }
   }
   function hud(now) {
     renderDeck();
-    showWeapon();
+    updateRoll();
     const badge=by("field-law"),law=game.stats().law;
+    const frenzyLeft=s.frenzyUntil>s.time?Math.ceil(s.frenzyUntil-s.time):0;
+    const trialLeft=s.activeEvent?.endsAt>s.time?Math.ceil(s.activeEvent.endsAt-s.time):0;
     const text=[({mist:"✦ 紫雾",clear:"✧ 净雾",wet:"≋ 潮湿"})[law],
+      frenzyLeft?`✦ 狂热 ${frenzyLeft}s`:"",
+      trialLeft?`⚔ 试炼 ${trialLeft}s`:"",
       p.domain?"诡弹 "+Math.ceil(p.domain.until-s.time):Grande.ric&&p.hasteTime>0?"寒渊 "+Math.ceil(p.hasteTime):s.tide?"逆流":""].filter(Boolean).join(" · ");
-    if(badge.textContent!==text){badge.hidden=!text;badge.textContent=text;badge.dataset.law=law||"";}
+    if(badge.textContent!==text){badge.hidden=!text;badge.textContent=text;badge.dataset.law=law||(frenzyLeft?"frenzy":"");}
 
     // 觉醒大横幅与消息流
     if(now>bannerUntil&&s.awakenings?.length&&!story.active){
@@ -821,13 +711,9 @@
     lastInventory=null;orbSerial=-1;
     uiAt=msgUntil=bannerUntil=0;
     by("status-msg").textContent=""; by("awakening-banner").hidden=true;
-    by("btnResetSave").hidden=!game.gm;
     by("reset-gear").textContent=game.gm?"按配置重开试跑":resetLabel;
     runCamera.hidden=false;
-    for (const btn of [by("open-gm"),by("atlas-gm")]) {
-      btn.textContent=btn.id==="open-gm"?"GM":game.gm?"GM 试跑中":"GM 调试";
-      btn.classList.toggle("trial",!!game.gm);
-    }
+    by("open-gm").textContent=game.gm?"GM 试跑中":"GM 调试台";
     setMode(showAtlas);
     gmRedraw=true;
   }
@@ -836,8 +722,7 @@
       invalidate:()=>{gmRedraw=true;uiAt=0;}});
     const fresh=!game.gm;
     if (fresh) {
-      ordinaryAtlas=atlas ? { zone: selected, local:s.localAtlas,
-        scroll: by("ledger-body").scrollTop } : null;
+      ordinaryAtlas=atlas?{zone:selected,local:s.localAtlas}:null;
       if (!trialGame) trialGame=Expedition.create({trialProfile:initialProfile});
       switchGame(trialGame,false);
     } else if (atlas) setMode(false);
@@ -855,8 +740,7 @@
     if (ordinaryAtlas) {
       if(s.localAtlas!==ordinaryAtlas.local)setMode(true,ordinaryAtlas.local);
       selectZone(ordinaryAtlas.zone);
-      by("ledger-body").scrollTop=ordinaryAtlas.scroll;
-      by("atlas-gm").focus({preventScroll:true});
+      by("show-map").focus({preventScroll:true});
     }
   }
   function restartTrial(profile) {
@@ -875,16 +759,16 @@
     lab.refreshTables();
     if(buildView.open)build.refresh();
     if(gmUI?.isOpen)gmUI.refresh();
-    if(atlas&&s.localAtlas){listHunts();selectHunt(selected);}
+    if(atlas&&!s.localAtlas)selectZone(selected);
     for(const el of bar.querySelectorAll("[data-skill]")){
       const sk=Rift.skills[+el.dataset.skill],row=el.querySelector(".sk-cost");
       el.style.setProperty("--skill-color",sk.tint);el.querySelector(".sk-name").textContent=sk.name;
       row.dataset.cost=sk.cost.length;row.innerHTML=orbPips(sk.cost);
     }
-    weapon.dataset.active="";lastInventory=null;renderDeck();showWeapon();
+    lastInventory=null;renderDeck();updateRoll();
     uiAt=0;gmRedraw=true;
   }});
-  by("open-gm").onclick=by("atlas-gm").onclick=openGM;
+  by("open-gm").onclick=()=>{settings.close();openGM();};
   let restoreTrial=false;
   try { restoreTrial=sessionStorage.getItem(sessionKey)==="1"; } catch {}
   setMode(false);
@@ -909,7 +793,7 @@
     if(!document.hidden&&now>=dateCheck){
       dateCheck=now+1000;
       if(game.refreshDaily()){
-        if(atlas&&s.localAtlas){listHunts();selectHunt(selected);}
+        if(atlas&&!s.localAtlas)selectZone(selected);
         uiAt=0;gmRedraw=true;
       }
     }

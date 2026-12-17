@@ -67,3 +67,34 @@ test("两位主角的六件实装装备均带贴图和动作锚点，网格闭�
     assert.ok([...edges.values()].every(count=>count===2),id);
   }
 });
+
+for(const name of ["knibbs-field","knibbs"]){
+  test(name+" 下颌和胡须随头骨整体转动，后颈保留柔性过渡",()=>{
+    const {g,array}=packet(name);
+    const isHead=p=>g.materials[p.material].name==="Material_0.001";
+    const id=g.meshes.findIndex(m=>m.primitives.some(isHead));
+    const attr=g.meshes[id].primitives.find(isHead).attributes;
+    const skin=g.skins[g.nodes.find(n=>n.mesh===id).skin];
+    const names=skin.joints.map(i=>g.nodes[i].name);
+    const xyz=array(attr.POSITION),joint=array(attr.JOINTS_0),weight=array(attr.WEIGHTS_0);
+    let chin=0,blend=0,collar=0;
+    for(let i=0;i<xyz.length/3;i++){
+      const y=xyz[3*i+1],z=xyz[3*i+2];
+      let head=0,neck=0;
+      for(let k=4*i;k<4*i+4;k++){
+        if(names[joint[k]]==="head")head+=weight[k];
+        if(names[joint[k]]==="neck")neck+=weight[k];
+      }
+      // The old beard stretched 13.27 mm during a run even though the eyes
+      // and mouth remained rigid. Include the low chin in the bind pose.
+      if(y>1.54||z>.085&&y>1.50){
+        if(y<=1.54)chin++;
+        assert.ok(Math.abs(head-1)<1e-5&&neck<1e-5,"mandible "+i);
+      }else if(y<1.45){
+        assert.ok(neck>.995);
+        collar++;
+      }else if(head>.01&&neck>.01)blend++;
+    }
+    assert.ok(chin>100&&blend>50&&collar>100,JSON.stringify({chin,blend,collar}));
+  });
+}

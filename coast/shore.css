@@ -1,15 +1,24 @@
 /* World-space rewards and warnings. The scene owns movement and aim input. */
-#hunt-list {display:grid;gap:5px;padding:2px}
-#you-are-here {position:absolute;width:14px;height:14px;border:2px solid white;border-radius:50%;background:#18b9ec;box-shadow:0 0 0 5px #33c9ff66,0 1px 4px #102731;z-index:3;pointer-events:none;transform:translate(-50%,-50%)}
-#sail {color:#ffdf9e;border-color:#c6a561}
-.ledger-links {flex-wrap:wrap;row-gap:2px}
-.ledger-links #run-link {color:#ffdfa0}
-.map-actions:has(#sail:not([hidden])) button {padding-inline:4px;font-size:13px;white-space:nowrap}
-.port-atlas .map-tag {padding:0;width:28px;height:28px;text-align:center;border-radius:50%;border:2px solid #efdb9e;color:#fff0bd}
-.port-atlas .map-tag.chosen {color:#112d33}
-.port-atlas .zone-copy small {color:#d2e8db}
-.port-atlas .zone-glyph {width:26px;height:26px;font-family:system-ui}
-.port-atlas #dest-exits {display:none}
+#you-are-here{position:absolute;width:19px;height:19px;border-radius:50%;background:#0b4051;border:1px solid #9af1ed;
+ box-shadow:0 0 0 1.5px #0c1c28,0 1px 5px #001622b3;z-index:4;pointer-events:none;transform:translate(-50%,-50%)}
+#you-are-here::after{content:"";position:absolute;inset:-2px 2px 2px;background:#fffdf3;
+ clip-path:polygon(50% 0,98% 94%,50% 75%,2% 94%);transform-origin:50% calc(50% + 2px);transform:rotate(var(--facing,0rad))}
+#map-points,#atlas,#map-hint{display:none}
+.port-atlas #map-points{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+.atlas #atlas{display:flex;gap:8px;position:absolute;inset:auto max(12px,env(safe-area-inset-right)) max(15px,env(safe-area-inset-bottom)) auto;
+ z-index:5;max-width:calc(100% - 24px)}
+#atlas button,.atlas #map-hint{font:600 14px/1.4 var(--book);color:#ffedc9;background:#112833ed;border:1px solid #c8ac77;
+ border-radius:6px;box-shadow:0 2px 6px #08242e63;padding:9px 15px;min-height:42px}
+#atlas #depart:enabled{color:#1b3236;background:#ebce90}
+#atlas #depart:disabled{color:#b4bdb7;border-color:#748984}
+.atlas #map-hint:not([hidden]){display:block;position:absolute;z-index:5;top:64px;left:50%;
+ transform:translateX(-50%);width:max-content;max-width:90%;pointer-events:none;text-align:center}
+@container sea (width<500px){
+ .atlas .map-north,.atlas:not(.port-atlas) .scale-mark{display:none}
+ .atlas:not(.port-atlas) #atlas{justify-content:center;inset-inline:8px;max-width:none}
+ .atlas .map-tag{font-size:11px;padding:5px}
+ #atlas button{font-size:13px;padding-inline:12px}
+}
 #field-labels { position:absolute; inset:0; z-index:2; pointer-events:none; overflow:hidden }
 #aim-pad,#cancel-cast{position:absolute;display:grid;place-content:center;pointer-events:none;border-radius:50%;text-align:center;z-index:8}
 #aim-pad{width:144px;aspect-ratio:1;transform:translate(-50%,-50%);background:radial-gradient(#08171b8c,#203f4b91);border:2px solid #8affeea8;box-shadow:inset 0 0 22px #7cd9dc38}
@@ -40,67 +49,27 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
   background:linear-gradient(#101f2e70,transparent 14%,transparent 78%,#0216277a)}
 #play-hud button{pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent}
 .atlas #field-labels{display:none}
-.atlas .ledger{position:absolute;inset:0 auto 0 0;width:clamp(282px,31cqw,360px);z-index:5}
-.atlas #sea{margin-left:clamp(282px,31cqw,360px)}
-.ledger-links{display:flex;align-items:center;justify-content:space-between;gap:6px}
-.ledger-links>*{font-size:11px}
-.ledger-links a{text-decoration:none}
-.ledger .map-actions button{font-size:12px}
-@container stage (max-width:700px){
- .atlas .ledger{inset:auto 0 0;width:100%;height:61%;border:0;border-top:1px solid #c9ad72;
-   border-radius:20px 20px 0 0;padding:9px 13px max(10px,env(safe-area-inset-bottom));box-shadow:0 -10px 36px #092432a6}
- .atlas #sea{margin:0 0 59cqh}
- .atlas .masthead{padding-bottom:6px}
- .atlas .masthead h1{font-size:18px}
- .atlas .masthead small,.atlas .scale-mark,.atlas .map-north{display:none}
- .atlas .compass{width:26px}
- .atlas-tabs button{padding:6px}
- .atlas .ledger-foot{padding-top:6px}
- .atlas .map-actions{margin-top:6px}
- .atlas .map-actions button{padding:8px 4px}
- .atlas .zone-card{padding:6px}
- .atlas .map-tag{font-size:10px;padding:4px}
- .port-atlas .map-tag{width:21px;height:21px;padding:0}
- .atlas .section-heading{padding-block:5px}
- .atlas #dest-note{font-size:11px}
- .atlas #dest-exits{gap:4px}
- .atlas #dest-exits button{padding:3px 5px}
- .atlas .ledger-links{padding-top:5px}
- .atlas .ledger-links>*{font-size:10px}
-}
-@container stage (max-height:570px){
- .atlas .ledger{padding:6px 10px}
- .atlas .ledger .masthead,.atlas .ledger .section-heading,.atlas .ledger #dest-exits{display:none}
- .atlas .ledger-foot{padding:1px}
- .atlas #dest-note{font-size:10px;margin:0}
- .atlas .ledger-links{gap:5px}
- .atlas .map-actions{margin:3px 0}
- .atlas .map-actions button{padding:5px}
- .atlas .ledger-links>*{padding:0;font-size:10px}
-}
-@container stage (max-height:390px) and (max-width:700px){
- .atlas .ledger{inset:0 auto 0 0;width:max(242px,59%);height:100%;border-radius:0;overflow:auto}
- .atlas .ledger-body{flex:1 0 100px}
- .atlas #sea{margin:0 0 0 max(242px,59cqw)}
-}
-/* The compass itself is the map control. Keep a single, fixed row of tools. */
-#play-hud{--compass:clamp(112px,min(14cqw,21cqh),146px);--edge:max(12px,env(safe-area-inset-right));
+/* Anchor the settings to the compass, the character sheet to the thumb. */
+#play-hud{--cap:10;--compass:clamp(112px,min(14cqw,21cqh),146px);--edge:max(12px,env(safe-area-inset-right));
   --map-top:var(--inset);--map-bottom:calc(var(--map-top) + var(--compass))}
 #show-map{position:absolute;z-index:8;border-radius:50%;overflow:hidden;background:#152c36;
   color:#fff3cf;display:grid;place-items:center;box-shadow:0 2px 8px #0313196b,0 0 0 1px #132430d6}
 .playing #show-map{top:var(--map-top);right:var(--edge);width:var(--compass);height:var(--compass)}
 #mini-map{display:block;width:100%;height:100%;pointer-events:none}
-#tools{position:absolute;z-index:8;top:calc(var(--map-bottom) + 6px);right:var(--edge);display:flex;
- justify-content:space-evenly;width:var(--compass);align-items:center;
- background:#0a202ece;box-shadow:0 3px 10px #0114213b;border-radius:12px;backdrop-filter:blur(7px)}
-#tools button{width:33.333%;height:38px;display:grid;place-items:center;color:#effaf6;font:700 13px system-ui}
-#tools button:hover,#tools .trial{color:#82ffeb}
-#tools svg{width:22px;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:2}
-#tools #build-open{color:#96ffe1}
+#tools{position:absolute;z-index:8;inset:0;pointer-events:none}
+#tools button{position:absolute;right:var(--edge);color:#f4ecd6;display:grid;place-items:center;
+ width:clamp(40px,10.2cqw,50px);aspect-ratio:1;border-radius:50%;border:1px solid #dcc6929e;
+ box-shadow:0 2px 5px #07141f59;background:#10232ed9;backdrop-filter:blur(6px)}
+#tools #open-settings{top:calc(var(--map-bottom) + 8px)}
+#tools #build-open{top:55%;transform:translateY(-50%);color:#b8e5d8}
+#tools svg{width:55%;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.8}
+#tools button:hover{background:#234251}
+.aiming #tools{visibility:hidden}
 .rack{position:absolute;left:50%;top:var(--inset);transform:translateX(-50%);isolation:isolate;
- padding:6px 10px;border-radius:16px;background:#0b1e2cda;backdrop-filter:blur(8px);
+ max-width:calc(100cqw - 18px);padding:6px 10px;border-radius:16px;background:#0b1e2cda;backdrop-filter:blur(8px);
  box-shadow:0 3px 10px #01152244,inset 0 0 0 1px #d6faff30}
-#beads{display:flex;gap:clamp(3px,1cqw,5px);position:relative;--orb:clamp(15px,min(7.1cqw,3.52cqh),31px)}
+#beads{display:flex;flex-wrap:nowrap;gap:clamp(2px,.85cqw,5px);position:relative;
+ --orb:clamp(12px,min(7.1cqw,3.52cqh,calc((100cqw - 2 * (var(--compass) + var(--edge) + 18px) - (var(--cap,10) - 1) * 5px) / var(--cap,10))),31px)}
 .pip{--element:#698888;--core:#17303a;display:inline-block;position:relative;flex:none;width:12px;aspect-ratio:1;border-radius:50%;
  border:1px solid #667e8e99;background:#03131f;box-shadow:inset 0 2px 4px #0006}
 .pip.fire{--element:#ffac46;--core:#ef341a}
@@ -117,9 +86,7 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 .ice::before{clip-path:polygon(50% 0,60% 32%,95% 18%,67% 50%,95% 82%,60% 68%,50% 100%,39% 68%,5% 82%,32% 50%,5% 18%,39% 32%)}
 .wind::before{clip-path:polygon(0 38%,62% 27%,72% 14%,64% 9%,51% 17%,55% 5%,81% 1%,89% 28%,67% 43%,0 45%,20% 57%,97% 50%,80% 85%,44% 95%,66% 69%,18% 65%)}
 #beads .arrival{animation:feed .23s ease-out}
-.rack>.departing{position:absolute;pointer-events:none;animation:evict .23s both}
 @keyframes feed{from{transform:scale(.4);opacity:.2}65%{transform:scale(1.13)}}
-@keyframes evict{to{transform:translateY(-64%) scale(.35);opacity:0}}
 .action-dock{position:absolute}
 #skillbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:clamp(5px,1.3cqw,12px);width:100%}
 .skill{
@@ -164,7 +131,7 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 @container sea (max-height:510px){
  #play-hud{--inset:max(7px,env(safe-area-inset-top));--base:max(9px,env(safe-area-inset-bottom))}
  .rack{padding:4px 8px}
- #beads{--orb:clamp(14px,4cqh,21px)}
+ #beads{--orb:clamp(11px,min(4cqh,calc((100cqw - 2 * (var(--compass) + var(--edge) + 14px) - (var(--cap,10) - 1) * 4px) / var(--cap,10))),21px)}
  .skill{height:60px;gap:4px}
  .sk-cost .pip{width:min(31cqw,27px)}
  .sk-name{font-size:11px}
@@ -173,8 +140,6 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
  #cancel-cast{width:66px;right:3%;font-size:11px}
 }
 @container sea (max-height:295px){
- #tools button{height:31px;font-size:12px}
- #tools svg{width:19px}
  #play-hud{--base:4px}
  .rack{padding:3px 4px;transform:translateX(-50%) scale(.82)}
  .skill{height:39px;gap:2px}
@@ -192,7 +157,6 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 .atlas #mini-map,.atlas .map-north{display:none}
 .atlas #show-map::before{content:"×";font:26px/1 system-ui}
 @container sea (max-height:510px) and (max-width:340px){
- #tools svg{width:20px}
  #beads{--orb:13px}
  .rack{padding:4px 7px}
 
@@ -200,31 +164,18 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 }
 @container sea (max-width:735px){
  #play-hud{--edge:max(9px,env(safe-area-inset-right));--compass:clamp(96px,26.5cqw,112px)}
- #tools button{height:34px;font-size:12px}
- #tools svg{width:20px}
 }
 @container sea (max-height:540px){
  #play-hud{--compass:clamp(78px,23cqh,100px);--edge:max(7px,env(safe-area-inset-right))}
- #tools{top:calc(var(--map-bottom) + 4px)}
- #tools button{height:30px;font-size:11px}
- #tools svg{width:18px}
 }
-@container sea (max-height:400px) and (min-width:500px){
- #tools{top:var(--inset);right:calc(var(--edge) + var(--compass) + 5px);width:31px;flex-direction:column}
- #tools button{width:100%}
-}
+
 
 /* A phone in landscape can still be showing the narrow portrait stage. */
 @container sea (max-width:299px){
  #play-hud{--compass:clamp(46px,27cqw,78px);--edge:5px}
- #tools{width:max(74px,var(--compass));border-radius:8px}
- #tools button{height:26px;font-size:10px}
- #tools svg{width:16px}
 }
 @container sea (max-height:295px) and (min-width:300px){
  #play-hud{--compass:clamp(48px,24cqh,66px)}
- #tools{width:78px}
- #tools button{height:25px}
  .rack{padding:4px 7px}
  #beads{--orb:12px}
 }
@@ -235,8 +186,8 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
  #play-hud{--left:max(9px,env(safe-area-inset-left));--strip:calc(100cqw - var(--edge) - max(74px,var(--compass)) - var(--left) - 9px)}
 }
 @container sea (max-width:640px) and (max-aspect-ratio:6/5){
- #play-hud{--orb-gap:clamp(2px,1.2cqw,5px);
-  --slot:min(38px,calc((100cqw - var(--left) - var(--edge) - 16px - 9 * var(--orb-gap)) / 10));
+ #play-hud{--orb-gap:clamp(2px,.9cqw,4px);
+  --slot:min(38px,calc((100cqw - var(--left) - var(--edge) - 18px - (var(--cap,10) - 1) * var(--orb-gap)) / var(--cap,10)));
   --map-top:calc(var(--inset) + var(--slot) + 20px)}
  .rack{left:var(--left);right:var(--edge);width:fit-content;margin:auto;transform:none;padding:6px 8px}
  #beads{gap:var(--orb-gap);--orb:var(--slot)}
@@ -244,7 +195,7 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 @container sea (max-width:640px) and (aspect-ratio > 6/5){
  #play-hud{--strip:calc(100cqw - var(--edge) - var(--compass) - var(--left) - 10px)}
  .rack{left:var(--left);transform:none;padding:4px 7px}
- #beads{gap:3px;--orb:min(23px,4.7cqh,calc((var(--strip) - 41px) / 10))}
+ #beads{gap:2.5px;--orb:min(23px,4.7cqh,calc((var(--strip) - 18px - (var(--cap,10) - 1) * 2.5px) / var(--cap,10)))}
 }
 
 /* Enamel affinity crest, anchored to the HP rail even without a poise bar. */
@@ -278,9 +229,13 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 #skillbar .sk-cost .pip:not(.filled)::before{opacity:.65}
 #skillbar .skill.locked>.sk-name{color:#d1d2cb}
 
-#hunt-list .sigil{width:17px;margin-right:6px}
 
 /* Full travel view also lists the lock state in the destination panel. */
 .atlas .map-tag.locked::after {content:none}
 .atlas .map-tag.locked {border-style:dashed;color:#d0dcd8}
 .atlas .map-tag.locked.chosen {color:#19312e}
+@container sea (height<=540px){
+ #tools button{width:39px}
+ #tools #open-settings{top:var(--map-top);right:calc(var(--edge) + var(--compass) + 6px)}
+ #tools #build-open{top:calc(var(--map-top) + 44px);right:calc(var(--edge) + var(--compass) + 6px);transform:none}
+}

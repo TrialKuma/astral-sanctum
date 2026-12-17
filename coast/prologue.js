@@ -8,73 +8,107 @@ window.Prologue=(()=>{
   // A plain string inherits the encounter's speaker. For exchanges the portrait
   // and name travel with each line, including the two sides of a chapter handoff.
   const speaker=id=>(text,expression)=>[id,text,expression];
-  const k=speaker("knibbs"),r=speaker("ric"),hunter=speaker("hunter");
+  const k=speaker("knibbs"),r=speaker("ric"),h=speaker("haart"),hunter=speaker("hunter");
   const bar=speaker("informant"),herald=speaker("herald");
   const zones=[
-    {id:"shoal",...at("port",...Coast.byId.get("port").camp),radius:5,lines:ric?[
-      r("啧，这就是那疯子上岸的滩涂？源质漏得满地都是。"),
-      k("总比闷在深渊里强！来都来了，帮我把剩下的残片也清了吧。")
-    ]:[
-      hunter("尼布斯会长？！真是你！刚才外海水幕炸开一道口子，几团光球全砸进海湾了！"),
-      k("哈哈，活着游回来了！就是半路剥掉了大半源质，现在浑身虚得连刀都快抡不动。"),
-      hunter("那些光球把海湾里的领主兽全喂疯了，北面去工会的关道也被巨蟹堵死，你可得管管！")
+    {id:"shoal",...at("port",...Coast.byId.get("port").camp),radius:5,lines:[
+      hunter("尼布斯会长？可算盼着熟面孔了！昨晚外湾有艘没挂旗的货船触礁跑了，漂上来几口破木箱。","relieved"),
+      k("我刚下船，酒虫还没喂呢。几口破箱子至于把埠头围成这样？","wry"),
+      hunter("箱缝里漏出来的紫粉邪门得很，海湾里养熟的巨兽闻了全发了狂，连去工会的北崖关道都被大蟹堵死了！","urgent"),
+      k("……等会儿，这箱板残片上烙的不是联合工会的免检章吗？章纹还刻歪了半寸。","thoughtful"),
+      k("拿我当年立的招牌运脏货，还堵我的酒路。行，老爷子你先把人撤回屋里，我去会会它们。","resolve")
     ]},
-    {id:"bar",...at("guild",...Grande.plan.camp),radius:6,lines:ric?[
-      bar("老板，您柜台底下那把左轮烫得冒紫烟了！街上的魔晶货箱也全在响！"),
-      r("……行了，今天温柔酒保的人设到此为止。尼布斯那疯子居然真从深渊往回爬了。"),
-      bar("啊？会长回来了？那咱们这是要关门接风，还是报给议事厅？"),
-      r("报给那帮代表，明天我就得填十张表。把店看好，我出去把漏进城里的脏东西清干净。")
-    ]:[
-      r("哟，我们的传奇会长还知道顺着佩剑找门啊？动静闹得半座城都睡不着。"),
-      k("别提了，要不是你这把剑指路，我差点交代在水幕外头。接风酒温好了没？"),
-      r("酒管够，但你漏过来的源质把钟楼都捅出缝了。"),
-      k("哈哈，老规矩，打完架再算账！")
+    {id:"bar",...at("guild",...Grande.plan.camp),radius:6,lines:[
+      bar("老板，您还有心思擦杯子呢！西边后巷刚拉进来几车冒紫烟的私货，震得半条街的路灯都在乱闪，客人们全跑光了！","urgent"),
+      r("跑光了正好，省得我半夜还得拖一遍地。","dry"),
+      bar("议事厅那几位城邦代表还在吵归谁管呢，您不去报个信？","concern"),
+      r("报给他们，明天我就得坐那儿填十张问询表。把店门替我落锁，挂上歇业盘点的牌子——我去后巷让他们把动静收一收。","thoughtful")
     ]},
     {id:"curtain",...at("port",...Grande.watch),radius:9,lines:[
-      "外海的水幕像高墙一样直插云霄，刚刚撞破的缺口还在泛着微光。",
-      ric?"尼布斯就是从这儿硬闯回来的……真是个不要命的疯子。":"西北关口后面就是尼布斯拉姆。等收回源质，去滑稽小黑屋喝他个痛快！"]},
+      k("几个月不见，外海这道水幕还是老样子，一眼望不到顶。","neutral"),
+      k("先把北崖那只拦路蟹敲服，赶在老雷克打烊前混顿热乎的。","wry")
+    ]},
     {id:"steps",...at("guild",...Grande.plan.pins.steps),radius:5,lines:[
-      herald("小心！议事厅长阶的铁卫长被深渊裂隙逸出的黑雾缠住了，见人就砍！"),
-      ric?r("凡人铁甲也敢硬接深渊气息，纯粹找罪受。退后，我来替他松松筋骨。"):k("连工会铁卫都中招了？让我敲醒他！")]},
+      k("前头守长阶的铁卫长眼神不对，身上全是那股甜腻的紫粉味。","alert"),
+      r("八成是搬母匣经过时漏了气，把他熏迷糊了。下手留点分寸，打醒就行，别真拆了工会的门面。","dry")
+    ]},
     {id:"north-road",...at("guild",...Grande.plan.pins.north),radius:6,lines:[
-      ric?r("当年尼布斯建完联合工会拍拍屁股就溜，烂摊子全丢在城里。"):k("当年修这座大钟楼的时候，可没想到有一天还得自己打上来。"),
-      ric?r("明明只是打赌替人看个深渊大门，怎么还得兼职市政清障啊……"):k("钟楼顶上的裂口越来越大了，一口气砸碎它！")]}
+      k("当年修这座大钟楼的时候，可没想到有一天还得自己打上来。","fond"),
+      r("谁让你建完联合工会拍拍屁股就溜。前头那头拟态巨兽被母匣喂饱了，准备动手。","weary")
+    ]}
   ];
   const npcs=[
     {id:"hunter",name:"埠头老猎人",...at("port",10.7,103),lines:[
-      "滩涂上的灵木和晶簇吸了你漏出来的源质，正好拿去补补亏空的体魄。",
-      ric?r("难怪这片浅滩的草木灵气这么躁，原来全是他撒出来的。"):k("正合我意！那几团大块的源质残片往哪边飞了？"),
-      "一团青光钻进了西湾风车那头的领风鳐肚子里，顺着西路找过去准没错！"],
-      after:"west-pack",reply:["好身手，西湾的风浪总算平了！",ric?"东湾古礁那边还有动静，去瞧瞧吧。":"还有一团琥珀色的重光砸进了东湾古礁，把岩甲兽闹得直撞礁石，快去收回来吧。"]},
+      hunter("这批破木箱顺着潮水往东西两湾漂过去了，闻着那股甜腻紫粉味儿准能找着。","concern"),
+      k("西湾风车和东湾古礁是吧？行，我顺路把受惊的家伙都敲醒。","dare")],
+      after:"west-pack",reply:[
+        hunter("好身手，西湾的风浪总算平了！","relieved"),
+        hunter("东湾古礁和北崖关口那边还有动静，清开北崖就能直通尼布斯拉姆城了。","thoughtful")]},
     {id:"informant",name:"酒吧常客",...at("guild",...Grande.plan.pins.informant),lines:[
-      "老板，博洛伦商队刚卸在街上的封魔晶货箱全过载发烫了，再不劈开泄劲儿非炸不可！",
-      ric?r("全是被左轮共鸣勾起来的。西边仓街怎么也在吵？"):k("老雷克这后街比以前还热闹啊，哪儿出乱子了？"),
-      "一伙黑市混混在西边暗巷偷吸漏出来的深渊渣子，这会儿已经疯得六亲不认了！"],
-      after:"alley",reply:["暗巷总算消停了，那帮蠢货以后再不敢乱碰深渊气息了。","快去北面十字集市吧，工会的传令代表正满大街找救兵呢！"]},
+      bar("那帮生面孔把冒紫烟的木箱全推进西边暗巷了，连街角的野狗闻了都在乱窜！","urgent"),
+      r("店门落好锁，少探头看热闹。","dry")],
+      after:"alley",reply:[
+        bar("后巷总算消停了，路灯也不闪了！","relieved"),
+        bar("不过北面十字集市那边刚传来一阵巨响，工会的传令代表正满街喊人帮忙呢！","urgent")]},
     {id:"herald",name:"工会传令代表",...at("guild",...Grande.plan.pins.herald),lines:[
-      "大事不妙！城北钟楼顶上裂开一道紫缝，集市里的发条治安巡卫全受干扰失控了！",
-      ric?r("我就是个开酒吧卖酒的，你们七城邦代表不管？"):k("发条巡卫怎么连自家人也打？"),
-      "代表们都被困在议事厅里了！求您先把西市领头那台暴走发条机拆停吧！"],
-      after:"market",reply:["集市的发条卫总算停摆了，多亏有您出手！","但东侧长阶的铁卫长也被深渊气息缠上了，得穿过长阶才能上北端钟楼封住裂口！"]}
+      herald("雷克老板？您来得正好！集市中央那台重型押运构装体不知装了什么晶匣，突然见人就砸！","urgent"),
+      r("我就是个卖酒的，你们议事厅的护卫队呢？","dry"),
+      herald("全堵在东边长阶换防呢！再砸下去半个西市都要塌了，回头工会的修缮补贴算您店里！","concern"),
+      r("记住你最后这句，少一个子儿我可不认账。","wry")],
+      after:"market",reply:[
+        herald("押运构装体总算停下了，尼布斯会长也回城了，这下西市可算保住了！","relieved"),
+        herald("方才逃走的内鬼往东侧议事长阶去了，小心长阶上受紫粉影响的铁卫！","thoughtful")]}
   ];
   const encounters=[
-    {id:"west-pack",before:["西湾领风鳐吞下源质残片，周身卷起了失控的气流！","小心它展翅扫出的高速风弹！"],
-      after:ric?["逸散的风系源质总算消停了。"]:[k("呼——这团风系源质总算收回肚子里了，浑身轻快不少！"),k("手里的气劲顺多了，连劈风斩浪的招式都一块找回来了！")]},
-    {id:"east-pack",before:["吞下重岩源质的古礁岩甲兽正在狂暴撞击礁盘！","留神它蓄力震地的冲击波！"],
-      after:ric?[r("这么浓的源质核……尼布斯在深渊里到底经历了多凶的规则冲突？")]:[
-        k("第二团源质归位！背后的佩剑总算不跟着乱颤了……还记得老雷克当年递剑时怎么说的来着？"),
-        r("剑给你，枪留我这儿。只要剑没断，哪怕掉进深渊最底下也能顺着味儿摸回来。"),
-        k("哈哈，剑完好无损，人也全须全尾！等会儿非喝光他窖里的好酒不可。")]},
-    {id:"chime",before:["盘踞北崖关口的鸣钟巨蟹吞下了最大一块源质碎核！","甲壳极硬，用术式破开它的架势再全力猛攻！"],
-      after:ric?[r("海湾这头的余波清干净了，总算能回小黑屋清静两天。")]:[
-        k("痛快！散在海湾里的源质收回七八成，这身筋骨总算热开了！"),
-        k("西北关道通了——走，去尼布斯拉姆的滑稽小黑屋，给老雷克一个惊喜！")]},
-    {id:"alley",before:["偷吸深渊气息的暗巷头目眼底泛着失控的紫光！","速战速决，抽干他身上的溢散源质！"],
-      after:["连一口深渊边角料都扛不住，也敢学人做交易。","把寒气收拢回来倒还不赖……去十字集市看看还有多少乱子。"]},
-    {id:"market",after:["过载的发条核心停转了，集市总算能喘口气。","但深渊共鸣真正的源头，还在北面更高处。"]},
-    {id:"stairs",after:["寄生在铁甲上的深渊秽气驱散干净了。","只剩北端钟楼顶上那道正往外冒东西的裂隙了。"]},
-    {id:"rift",before:["越界蚀渊兽正顺着左轮共鸣撕开钟楼顶端的深渊裂口！","展开领域，把它彻底轰回门后去！"],
-      after:[r("裂口封死了，手里的左轮也总算退了温。"),k("干得漂亮啊雷克老板！我就知道城里交给你准出不了乱子！"),r("少贫嘴。酒给你温在吧台上了，自己滚过来结这趟清场费。")]}
+    {id:"west-pack",
+      before:[
+        k("西湾领风鳐被箱里漏出的紫粉刺激得发了狂，周身全是乱流！","alert"),
+        k("留神它展翅扫出来的高速风弹！","resolve")],
+      after:[
+        k("总算安静了。这口箱子摔得不算碎，夹层里还卡着半块铜牌……","winded"),
+        k("『西市三号暗仓』。好家伙，货还没进港，接货的人就在尼布斯拉姆城里候着了。","thoughtful")]},
+    {id:"east-pack",
+      before:[
+        k("古礁岩甲兽正狂躁地撞击礁盘，背甲下还压着散落的货箱！","alert"),
+        k("小心它蓄力震地的冲击波！","resolve")],
+      after:[
+        k("拿这种军工黑铁当压舱配重，手笔倒不小。","thoughtful"),
+        k("老雷克走前非往我包底塞那把剑，说什么走得再远也能顺着它认路回家……路是没走岔，倒先替城里扫起大门口了。","fond")]},
+    {id:"chime",
+      before:[
+        k("盘踞北崖关口的鸣钟巨蟹把铁门堵得严严实实！","alert"),
+        k("甲壳极硬，先用术式破开它的架势再全力猛攻！","resolve")],
+      after:[
+        k("壳还真硬，震得虎口发麻。这下关道清干净了，商队明早就能照常过车。","relieved"),
+        k("半块假章，一块西市仓牌……走，去滑稽小黑屋看看老雷克今晚忙不忙。","wry")]},
+    {id:"alley",
+      before:[
+        r("私藏违禁晶箱的暗巷头目就在前头，货箱封条还在往外渗紫烟。","thoughtful"),
+        r("速战速决，别让他把货箱引炸了。","resolve")],
+      after:[
+        r("连封箱的铅条都没压紧就敢往城里拉，现在的生面孔真是不讲究。","scorn"),
+        r("箱底垫的全是博洛伦的干菌绒……送货单签的是十字集市？行，顺路过去退个货。","thoughtful")]},
+    {id:"market",
+      after:[
+        k("老远就听见西市叮咣乱响——老雷克，你这歇业盘点的动静可够大的！","wry"),
+        r("哟，我们的甩手会长还知道回城啊？我还当你在外头野忘了门朝哪开。","dry"),
+        k("少损我，南岸外湾刚漏了一船脏货，我顺着这半块假免检章摸过来的……咦，跟地上这口箱子的缺口刚好对上。","thoughtful"),
+        r("看来是一条绳上的蚂蚱。方才有个搬箱子的内鬼往东边长阶跑了，像是要把剩下的母匣塞进北面钟楼里毁迹。","resolve"),
+        k("那还等什么？先干活，干完回你吧台结接风酒！","dare"),
+        r("酒管够，今晚的清场费记得一块结。","tender")]},
+    {id:"stairs",
+      after:[
+        k("总算把他敲清醒了，这铁甲硬得跟北崖的螃蟹有一拼。","relieved"),
+        r("钟楼顶上的报时阵被塞进母匣了，动静就在北面高街尽头。","resolve")]},
+    {id:"rift",
+      before:[
+        r("内鬼把违禁母匣塞进钟楼报时阵，惊醒了藏在箱里的钟楼拟态巨兽！","urgent"),
+        k("别让它拆了钟楼，咱们联手把它拿下！","dare")],
+      after:[
+        k("呼——钟摆总算停稳了。拿这种活物嵌魔晶，到底是哪个缺德行当的手笔？","relieved"),
+        r("看箱底这张残留的封存条。白蜡紫印，博洛伦特纳学院地下废矿井的封条。","thoughtful"),
+        k("博洛伦？那位神龙见首不见尾的院长大人，连自家后院被人掏空了都没察觉？","wry"),
+        r("他八成正躲在哪间屋里睡大觉呢。走西桥过去敲敲门，就说有人替他送账单来了。","dry")]}
   ];
   const world=globalThis.GrandeWorld,region=world?null:Grande.region;
   if(region||world){
@@ -83,31 +117,6 @@ window.Prologue=(()=>{
     npcs.push(...Coast.npcs);
     for(const area of world?world.regions.values():[region]){
       encounters.push(...(area.encounters||[]).map(q=>({...q})));
-    }
-    // Visitors see the same landmarks from their own point of view.
-    if((world||region.id==="plorant")&&!Grande.haart){
-      const voice=ric?r:k;
-      const visits={
-        "pl-rising":[voice(ric?"这股雾倒合我的胃口。魔力涨了，剑却沉了几分。":"雾里开枪不够痛快，聚爆弹倒比平时更有劲！"),
-          voice("导魔灯底下雾散得快。顺着灯走，先去三陆集市。")],
-        "pl-air":[voice("上了学院的净雾台，手上总算有力气了。")],
-        "pl-door":[voice("门缝里夹了张给院长的便笺。"),voice("例会取消……看来今天碰不上他了。")],
-        "pl-ledger":[voice("矿工把两种晶面的弱点都记下了，普攻和术法各三次。")],
-        "pl-haze":[voice("孢囊散了。前面就是三陆集市。")],
-        "pl-scales":[voice("找到了，这一路掉的晶石原来是从矿车上偷的。")],
-        "pl-orbit":[voice("星庭的路通了。去采掘斜井看看。")],
-        "pre-pl-giant":[voice("先用术法染红它的韧性，再用普攻砸开外壳。"),voice("核心一露出来，普攻和术法各打三下！")],
-        "pl-giant":[voice("矿道里不再落石了。"),voice("回去告诉矿工们，可以开车了。")]
-      };
-      for(const scene of [...zones,...npcs]){
-        const lines=visits[scene.id];
-        if(!lines)continue;
-        scene.lines=scene.id==="pl-ledger"?[...scene.lines.slice(0,2),...lines]:lines;
-      }
-      for(const scene of encounters){
-        if(visits["pre-"+scene.id])scene.before=visits["pre-"+scene.id];
-        if(visits[scene.id])scene.after=visits[scene.id];
-      }
     }
   }
   // Rows may specify [speaker, text, expression]. Stage directions for the
@@ -123,48 +132,48 @@ window.Prologue=(()=>{
   };
   const sheets=["","-story","-beats"];
   const directions={
-    shoal:ric?["weary","dry"]:["concern","relieved","urgent"],
-    bar:ric?["urgent","thoughtful","dry","dry"]:["dry","neutral","resolve","relieved"],
-    curtain:[ric?"thoughtful":"neutral",ric?"worried":"wry"],
-    steps:["urgent",ric?"scorn":"dare"],
-    "north-road":ric?["thoughtful","weary"]:["fond","dare"],
-    hunter:["neutral",ric?"thoughtful":"dry","thoughtful"],
+    shoal:["relieved","wry","urgent","thoughtful","resolve"],
+    bar:["urgent","dry","concern","thoughtful"],
+    curtain:["neutral","wry"],
+    steps:["alert","dry"],
+    "north-road":["fond","weary"],
+    hunter:["concern","dare"],
     "reply-hunter":["relieved","thoughtful"],
-    informant:["urgent",ric?"neutral":"dry","concern"],
+    informant:["urgent","dry"],
     "reply-informant":["relieved","urgent"],
-    herald:["concern",ric?"dry":"concern","urgent"],
+    herald:["urgent","dry","concern","wry"],
     "reply-herald":["relieved","thoughtful"],
-    "pre-west-pack":["concern",ric?"urgent":"alert"],
-    "end-west-pack":ric?["relieved"]:["winded","wry"],
-    "pre-east-pack":["resolve",ric?"urgent":"alert"],
-    "end-east-pack":ric?["worried"]:["fond","tender","relieved"],
-    "pre-chime":["resolve","urgent"],
-    "end-chime":ric?["relieved"]:["relieved","wry"],
-    "pre-alley":["resolve",ric?"urgent":"dare"],
-    "end-alley":[ric?"scorn":"dry","neutral"],
-    "end-market":[ric?"relieved":"dry",ric?"thoughtful":"resolve"],
-    "end-stairs":["neutral","resolve"],
-    "pre-rift":["concern","urgent"],
-    "end-rift":["relieved","wry","tender"],
-    "pl-door":[null,null,"dry","wry"],
-    "pl-ledger":[null,null,"dry"],
-    "pl-rising":["concern","weary"],
+    "pre-west-pack":["alert","resolve"],
+    "end-west-pack":["winded","thoughtful"],
+    "pre-east-pack":["alert","resolve"],
+    "end-east-pack":["thoughtful","fond"],
+    "pre-chime":["alert","resolve"],
+    "end-chime":["relieved","wry"],
+    "pre-alley":["thoughtful","resolve"],
+    "end-alley":["scorn","thoughtful"],
+    "end-market":["wry","dry","thoughtful","resolve","dare","tender"],
+    "end-stairs":["relieved","resolve"],
+    "pre-rift":["urgent","dare"],
+    "end-rift":["relieved","thoughtful","wry","dry"],
+    "pl-door":[null,"relieved","wry","dare","weary","dry","concern","resolve"],
+    "pl-ledger":[null,"wry","dry"],
+    "pl-rising":["weary","dry"],
     "pl-air":["relieved","wry"],
-    "end-pl-haze":["resolve"],
-    "end-pl-scales":["thoughtful"],
-    "end-pl-orbit":["wry"],
-    "pre-pl-giant":["resolve","neutral"],
-    "end-pl-giant":["relieved","weary"],
-    "ne-broker":["neutral","wry","resolve"],
-    "reply-ne-broker":["concern","wry"],
-    "ne-envoy":["thoughtful","concern","resolve"],
+    "end-pl-haze":["thoughtful"],
+    "end-pl-scales":["concern"],
+    "end-pl-orbit":["thoughtful"],
+    "pre-pl-giant":["resolve","urgent"],
+    "end-pl-giant":["relieved","thoughtful","concern","dare","weary"],
+    "ne-broker":["concern","wry"],
+    "reply-ne-broker":["relieved","resolve"],
+    "ne-envoy":["concern","resolve"],
     "reply-ne-envoy":["relieved"],
-    "pre-ne-reefkeeper":[ric?"urgent":"alert"],
-    "end-ne-reefkeeper":["relieved"],
-    "end-ne-lantern":["thoughtful"],
-    "end-ne-warden":["concern"],
-    "pre-ne-leviathan":[ric?"worried":"alert","resolve"],
-    "end-ne-leviathan":["relieved"]
+    "pre-ne-reefkeeper":["alert"],
+    "end-ne-reefkeeper":["relieved","weary","thoughtful"],
+    "end-ne-lantern":["dry","wry"],
+    "end-ne-warden":["alert"],
+    "pre-ne-leviathan":["urgent","resolve"],
+    "end-ne-leviathan":["relieved","concern","thoughtful","dare","weary","wry"]
   };
   function readLine(scene,page){
     const row=scene.lines[page];
@@ -185,14 +194,18 @@ window.Prologue=(()=>{
   const encounterIndex=new Map(Coast.sites.map((site,i)=>[site.id,i]));
   function next(g){
     const {player:p,story,defeated:d}=g.state,zone=g.zone();
+    if(g.state.pendingEventStory){
+      const pending=g.state.pendingEventStory;
+      g.state.pendingEventStory=null;
+      return pending;
+    }
     for(const q of zones)if(zone===q.zone&&!story[q.id]&&Math.hypot(p.x-q.x,p.z-q.z)<=q.radius)return q;
     for(const q of encounters){
       const m=g.state.mobs[encounterIndex.get(q.id)];
       if(!m||m.site.home!==zone)continue;
       if(d[q.id]&&!story["end-"+q.id]){
         const i=m.site.unlockSkill,loot=[];
-        if(i!=null&&!g.state.unlockedSkills[i])loot.push(Rift.skills[i].name+" · 源质核");
-        if(m.site.weapon&&!g.ownsWeapon(m.site.weapon))loot.push(m.site.id==="east-pack"?"东湾岩钢":"西市印芯");
+        if(i!=null&&!g.state.unlockedSkills[i])loot.push(Rift.skills[i].name+" · 共鸣晶髓");
         if(zone==="north-ebisdo"&&q.id==="ne-leviathan")loot.push("高阶武器改造核心","深海术式残卷");
         const reward=loot.join("　·　");
         const route=!region&&q.id===gate?"西北关道与跨区驿站已开放":"";
@@ -202,36 +215,80 @@ window.Prologue=(()=>{
         return {id:"pre-"+q.id,lines:q.before};
     }
   }
+  const islandBossOrder=["grove-gate","keeper-23","skipper-29","warden-32"];
+  function endgameTask(d,z,worldTier){
+    const localBoss=Coast.sites.find(a=>a.home===z&&a.isBoss&&!d[a.id]);
+    if(localBoss)return ["外海险境","讨伐"+localBoss.name,localBoss.id];
+    const nextBossId=islandBossOrder.find(id=>!d[id]);
+    if(nextBossId){
+      const site=Coast.bySite.get(nextBossId);
+      const isle=site&&Coast.byId.get(site.home)?.name;
+      return ["外海险境","巡猎群岛巨兽"+(isle?" · "+isle:""),nextBossId];
+    }
+    return ["外海险境","巡猎群岛巨兽 · 阶位 "+(worldTier||1),"warden-32"];
+  }
+  function nextChapterTask(d,z,worldTier){
+    if(!world){
+      const guild=z==="guild";
+      return d.rift&&d.chime?["双城通途","前往博洛伦"]:["驿站已开",guild?"前往南埃比斯度":"前往联合工会"];
+    }
+    if(!d.chime)return ["浅滩异响","前往南埃比斯度","chime"];
+    if(!d.rift)return ["关道已通","前往联合工会","rift"];
+    if(!d["pl-giant"])return ["第三幕开启","前往博洛伦","pl-giant"];
+    if(!d["ne-leviathan"])return ["第四幕开启","前往北埃比斯度","ne-leviathan"];
+    return endgameTask(d,z,worldTier);
+  }
   function task(g){
     const s=g.state,d=s.defeated,flags=s.story,z=g.zone();
     const area=world?.get(z)||region;
     if(area){
       const mark=s.drops.find(a=>a.home===z&&a.imprint);
-      if(mark)return [area.name,"拾取源质核","drop/"+mark.id];
-      const next=Rift.order.slice(1).map(i=>Coast.sites.find(a=>a.home===z&&a.unlockSkill===i&&!d[a.id])).find(Boolean);
-      const target=next||(!d[area.gate]&&Coast.bySite.get(area.gate));
+      if(mark)return [area.name,"拾取共鸣晶髓","drop/"+mark.id];
+      if(area.id==="plorant"){
+        if(d["pl-giant"])return world?nextChapterTask(d,z,s.worldTier):[area.name,"巡游",undefined];
+        if(!d["pl-haze"])return [area.name,"菌幕守卫·紫伞","pl-haze"];
+        if(!d["pl-scales"])return [area.name,"走私者的金翅蛾","pl-scales"];
+        if(world&&!flags["pl-door"]&&!d["pl-orbit"])return [area.name,"前往院长办公室","pl-door"];
+        if(!d["pl-orbit"])return [area.name,"星庭守门人","pl-orbit"];
+        return [area.name,"博洛伦魔晶巨人","pl-giant"];
+      }
+      if(area.id==="north-ebisdo"){
+        if(d["ne-leviathan"])return world?endgameTask(d,z,s.worldTier):[area.name,"巡游",undefined];
+        if(!d["ne-reefkeeper"])return [area.name,"压舱王 · 重壳","ne-reefkeeper"];
+        if(world&&!flags["ne-envoy"]&&!d["ne-lantern"])return [area.name,"前往水货栈市问讯","ne-envoy"];
+        if(!d["ne-lantern"])return [area.name,"沉庭幽灯","ne-lantern"];
+        if(!d["ne-warden"])return [area.name,"棘鳍巡潮官","ne-warden"];
+        return [area.name,"水幕巡界主 · 沧渊龙鳐","ne-leviathan"];
+      }
+      const nextStop=Rift.order.slice(1).map(i=>Coast.sites.find(a=>a.home===z&&a.unlockSkill===i&&!d[a.id])).find(Boolean);
+      const target=nextStop||(!d[area.gate]&&Coast.bySite.get(area.gate));
       return [area.name,target?target.name:"巡游",target?.id];
     }
-    if(z!=="port"&&z!=="guild")return ["远行",Coast.byId.get(z).name+" · 探索航线"];
-    const guild=z==="guild",title=guild?"钟楼暗影":"浅滩异响";
+    if(z!=="port"&&z!=="guild"){
+      if(world&&d["ne-leviathan"])return endgameTask(d,z,s.worldTier);
+      return ["远行",Coast.byId.get(z).name+" · 巡猎群岛巨兽"];
+    }
+    const guild=z==="guild",title=guild?"歇业盘点":"浅滩异响";
     const step=(msg,id)=>[title,msg,id];
-    const loot=s.drops?.find(a=>a.home===z&&a.kind&&(a.imprint||a.items?.eastSteel||a.items?.marketSeal));
-    if(loot)return step(loot.kind==="core"?"拾取源质核":"拾取锻材","drop/"+loot.id);
+    const loot=s.drops?.find(a=>a.home===z&&a.kind&&a.imprint);
+    if(loot)return step(loot.kind==="core"?"拾取共鸣晶髓":"拾取锻材","drop/"+loot.id);
     // A single destination is enough. Combat and rewards teach the mechanics.
     if(guild){
-      if(!flags.informant&&!d.alley)return step("找酒吧常客","informant");
-      if(!d.alley)return step("击败暗巷头目","alley");
-      if(!flags.herald&&!d.market&&!d.stairs)return step("找集市传令代表","herald");
-      if(!d.market&&!d.stairs)return step("平息西市发条领主","market");
-      if(!d.stairs)return step("击败长阶铁卫长","stairs");
-      if(!d.rift)return step("击败钟楼蚀渊兽","rift");
-    }else{
+      if(!d.rift){
+        if(!flags.informant&&!d.alley)return step("找酒吧常客","informant");
+        if(!d.alley)return step("击败暗巷头目","alley");
+        if(!flags.herald&&!d.market&&!d.stairs)return step("找集市传令代表","herald");
+        if(!d.market&&!d.stairs)return step("拆停失控押运构装体","market");
+        if(!d.stairs)return step("击败议事厅铁卫长","stairs");
+        return step("击败钟楼拟态巨兽","rift");
+      }
+    }else if(!d.chime){
       if(!flags.hunter&&!d["west-pack"])return step("找埠头老猎人","hunter");
       if(!d["west-pack"])return step("击败西湾领风鳐","west-pack");
       if(!d["east-pack"])return step("击败东湾古礁岩甲兽","east-pack");
-      if(!d.chime)return step("击败北崖鸣钟巨蟹","chime");
+      return step("击败北崖鸣钟巨蟹","chime");
     }
-    return d.rift&&d.chime?["双城通途","探索鹿角林"]:["驿站已开",guild?"前往南埃比斯度":"前往联合工会"];
+    return nextChapterTask(d,z,s.worldTier);
   }
   function connect(game,view,clear){
     const by=id=>document.getElementById(id),s=game.state,p=s.player;
@@ -247,12 +304,28 @@ window.Prologue=(()=>{
       };
       return b;
     });
+    const eventBubbles=new Map();
+    function getEventBubble(ev){
+      if(eventBubbles.has(ev.id))return eventBubbles.get(ev.id);
+      const b=document.createElement("button");
+      b.className="npc world-event";b.dataset.eventKind=ev.kind;b.hidden=true;
+      b.textContent=ev.name;b.setAttribute("aria-label",ev.name);
+      by("play-hud").append(b);
+      b.onclick=()=>{
+        if(s.aim||!s.running)return;
+        const distance=Math.hypot(ev.x-p.x,ev.z-p.z);
+        if(distance<4.6)triggerEvent(ev);
+        else game.news(ev.name+" · "+Math.ceil(distance)+" m");
+      };
+      eventBubbles.set(ev.id,b);
+      return b;
+    }
     const station=by("station");
     station.onclick=()=>{
       if(!s.running)return;
       clear();game.warpToZone(game.zone()==="guild"?"port":"guild");
     };
-    let active,page,near;
+    let active,page,near,nearEvent;
     const portrait=by("line-art"),speakerName=by("speaker-name"),speech=by("speech");
     const portraits=new Map();
     function loadPortrait(atlas){
@@ -287,8 +360,21 @@ window.Prologue=(()=>{
     function advance(){
       if(!active)return;
       if(++page<active.lines.length){show();return;}
-      s.story[active.id]=true;
-      if(active.reward||active.route)s.banners.push({title:active.route||active.reward,sub:active.route?active.reward:""});
+      const finishedId=active.id;
+      s.story[finishedId]=true;
+      if(world&&finishedId==="end-market"){
+        s.banners.push({title:"同行汇合 · 尼布斯拉姆入队",sub:"营地与已点亮信标可切换角色 · 野外属性双人同步成长"});
+      }else if(world&&finishedId==="pl-door"){
+        s.banners.push({title:"全员汇合 · 三人同行开启",sub:"全图营地与引路信标可切换角色 · 野外属性三人同步成长"});
+      }else if(world&&finishedId==="end-rift"){
+        s.banners.push({title:"第三幕开启 · 前往博洛伦",sub:active.reward||"紫雾商道已开放"});
+      }else if(world&&finishedId==="end-pl-giant"){
+        s.banners.push({title:"第四幕开启 · 前往北埃比斯度",sub:active.reward||"北崖航线已开放"});
+      }else if(world&&finishedId==="end-ne-leviathan"){
+        s.banners.push({title:"外海险境开放 · 巡猎群岛巨兽",sub:active.reward||"东北八座群岛航线已解锁"});
+      }else if(active.reward||active.route){
+        s.banners.push({title:active.route||active.reward,sub:active.route?active.reward:""});
+      }
       portrait.replaceChildren();portraits.clear();
       game.save();active=null;layer.hidden=true;stage.classList.remove("speaking");s.running=true;
       by("terrain").focus({preventScroll:true});
@@ -297,13 +383,22 @@ window.Prologue=(()=>{
     function converse(n){
       start({...n,lines:s.defeated[n.after]&&n.reply?n.reply:n.lines});
     }
-    talk.onclick=()=>{if(near&&!s.aim)converse(near);};
+    function triggerEvent(ev){
+      const res=game.interactWorldEvent?.(ev.id);
+      if(res?.lines?.length)start({id:"ev-"+ev.id,lines:res.lines});
+    }
+    talk.onclick=()=>{
+      if(s.aim)return;
+      if(nearEvent)triggerEvent(nearEvent);
+      else if(near)converse(near);
+    };
     function update(enabled){
       const visible=enabled&&!active;
-      quest.hidden=!visible;near=null;
+      quest.hidden=!visible;near=null;nearEvent=null;
       const z=game.zone(),[x,y]=Coast.warps[z];
-      station.hidden=!(visible&&!s.aim&&(z==="port"||z==="guild")&&s.defeated[gate]&&Math.hypot(p.x-x,p.z-y)<Coast.spring.radius);
-      if(!station.hidden)station.textContent=z==="port"?"前往联合工会":"前往南埃比斯度";
+      const canCrossStation=z==="port"?(!!s.defeated.chime&&game.canTravel("guild")):(!!s.defeated[gate]||game.canTravel("port"));
+      station.hidden=!(visible&&!s.aim&&(z==="port"||z==="guild")&&canCrossStation&&Math.hypot(p.x-x,p.z-y)<Coast.spring.radius);
+      if(!station.hidden)station.textContent=z==="port"?(world&&!s.story.act2Started?"前往尼布斯拉姆":"前往联合工会"):"前往南埃比斯度";
       let nearest=4.6;
       npcs.forEach((n,i)=>{
         const b=bubbles[i],d=Math.hypot(n.x-p.x,n.z-p.z);
@@ -315,8 +410,25 @@ window.Prologue=(()=>{
         b.anchor=pt;
         b.classList.toggle("known",!!s.story[n.id]);
       });
-      talk.hidden=!near||!!s.aim;
-      if(near){
+      for(const ev of Coast.worldEvents||[]){
+        const st=game.worldEventStatus?.(ev.id);
+        const d=ev.home===z?Math.hypot(ev.x-p.x,ev.z-p.z):Infinity;
+        if(!visible||!st||st.hidden||d>=15){
+          const existing=eventBubbles.get(ev.id);
+          if(existing)existing.hidden=true;
+          continue;
+        }
+        const b=getEventBubble(ev);
+        b.hidden=false;
+        b.anchor=view.screenPoint(ev.x,view.ground(ev.x,ev.z)+2.65,ev.z);
+        b.classList.toggle("known",!!st.done);
+        if(d<nearest&&!game.inCombat?.()){nearest=d;nearEvent=ev;near=null;}
+      }
+      talk.hidden=(!near&&!nearEvent)||!!s.aim;
+      if(nearEvent){
+        const st=game.worldEventStatus(nearEvent.id);
+        if(st&&talk.textContent!==st.label)talk.textContent=st.label;
+      }else if(near){
         const verb=(region||world?.get(near.zone))&&!near.portrait&&!faces[near.id]?"查看":"交谈";
         const label=verb+" · "+near.name;
         if(talk.textContent!==label)talk.textContent=label;
@@ -329,11 +441,11 @@ window.Prologue=(()=>{
       s.goalId=id;s.guide=npcs.find(n=>n.id===id)||s.mobs.find(m=>m.site.id===id&&game.available(m));
       if(id?.startsWith("drop/")){
         const d=s.drops.find(a=>"drop/"+a.id===id);
-        if(d)s.guide={x:d.x,z:d.z,name:d.kind==="core"?"源质核":"锻材"};
+        if(d)s.guide={x:d.x,z:d.z,name:d.kind==="core"?"共鸣晶髓":"锻材"};
       }
       if(!s.aim&&!s.travel&&s.running)start(next(game));
     }
-    return {update,advance,talk:()=>near&&talk.click(),get active(){return !!active;}};
+    return {update,advance,talk:()=>(nearEvent||near)&&talk.click(),get active(){return !!active;}};
   }
   function passage(T,scene,scans){
     const bridge=Coast.bridges.find(b=>b.to==="guild"),mid=Coast.crossing(bridge,.5);
