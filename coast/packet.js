@@ -6,6 +6,30 @@ const CoastPacket=(()=>{
   if(!/^https?:$/.test(globalThis.location?.protocol)||!globalThis.fetch||
      !globalThis.ReadableStream||!globalThis.AbortController)return null;
   const shared=new Map();
+  const cacheName="grande-models-v1";
+  const tagOf=res=>(res.headers.get("etag")||"").replace(/^W\//,"");
+  // Browsers need not cache a reassembled 206, and some evict a single
+  // large GLB immediately. Only reuse a local copy after server validation.
+  async function cached(url,key){
+    let timer;
+    try{
+      const hit=await caches.match(url,{cacheName});
+      if(!hit||!tagOf(hit))return;
+      const guard=new AbortController();
+      timer=setTimeout(()=>guard.abort(),7000);
+      const check=await fetch(url,{method:"HEAD",cache:"no-store",
+        headers:{"If-None-Match":tagOf(hit)},signal:guard.signal});
+      if(check.status===304||check.ok&&tagOf(check)===tagOf(hit))
+        return unpack(await hit.text(),key);
+      if(check.ok)await (await caches.open(cacheName)).delete(url);
+    }catch{}finally{clearTimeout(timer);}
+  }
+  async function remember(url,data,tag){
+    try{
+      const store=await caches.open(cacheName);
+      await store.put(url,new Response(data,{headers:{ETag:tag}}));
+    }catch{} // Storage denied or full. The decoded packet is still usable.
+  }
   function bounds(text,key){
     const head=/(?:^|\n)(?:window\.|const )(\w+)\s*=\s*"/.exec(text.slice(0,384));
     if(head?.[1]!==key)throw Error("模型包标识不符");
@@ -22,6 +46,8 @@ const CoastPacket=(()=>{
     return text.slice(at,end);
   }
   async function read(url,key){
+    const local=await cached(url,key);
+    if(local)return local;
     // Fetch decodes Brotli before exposing chunks. Their byte count is the
     // offset in the original (uncompressed) script served by a range request.
     let offset=0,etag="",parts=[],total=0,percent=-1;
@@ -62,12 +88,15 @@ const CoastPacket=(()=>{
             if(next!==percent){percent=next;packet.progress?.(key,percent);}
           }
         }
-        const src=await new Blob(parts).text();
+        const data=new Blob(parts),validator=etag;
         reset();
-        return unpack(src,key);
+        const packed=unpack(await data.text(),key);
+        if((attempt||data.size>=16*1024*1024)&&validator&&!/\b(no-store|private)\b/i.test(res.headers.get("cache-control")))
+          await remember(url,data,validator);
+        return packed;
       }catch(err){
         controller.abort();
-        if(!etag)reset();
+        if(!etag||total&&offset>=total)reset();
         if(attempt===3)throw err;
         await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)));
       }finally{clearTimeout(timer);}
