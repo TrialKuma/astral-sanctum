@@ -14,6 +14,13 @@
   try{remembered=localStorage.getItem(stageKey)==="wide";}catch{}
   layout(remembered);
   const region=Grande.region;
+  // The deck is first painted after the scene. Let the browser fetch the
+  // selected hero's two HUD sheets before the large models occupy the link.
+  for(const file of Grande.haart?["collection/haart-gear","collection/haart-skills"]:["grande-gear","grande-abilities"]){
+    const link=document.createElement("link");
+    link.rel="preload";link.as="image";link.fetchPriority="high";
+    link.href="./coast/assets/"+file+".webp";document.head.append(link);
+  }
   const sound=BattleSound.create(by("combat-audio"),{automatic:true});
   const music=CoastMusic.create(by("music-audio"),sound.context);
   let shownZone;
@@ -68,7 +75,12 @@
     game=Expedition.create();
     updateRegion();
     const zoneName=Coast.byId.get(game.zone()).name;
-    by("loading").textContent="正在载入角色与"+zoneName+"地形…";
+    const loading=by("loading"),started=performance.now();
+    loading.textContent="正在载入角色与"+zoneName+"地形…";
+    if(typeof CoastPacket==="function")CoastPacket.progress=(key,percent)=>{
+      if(performance.now()-started<1800||!/^(?:Ric(?:Field)?|Navigator|PlorantHaart(?:Light|Full))GLB$/.test(key))return;
+      loading.textContent=percent===100?"正在载入"+zoneName+"地形…":"正在载入角色模型 · "+percent+"%";
+    };
     const guild=guildModels(window.RiftFileThree,detail),inland=game.zone()==="guild";
     // Location links use only the separate preview save, never a campaign slot.
     const visit=new URLSearchParams(location.search).get("visit");
@@ -92,6 +104,7 @@
     const [library,landscape]=await Promise.all([loadCoastLibrary(true,true,detail,inland||!!arrival),prepareScenery(),
       arrival?.prepare?.(window.RiftFileThree,detail,game),
       inland?guild.prepare(GrandeCity.modelsNear(game.state.player.x-Grande.guildX,game.state.player.z,visit?69:22,visit?100:34)):null]);
+    if(typeof CoastPacket==="function")CoastPacket.progress=null;
     library.guild=guild;library.arrival=arrival;
     performance.mark("grande-assets-ready");
     by("loading").textContent="正在绘制"+zoneName+"…";
@@ -99,6 +112,7 @@
     view=makeCoastView(canvas,tags,by("numbers"),library,landscape);
     window.__COAST_GAME__ = game;
   } catch (error) {
+    if(typeof CoastPacket==="function")CoastPacket.progress=null;
     console.error(error);
     const veil=by("loading"),retry=document.createElement("button");
     veil.textContent="场景载入失败，请检查网络和 WebGL 2 支持。";
