@@ -44,13 +44,12 @@ const CoastTuning = (() => {
   const tier = field("worldTier","世界阶位","阶",1,1,20);
   const numbers = [...groups.flatMap(g => g.fields), tier];
   const elements = Rift.palette;
-  const resourceMax = 100;
-  // Densely spaced campaign rewards share a daily budget and can be fractional.
-  const resourceStep=globalThis.Grande?.hero ? .01 : 1;
+  const resourceMax = globalThis.Grande?.hero ? 10000000 : 100;
+  const resourceStep=1;
   function resourceValid(n){
-    return Number.isFinite(n)&&n>=0&&n<=resourceMax&&Math.abs(n/resourceStep-Math.round(n/resourceStep))<1e-6;
+    return Number.isSafeInteger(n)&&n>=0&&n<=resourceMax;
   }
-  const resourceRange="应为 0–"+resourceMax+(resourceStep===1?" 的整数。":"，最多两位小数。");
+  const resourceRange="应为 0–"+resourceMax+" 的整数。";
   const storageKey = window.Grande?Grande.storage+"gm":"astral-coast-gm-profile-v5";
   function defaults() {
     return { ...Object.fromEntries(numbers.map(f => [f.key, f.value])), ...CoastBalance.profile(), zone:window.Grande?.home||"port",
@@ -90,20 +89,28 @@ const CoastTuning = (() => {
     result.skills=raw.skills.map((v,i)=>v&&Rift.order.includes(i));
     return result;
   }
-  function decode(text) {
-    const file=JSON.parse(text);
+  function checkedFile(file) {
     if (file?.version!==5) invalid("", "请选择 GM 调试器导出的第 5 版配置。");
     return validate(file.profile);
   }
+  function decode(text) { return checkedFile(JSON.parse(text)); }
   function encode(profile) { return JSON.stringify({version:5,profile:validate(profile)},null,2); }
   function load() {
     try {
       const saved=(!window.Grande||Grande.preferences)&&localStorage.getItem(storageKey);
       if(saved){
-        const p=decode(saved);
+        const file=JSON.parse(saved);
+        // Upgrade stored fractional inventories without losing unrelated GM
+        // preferences. Explicit imports still go through strict validation.
+        if(window.Grande&&file.version===5&&file.profile?.bag){
+          for(const [key,n] of Object.entries(file.profile.bag)){
+            if(Number.isFinite(n)&&n>0)file.profile.bag[key]=Math.ceil(n);
+          }
+        }
+        const p=checkedFile(file);
         // Old GM templates stored every default even if only the spawn area changed.
         // Adopt new baselines only for those old untouched fields. Explicit imports stay literal.
-        if(JSON.parse(saved).profile.breakExtra===undefined){
+        if(file.profile.breakExtra===undefined){
           const next=defaults();
           const old={orbChance:82,breakMult:2.4,weakMult:1.55,critMult:1.85,critChance:22,superChance:14,superMult:2.3};
           for(const [key,value] of Object.entries(old))if(p[key]===value)p[key]=next[key];
@@ -254,8 +261,8 @@ const CoastBalance = (() => {
   }
   weaponDefaults();
   group("growth","精华成长",[
-    number("salt","绯盐核 · 攻击力","点",1),number("bud","鹿角 · 生命","点",5,0,100000,1),
-    number("dew","凝露晶 · 秒回","点",.5),number("bronze","古钟髓 · 击溃力强化","%",16),
+    number("salt","绯盐核 · 攻击力","点",1,0,10000,window.Grande?1:0),number("bud","鹿角 · 生命","点",5,0,100000,1),
+    number("dew","凝露晶 · 秒回","点",window.Grande?1:.5,0,10000,window.Grande?1:0),number("bronze","古钟髓 · 击溃力强化","%",16),
     number("silkMove","疾风羽 · 移速","%",3.6),number("silkDecay","移速递减","%",4),
     number("silk","疾风羽 · 攻速","%",8.5),number("gale","风鸣叶 · 攻速","%",10.5),
     number("orb","风鸣叶 · 产珠","%",2.5),number("fault","裂纹晶 · 弱点增伤","倍",.085),
@@ -295,7 +302,7 @@ const CoastBalance = (() => {
     }
     if(s.recharge)fields.push(number("recharge","补充下一波","秒",s.recharge,.1,3600));
     fields.push(number("respawn","重生时间","秒",s.respawn,.1,3600),choice("loot","精华种类",s.loot,lootNames),
-      number("amount","掉落数量","枚",s.amount,0,100000,window.Grande?0.01:1));
+      number("amount","掉落数量","枚",s.amount,0,100000,1));
     group(siteKey(s),s.name,fields);
   }
   const ids=Object.keys(sections);
@@ -341,7 +348,17 @@ const CoastBalance = (() => {
     return result;
   }
   let live=defaults();
-  try{const str=(!window.Grande||Grande.preferences)&&localStorage.getItem(storeKey);if(str)live=expand(JSON.parse(str));}catch{}
+  try{
+    const str=(!window.Grande||Grande.preferences)&&localStorage.getItem(storeKey);
+    if(str){
+      const patch=JSON.parse(str);
+      if(window.Grande)for(const [id,record] of Object.entries(patch)){
+        const keys=id==="growth"?["salt","dew"]:id.startsWith("site/")?["amount"]:[];
+        for(const k of keys)if(Number.isFinite(record?.[k])&&record[k]>0)record[k]=Math.ceil(record[k]);
+      }
+      live=expand(patch);
+    }
+  }catch{}
   const read=profile=>{
     const data=copy(live);
     if(profile)for(const id of ["hero","combat","tags"])for(const key of Object.keys(data[id])){

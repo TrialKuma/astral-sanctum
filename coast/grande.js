@@ -232,14 +232,14 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
       const island=byId.get(home),group=definitions[home];
       for(const [id,amount] of Object.entries(group.rates)){
         const a=authored.get(id);
-        if(!a||a.home!==home||!(amount>0))throw Error("点位收益配置无效 · "+id);
+        if(!a||a.home!==home||!Number.isSafeInteger(amount)||amount<=0)throw Error("点位收益配置无效 · "+id);
         a.amount=amount;
       }
       const prefix=home==="guild"?"lane-g-":"lane-p-";
       group.points.forEach(([dx,dz,ref,loot,amount,durability],j)=>{
         const source=authored.get(ref),id=prefix+String(j+1).padStart(3,"0");
         if(!source||source.home!==home||source.leader||source.elite||source.isBoss||source.unlockSkill!=null||
-          !!source.resource!==(durability>0)||!Number.isFinite(dx+dz+amount)||amount<=0)throw Error("道路点位配置无效 · "+id);
+          !!source.resource!==(durability>0)||!Number.isFinite(dx+dz)||!Number.isSafeInteger(amount)||amount<=0)throw Error("道路点位配置无效 · "+id);
         const a={...source,id,x:island.x+dx,z:island.z+dz,loot,amount,nearRoute:true,pack:false};
         if(a.resource){
           a.hp=durability;a.size*=.88;

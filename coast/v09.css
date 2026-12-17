@@ -60,7 +60,7 @@
  #play-hud #awakening-banner{top:max(21%,82px)}
 }
 @container sea (max-width:539px){
- #play-hud #awakening-banner,#play-hud #status-msg{top:max(21%,calc(var(--inset) + var(--compass) + 46px))}
+ #play-hud #awakening-banner,#play-hud #status-msg{top:max(21%,calc(var(--map-bottom) + 46px))}
 }
 #play-hud :is(#beacon-use,#forge-use,#resonate-use):hover{border-color:white;color:white}
 #play-hud .place-use::after{
@@ -183,13 +183,13 @@
 
 #play-hud #quest{max-width:calc(100% - 80px);box-sizing:border-box}
 #quest span{overflow:hidden;text-overflow:ellipsis}
-@container sea (max-width:600px){
+@container sea (max-width:640px){
  #play-hud #quest{left:var(--left);max-width:var(--strip);top:calc(var(--inset) + clamp(37px,5.9cqh,48px))}
  #hunt-route{left:var(--left);transform:none;justify-content:flex-start;max-width:var(--strip);
   top:calc(var(--inset) + clamp(37px,5.9cqh,48px) + 34px)}
- #play-hud #cancel-cast{top:max(28%,calc(var(--inset) + var(--compass) + 48px))}
+ #play-hud #cancel-cast{top:max(28%,calc(var(--map-bottom) + 48px))}
 }
-@container sea (min-width:601px) and (max-height:540px){
+@container sea (min-width:641px) and (max-height:540px){
  #play-hud #quest{max-width:30%}
  #hunt-route{left:31%;transform:none;max-width:42%}
 }
@@ -212,9 +212,19 @@
   border:1px solid currentColor;border-radius:7px}
 #field-law[data-law=mist]{color:#e5c3ff;background:#322344e8}
 #field-law[data-law=clear]{color:#9effdc}
+@container sea (max-width:640px) and (max-aspect-ratio:6/5){
+ #play-hud #quest{top:var(--map-top);max-width:var(--strip)}
+ #hunt-route{top:calc(var(--map-top) + 34px);max-width:var(--strip)}
+}
 .nearby-site{position:absolute;left:12px;display:flex;align-items:center;gap:6px;
   padding:3px 8px;border:1px solid #87c8c36b;border-radius:5px;
   color:#f4e7c5;background:#0b2133cc;font:11px/16px system-ui;pointer-events:none}
 .nearby-site[hidden]{display:none}
 .nearby-site i{font-style:normal;color:#abffec}
 .nearby-site b{max-width:108px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+/* In a narrow 9:16 stage the leftmost skill can reach the lower-left
+   bearings. Keep the two lines together above the skill, off the minimap. */
+@container sea (max-width:340px) and (orientation:portrait){
+ .nearby-site{left:6px;gap:3px;padding-inline:4px;transform:translateY(clamp(-96px,-17cqh,-66px))}
+ .nearby-site b{max-width:32cqw}
+}

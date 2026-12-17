@@ -354,7 +354,7 @@ function makeShoreHUD(view){
         const material=a.home==="north-ebisdo"?"核心 · 深海残卷":"源质核 · 锻材";
         const bonus=skill?skill.name+"核":arm||(!qty&&(a.leader||a.isBoss)?material:!qty?a.name:null);
         t.prize.innerHTML=(m.group?"×"+m.group.filter(b=>!b.dead).length+" ":"")+(qty?label:"")+(bonus?"<u>"+bonus+"</u>":"");
-        // Leave the entire rail for three-digit HP and fractional drops.
+        // Keep large HP totals and rewards on separate lines.
         // Width is known from the table and cached, without measuring DOM.
         t.split=!!(m.group||bonus||qty&&(!icon||String(n).length>2));
         el.classList.toggle("separate-reward",t.split);

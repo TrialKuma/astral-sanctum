@@ -111,18 +111,16 @@ globalThis.GrandeRegion=(()=>{
       warningRadius:ranged?0:skin==="hunter"?1.42:2.76,shotSpeed:isBoss?15:12.5,barrageSpeed:isBoss?16.5:12,
       labelHeight:isBoss?4.32:size*(skin==="jelly"?2.66:skin==="shell"?1.98:2.41)});
   }
-  // A gather node has two charges per day and a patrol has three. These two
-  // columns give the per-circuit shares for each group at the default rates.
-  // 1/5 bud is exactly one HP. Other rewards use quarters.
-  const portions={salt:[13.5,7],bud:[13.8,6.8],mana:[46,26],focus:[12,8],dew:[.75,.5],
-    keen:[9,4],dodge:[7.5,3],guard:[7.5,3],resist:[12,4],swift:[3,2]};
-  for(const [key,totals] of Object.entries(portions))for(const resource of [true,false]){
-    const items=sites.filter(s=>s.loot===key&&s.resource===resource&&!s.leader&&!s.isBoss);
-    const q=key==="bud"?5:4,amount=totals[resource?0:1];
-    const share=i=>round(i*amount*q/items.length);
-    items.forEach((s,i)=>s.amount=(share(i+1)-share(i))/q);
+  // Fixed rewards per stop, from the seawall to the rift. Story fights
+  // keep their one-off unlocks and relics instead of ordinary stat drops.
+  const gather={salt:[6,12,20,30],bud:[6,12,20,30],mana:[20,36,60,90],focus:[5,10,16,24],
+    dew:[4,8,12,18],swift:[2,4,6,8],rating:[6,12,20,30]};
+  const hunt={salt:[10,18,30,45],bud:[10,18,30,45],mana:[30,55,90,135],focus:[8,15,24,36],
+    dew:[6,12,18,27],swift:[3,6,9,12],rating:[10,18,30,45]};
+  for(const s of sites){
+    const rewards=s.resource?gather:hunt;
+    s.amount=s.leader||s.isBoss?0:(rewards[s.loot]||rewards.rating)[s.ring-1]*(s.elite?2:1);
   }
-  for(const s of sites)if(s.leader||s.isBoss)s.amount=0;
 
   // Stamp the aqueducts, headlands and tidal inlets into local metre fields.
   // Rendering, collision and path probes then sample exactly the same shore.

@@ -136,6 +136,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     `<label class="gm-check"><input type="checkbox" role="switch" data-flag="${k}">${label}</label>`).join("");
   by("gm-zone").innerHTML=zones;
   by("gm-quantity").step=CoastTuning.resourceStep;
+  by("gm-quantity").max=CoastTuning.resourceMax;
   by("gm-resource").innerHTML=Object.entries(Coast.resources).map(([k,v])=>`<option value="${k}">${v.name}</option>`).join("");
   by("gm-enemy").innerHTML=Coast.islands.map(i=>{
     const sites=Coast.sites.filter(s=>s.home===i.id);

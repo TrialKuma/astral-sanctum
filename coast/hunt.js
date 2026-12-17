@@ -10,6 +10,32 @@ const Expedition = (() => {
     catch { return {}; }
   }
 
+  // Old journals saved a fraction for every flying shard. Settle those
+  // together first, then credit at least the new value of recorded clears.
+  // A linked bag already includes other areas, so never add its total twice.
+  function migrateGrowth(saved){
+    const earned={},pending={};
+    const sites=new Map(Coast.sites.map(a=>[a.id,a]));
+    for(const d of Array.isArray(saved.pending)?saved.pending:[]){
+      const a=sites.get(d?.source);
+      if(!a||!saved.defeated?.[a.id]||!Number.isFinite(d.qty)||d.qty<=0)continue;
+      const key=Object.hasOwn(Coast.resources,d.loot)?d.loot:a.loot;
+      pending[key]=(pending[key]||0)+Math.round(d.qty*100);
+    }
+    for(const [id,count] of Object.entries(saved.defeated||{})){
+      const a=sites.get(id);
+      if(!a||!Number.isSafeInteger(count)||count<=0||!a.amount)continue;
+      earned[a.loot]=(earned[a.loot]||0)+a.amount*(a.firstOnly?1:count);
+    }
+    const bag={};
+    for(const key of Object.keys(Coast.resources)){
+      const previous=Number(saved.bag?.[key]);
+      const cents=Number.isFinite(previous)?Math.round(Math.max(0,previous)*100):0;
+      bag[key]=Math.max(earned[key]||0,Math.ceil((cents+(pending[key]||0))/100));
+    }
+    saved.bag=bag;saved.pending=[];
+  }
+
   function create({trialProfile,previewState,emptyBag=false}={}) {
     let rules=CoastBalance.live;
     const weapons=CoastBalance.weapons();
@@ -36,10 +62,11 @@ const Expedition = (() => {
     }
     const flags = { invincible:false, freeCast:false, freezeFoes:false, stopBasic:false, stopRegen:false, legacyDrive:false };
     let timeScale = 1, lastHit = null, resetting = false;
+    if(campaign&&!trial&&!saved.wholeGrowth&&saved.version>=9)migrateGrowth(saved);
     const bag = {};
     for (const id of Object.keys(Coast.resources)) {
       const amount=Number(saved.bag?.[id]);
-      bag[id]=Number.isFinite(amount)?Math.max(0,campaign?+amount.toFixed(2):Math.floor(amount)):0;
+      bag[id]=Number.isFinite(amount)?Math.max(0,campaign?Math.ceil(amount):Math.floor(amount)):0;
     }
     const defeated = {}, cooldowns = {};
     for (const s of Coast.sites) {
@@ -330,7 +357,7 @@ const Expedition = (() => {
     const harbor=mobs[0];
     if(Array.isArray(saved.pending))for(const drop of saved.pending){
       const site=mobs.find(m=>m.site.id===drop.source)?.site;
-      if(site&&defeated[site.id]&&Number.isFinite(drop.qty)&&drop.qty>0)
+      if(site&&defeated[site.id]&&Number.isSafeInteger(drop.qty)&&drop.qty>0)
         state.drops.push({source:site.id,sx:p.x,sz:p.z,age:0,life:campaign?.62:.18,x:p.x,z:p.z,loot:Object.hasOwn(Coast.resources,drop.loot)?drop.loot:site.loot,qty:drop.qty,spawnAt:0});
     }
     const career=campaign&&GrandeProgression.create({
@@ -354,7 +381,8 @@ const Expedition = (() => {
       try{localStorage.setItem(storeKey,JSON.stringify({...career?.snapshot(),bag,linked,origin:state.origin,defeated:won,respawn,remaining,deck:state.deck,
         savedAt:Date.now(),inheritedSeal:inherited,story:state.story,drawBag:state.drawBag,
         camp:zone(),weapon:state.weapon,orbs:state.orbs,suppressed:state.suppressed,firstBreak:state.firstBreak,
-        pending:state.drops.filter(d=>!d.kind).map(({source,qty,loot})=>({source,qty,loot})),worldTier:state.worldTier,bestHit:state.bestHit}));}catch{}
+        wholeGrowth:campaign?true:undefined,pending:state.drops.filter(d=>!d.kind&&d.qty>0).map(({source,qty,loot})=>({source,qty,loot})),
+        worldTier:state.worldTier,bestHit:state.bestHit}));}catch{}
     }
     function abandonSave(){resetting=true;}
     function resetSave(scope="hero") {
@@ -604,7 +632,7 @@ const Expedition = (() => {
         .map(([k])=>Rift.tagNames[k]+" +"+Number((n*rules.extra[k]).toFixed(3))+"%").join(" · ");
     }
     function reward(m){
-      return {qty:m.site.firstOnly&&defeated[m.site.id]?0:+(m.site.amount*(1+(state.worldTier-1)*rules.world.dropStep)).toFixed(2)};
+      return {qty:m.site.firstOnly&&defeated[m.site.id]?0:m.site.amount*(1+(state.worldTier-1)*rules.world.dropStep)};
     }
     function kill(m){
       if(m.dead)return;
@@ -629,11 +657,12 @@ const Expedition = (() => {
       career?.scatter(head);
       if(s.regionSite)mechanics?.kill?.(head,encounter);
       if(qty){
-        // Split in hundredths so a reload during collection pays exactly once.
-        const coins=Math.round(qty*100),count=Math.min(group.length,coins);
-        for(let j=0;j<count;j++){
-          const {x,z}=group[j],part=(Math.floor(coins/count)+(j<coins%count?1:0))/100;
-          state.drops.push({source:s.id,sx:x,sz:z,x,z,age:0,life:campaign?.62+j*.036:.18,loot:s.loot,qty:part,spawnAt:state.time});
+        // Each member contributes a trail. Only the last arrival carries
+        // the group's advertised amount, including when saving mid-flight.
+        for(let j=0;j<group.length;j++){
+          const {x,z}=group[j];
+          state.drops.push({source:s.id,sx:x,sz:z,x,z,age:0,life:campaign?.62+j*.036:.18,
+            loot:s.loot,qty:j===group.length-1?qty:0,spawnAt:state.time});
         }
       }
       if(s.type==="warden"){
@@ -1442,9 +1471,10 @@ const Expedition = (() => {
         drop.x=drop.sx+(p.x-drop.sx)*u*u;
         drop.z=drop.sz+(p.z-drop.sz)*u*u;
         if (u>=1) {
-          const before=stats(), increase=gainLabel(drop.loot,drop.qty);
-          bag[drop.loot]=+(bag[drop.loot]+drop.qty).toFixed(2);
           state.drops.splice(i, 1);
+          if(!drop.qty)continue;
+          const before=stats(), increase=gainLabel(drop.loot,drop.qty);
+          bag[drop.loot]+=drop.qty;
           const after=stats();
           if(drop.loot==="bud"){
             p.hp=Math.min(after.maxHp,p.hp+after.maxHp-before.maxHp);

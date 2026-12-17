@@ -94,6 +94,12 @@
   #play-hud #cancel-cast{top:25%;right:22%;width:52px;font-size:9px}
   #speak{right:4%;bottom:56%}
 }
+@container sea (max-height:540px) and (max-width:499px){
+  #speak{bottom:auto;top:max(calc(var(--map-bottom) + 41px),calc(44cqh - 30px));font-size:11px;padding:7px 10px}
+}
+@container sea (max-height:300px) and (min-width:500px){
+  #speak{right:calc(var(--edge) + var(--compass) + 43px);font-size:11px;padding:7px 10px}
+}
 [hidden]{display:none!important}
 
 #station{position:absolute;bottom:28%;left:4%;background:#122a35de;color:#ffedb8;font-weight:600;padding:10px 15px;border-radius:20px;border:1px solid #dfbd7b}

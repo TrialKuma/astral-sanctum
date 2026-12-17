@@ -87,12 +87,13 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
  .atlas #sea{margin:0 0 0 max(242px,59cqw)}
 }
 /* The compass itself is the map control. Keep a single, fixed row of tools. */
-#play-hud{--compass:clamp(112px,min(14cqw,21cqh),146px);--edge:max(12px,env(safe-area-inset-right))}
-#show-map{position:absolute;border-radius:50%;overflow:hidden;background:#152c36;
+#play-hud{--compass:clamp(112px,min(14cqw,21cqh),146px);--edge:max(12px,env(safe-area-inset-right));
+  --map-top:var(--inset);--map-bottom:calc(var(--map-top) + var(--compass))}
+#show-map{position:absolute;z-index:8;border-radius:50%;overflow:hidden;background:#152c36;
   color:#fff3cf;display:grid;place-items:center;box-shadow:0 2px 8px #0313196b,0 0 0 1px #132430d6}
-.playing #show-map{top:var(--inset);right:var(--edge);width:var(--compass);height:var(--compass)}
+.playing #show-map{top:var(--map-top);right:var(--edge);width:var(--compass);height:var(--compass)}
 #mini-map{display:block;width:100%;height:100%;pointer-events:none}
-#tools{position:absolute;top:calc(var(--inset) + var(--compass) + 6px);right:var(--edge);display:flex;
+#tools{position:absolute;z-index:8;top:calc(var(--map-bottom) + 6px);right:var(--edge);display:flex;
  justify-content:space-evenly;width:var(--compass);align-items:center;
  background:#0a202ece;box-shadow:0 3px 10px #0114213b;border-radius:12px;backdrop-filter:blur(7px)}
 #tools button{width:33.333%;height:38px;display:grid;place-items:center;color:#effaf6;font:700 13px system-ui}
@@ -165,7 +166,7 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
  #skillbar{gap:4px}
 }
 @container sea (max-height:510px){
- #play-hud{--inset:7px;--base:9px}
+ #play-hud{--inset:max(7px,env(safe-area-inset-top));--base:max(9px,env(safe-area-inset-bottom))}
  .rack{padding:4px 8px}
  #beads{--orb:clamp(14px,4cqh,21px)}
  .skill{height:60px;gap:4px}
@@ -206,15 +207,9 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
  #tools button{height:34px;font-size:12px}
  #tools svg{width:20px}
 }
-@container sea (max-width:600px){
- #play-hud{--left:max(9px,env(safe-area-inset-left));--strip:calc(100cqw - var(--edge) - var(--compass) - var(--left) - 9px)}
- .rack{left:var(--left);transform:none;padding:6px 8px}
- /* Ten slots, nine gaps and the two end caps. */
- #beads{gap:3px;--orb:clamp(13px,calc((var(--strip) - 43px) / 10),min(3.9cqh,30px))}
-}
 @container sea (max-height:540px){
  #play-hud{--compass:clamp(78px,23cqh,100px);--edge:max(7px,env(safe-area-inset-right))}
- #tools{top:calc(var(--inset) + var(--compass) + 4px)}
+ #tools{top:calc(var(--map-bottom) + 4px)}
  #tools button{height:30px;font-size:11px}
  #tools svg{width:18px}
 }
@@ -225,9 +220,7 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 
 /* A phone in landscape can still be showing the narrow portrait stage. */
 @container sea (max-width:299px){
- #play-hud{--compass:clamp(46px,27cqw,78px);--left:5px;--edge:5px;--strip:calc(100cqw - var(--compass) - 16px)}
- #beads{--orb:calc((var(--strip) - 26px) / 10);gap:2px}
- .rack{padding:4px}
+ #play-hud{--compass:clamp(46px,27cqw,78px);--edge:5px}
  #tools{width:max(74px,var(--compass));border-radius:8px}
  #tools button{height:26px;font-size:10px}
  #tools svg{width:16px}
@@ -238,6 +231,24 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
  #tools button{height:25px}
  .rack{padding:4px 7px}
  #beads{--orb:12px}
+}
+
+/* On narrow stages the rack has the whole safe width. Its slot diameter
+   sets the second row for the quest, compass and tools, even after rotation. */
+@container sea (max-width:640px){
+ #play-hud{--left:max(9px,env(safe-area-inset-left));--strip:calc(100cqw - var(--edge) - max(74px,var(--compass)) - var(--left) - 9px)}
+}
+@container sea (max-width:640px) and (max-aspect-ratio:6/5){
+ #play-hud{--orb-gap:clamp(2px,1.2cqw,5px);
+  --slot:min(38px,calc((100cqw - var(--left) - var(--edge) - 16px - 9 * var(--orb-gap)) / 10));
+  --map-top:calc(var(--inset) + var(--slot) + 20px)}
+ .rack{left:var(--left);right:var(--edge);width:fit-content;margin:auto;transform:none;padding:6px 8px}
+ #beads{gap:var(--orb-gap);--orb:var(--slot)}
+}
+@container sea (max-width:640px) and (aspect-ratio > 6/5){
+ #play-hud{--strip:calc(100cqw - var(--edge) - var(--compass) - var(--left) - 10px)}
+ .rack{left:var(--left);transform:none;padding:4px 7px}
+ #beads{gap:3px;--orb:min(23px,4.7cqh,calc((var(--strip) - 41px) / 10))}
 }
 
 /* Enamel affinity crest, anchored to the HP rail even without a poise bar. */
