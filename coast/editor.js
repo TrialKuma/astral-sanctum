@@ -166,9 +166,10 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
       const s=activeSite(),level=tier-1,world=data.world;
       const hp=Math.round(q.hp*world.hpFactor**level),power=Rift.incoming(q.power,tier,data,0,st.armorMult).damage;
       const poise=Math.round(q.poise*(1+level*world.poiseRate/100));
+      const prize=s.elite?GrandeProgression.eliteLabel({...s,...q}):Coast.resources[q.loot].name+" × "+fmt(q.amount*(1+level*world.dropStep));
       output.innerHTML=info("第 "+tier+" 阶 · "+(s.resource?"耐久度":"生命"),fmt(hp),
-        (s.resource?"":`承伤 ${fmt(power)} · 击溃槽 ${fmt(poise)}<br>`)+Coast.resources[q.loot].name+" × "+fmt(q.amount*(1+level*world.dropStep)));
-      foot.textContent=Coast.byId.get(s.home).name+"　·　"+s.id+"　·　坐标 "+fmt(s.x)+" / "+fmt(s.z);
+        (s.resource?"":`承伤 ${fmt(power)} · 击溃槽 ${fmt(poise)}<br>`)+prize);
+      foot.textContent=Coast.byId.get(s.home).name+(s.charges?"　·　每日 "+s.charges+" 次":"")+"　·　"+s.id+"　·　坐标 "+fmt(s.x)+" / "+fmt(s.z);
     }else if(section==="hero"||section==="motion"){
       output.innerHTML=info("实际移速",move,`基础 ${fmt(data.hero.moveSpeed)} ＋ 精华 ${fmt(st.moveSpeed-data.hero.moveSpeed)} 米/秒<br>${w.name} · 面板 ${fmt(st.basicDamage)} · 未击溃 ${fmt(guarded(st,w))}`);
       foot.textContent=section==="motion"?

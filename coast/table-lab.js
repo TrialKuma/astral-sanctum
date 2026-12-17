@@ -15,8 +15,8 @@ const GrandeTablesLab=(()=>{
     Grande.hot=next!==compiled;
     if(weapons||formulas)Grande.refreshWeapons();
     if(skills)Rift.tuning.reload();
-    if(formulas)Coast.sites.forEach(Grande.daily);
     if(monsters)Grande.applyMonsters(Coast.sites);
+    else if(formulas)Coast.sites.forEach(Grande.daily);
     return CoastBalance.reload({weapons,formulas,monsters});
   }
   async function parse(files){

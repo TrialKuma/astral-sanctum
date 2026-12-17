@@ -31,7 +31,7 @@ const Expedition = (() => {
     for(const key of Object.keys(Coast.resources)){
       const previous=Number(saved.bag?.[key]);
       const cents=Number.isFinite(previous)?Math.round(Math.max(0,previous)*100):0;
-      bag[key]=Math.max(earned[key]||0,Math.ceil((cents+(pending[key]||0))/100));
+      bag[key]=Math.max(earned[key]||0,CoastTuning.legacyUnits((cents+(pending[key]||0))/100));
     }
     saved.bag=bag;saved.pending=[];
   }
@@ -66,7 +66,7 @@ const Expedition = (() => {
     const bag = {};
     for (const id of Object.keys(Coast.resources)) {
       const amount=Number(saved.bag?.[id]);
-      bag[id]=Number.isFinite(amount)?Math.max(0,campaign?Math.ceil(amount):Math.floor(amount)):0;
+      bag[id]=campaign?CoastTuning.legacyUnits(amount):Number.isFinite(amount)?Math.max(0,Math.floor(amount)):0;
     }
     const defeated = {}, cooldowns = {};
     for (const s of Coast.sites) {
@@ -632,6 +632,7 @@ const Expedition = (() => {
         .map(([k])=>Rift.tagNames[k]+" +"+Number((n*rules.extra[k]).toFixed(3))+"%").join(" · ");
     }
     function reward(m){
+      if(campaign&&m.site.elite)return {qty:0};
       return {qty:m.site.firstOnly&&defeated[m.site.id]?0:m.site.amount*(1+(state.worldTier-1)*rules.world.dropStep)};
     }
     function kill(m){

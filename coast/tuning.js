@@ -46,6 +46,8 @@ const CoastTuning = (() => {
   const elements = Rift.palette;
   const resourceMax = globalThis.Grande?.hero ? 10000000 : 100;
   const resourceStep=1;
+  // Only for loading old fractional amounts. A positive pickup is worth at least one unit.
+  const legacyUnits=n=>Number.isFinite(n)&&n>0?Math.max(1,Math.round(n)):0;
   function resourceValid(n){
     return Number.isSafeInteger(n)&&n>=0&&n<=resourceMax;
   }
@@ -104,7 +106,7 @@ const CoastTuning = (() => {
         // preferences. Explicit imports still go through strict validation.
         if(window.Grande&&file.version===5&&file.profile?.bag){
           for(const [key,n] of Object.entries(file.profile.bag)){
-            if(Number.isFinite(n)&&n>0)file.profile.bag[key]=Math.ceil(n);
+            if(Number.isFinite(n)&&n>0)file.profile.bag[key]=legacyUnits(n);
           }
         }
         const p=checkedFile(file);
@@ -138,7 +140,7 @@ const CoastTuning = (() => {
   const tagGrowth={slash:{loot:"salt",add:.005},pierce:{loot:"bud",add:.005},
     magic:{loot:"dew",add:.01},blunt:{loot:"bronze",add:.01}};
   if(window.Grande)for(const key of ["slash","pierce","magic"])tagGrowth[key].add=0;
-  return {groups,tagGrowth,tier,elements,resourceMax,resourceStep,resourceValid,resourceRange,defaults,validate,load,save,encode,decode,startingOrbs};
+  return {groups,tagGrowth,tier,elements,resourceMax,resourceStep,resourceValid,resourceRange,legacyUnits,defaults,validate,load,save,encode,decode,startingOrbs};
 })();
 
 
@@ -300,9 +302,10 @@ const CoastBalance = (() => {
         if(s.ranged)fields.push(number("barrageSpeed","弹幕速度","米/秒",s.barrageSpeed??14,1,60));
       }
     }
-    if(s.recharge)fields.push(number("recharge","补充下一波","秒",s.recharge,.1,3600));
-    fields.push(number("respawn","重生时间","秒",s.respawn,.1,3600),choice("loot","精华种类",s.loot,lootNames),
-      number("amount","掉落数量","枚",s.amount,0,100000,1));
+    if(s.recharge)fields.push(number("recharge","刷新间隔","秒",s.recharge,.1,86400));
+    if(!window.Grande||!s.recharge)fields.push(number("respawn","重生时间","秒",s.respawn,.1,86400));
+    if(s.elite)fields.push(choice("eliteReward","强化材料",s.eliteReward||"skill",{skill:"技能 · 源质核与残卷",metal:"武器 · 锻材"}));
+    else fields.push(choice("loot","精华种类",s.loot,lootNames),number("amount","掉落数量","枚",s.amount,0,100000,1));
     group(siteKey(s),s.name,fields);
   }
   const ids=Object.keys(sections);
@@ -341,6 +344,12 @@ const CoastBalance = (() => {
       if(id==="formula"&&record&&Object.hasOwn(record,"wardRate")){record={...record};delete record.wardRate;}
       // v0.7 exports could also contain the retired third basic attack.
       if(window.Grande&&id===(window.Grande.ric?"wand":"spear"))continue;
+      if(window.Grande&&defs[id]?.recharge&&record&&typeof record==="object"&&!Array.isArray(record)){
+        record={...record};
+        // The daily limit ends at reset. Only the interval between charges is editable.
+        if(record.respawn!=null){record.recharge??=record.respawn;delete record.respawn;}
+        if(defs[id].eliteReward){delete record.loot;delete record.amount;}
+      }
       if(!Object.hasOwn(defs,id)||!record||typeof record!=="object"||Array.isArray(record)||
         Object.keys(record).some(k=>!Object.hasOwn(defs[id],k)))throw Error("未知配置项 "+id);
       result[id]=validate(id,{...defs[id],...record});
@@ -354,7 +363,7 @@ const CoastBalance = (() => {
       const patch=JSON.parse(str);
       if(window.Grande)for(const [id,record] of Object.entries(patch)){
         const keys=id==="growth"?["salt","dew"]:id.startsWith("site/")?["amount"]:[];
-        for(const k of keys)if(Number.isFinite(record?.[k])&&record[k]>0)record[k]=Math.ceil(record[k]);
+        for(const k of keys)if(Number.isFinite(record?.[k])&&record[k]>0)record[k]=CoastTuning.legacyUnits(record[k]);
       }
       live=expand(patch);
     }
@@ -375,7 +384,11 @@ const CoastBalance = (() => {
     return {...p,slot:id,name,type,tags:["basic",type],mult:p.mult/100,breakScale:p.breakScale/100};
   }
   const weapons=()=>Object.fromEntries(Object.keys(types).map(id=>[id,weapon(id)]));
-  const site=(s,data=live)=>({...s,...data[siteKey(s)]});
+  function site(s,data=live){
+    const effective={...s,...data[siteKey(s)]};
+    if(window.Grande&&effective.recharge)effective.respawn=effective.recharge;
+    return effective;
+  }
   function configure(data,initial=live,replaceProfile=false){
     const next=checked(data),patch={},was=profile(initial);
     // The GM can have local overrides. An unrelated edit must not leak them into the campaign.

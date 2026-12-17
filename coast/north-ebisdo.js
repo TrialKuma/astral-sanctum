@@ -84,6 +84,16 @@ globalThis.GrandeRegion=(()=>{
   const sites=[];
   const spoils=["salt","bud","salt","mana","bud","focus","salt","focus","mana","bud","salt","mana"];
   const rare=["keen","dodge","guard","resist","swift"];
+  // Same denominations on both sides of the aqueduct. Keyed by ne-NNN,
+  // so a tougher encounter or a change to spawn count cannot multiply its drop.
+  const stock={salt:2,bud:2,mana:2,focus:1,dew:2,guard:1,dodge:2,keen:1,swift:1,resist:2};
+  const prizes={
+    salt:{2:1,6:3,15:1,27:3,32:1,48:4,56:1,80:3,95:4,99:1,101:4,120:3,134:1,145:1,152:3,168:1},
+    bud:{5:3,11:4,23:1,39:1,51:4,63:3,66:5,87:4,90:3,98:5,111:1,126:5,133:1,144:4,171:4},
+    mana:{10:4,30:5,41:4,50:3,53:6,74:4,77:6,86:4,93:5,110:4,122:6,129:8,132:4,135:4,150:4,158:3,170:6},
+    focus:{28:2,35:3,45:2,59:2,81:3,83:4,105:3,119:2,139:2,146:3,165:2},
+    dew:{38:4,72:3,140:3}
+  };
   for(const [x,z] of pins.values()){
     const n=sites.length,lord=leaders[n],id=lord?.[0]||"ne-"+String(n+1).padStart(3,"0");
     const isBoss=id===gate,leader=!!lord&&!isBoss;
@@ -93,7 +103,8 @@ globalThis.GrandeRegion=(()=>{
     const loot=lord?"focus":ring>=3&&n%3===0?rare[(n*7+ring)%5]:n%34===3?"dew":spoils[(n*5+ring)%spoils.length];
     const skin=lord?.[2]||(resource?(ring>=3&&n%3!==2?"nacre":["barrel","coral","nacre","coral","barrel"][n%5])
       :["shell","hunter","jelly"][(n+ring)%3]);
-    const base={id,x,z,ring,skin,resource,loot,amount:1,phase:n*2.39996};
+    const amount=lord?0:(prizes[loot]?.[n+1]??stock[loot]);
+    const base={id,x,z,ring,skin,resource,loot,amount,phase:n*2.39996};
     if(resource){
       const kind=skin==="nacre"?"crystal":"barrel";
       sites.push({...base,name:cargo[skin],kind,type:kind,size:1,hp:[0,44,72,111,145][ring],poise:0,power:0,element:"none",labelHeight:1.52});
@@ -101,6 +112,10 @@ globalThis.GrandeRegion=(()=>{
     }
     const [name,type,kind,element,pattern]=lore[skin],ranged=skin==="jelly"||isBoss;
     const elite=!lord&&ring>=2&&n%7===0, size=isBoss?1.84:leader?1.34:elite?1.19:1;
+    if(elite){
+      base.amount=0;
+      if(id==="ne-064"||id==="ne-155")base.eliteReward="metal";
+    }
     const power=lord?.[5]||[0,6,9,12,14][ring]+(elite?2:0);
     const hp=lord?.[3]||round([0,205,338,484,655][ring]*(elite?1.42:1));
     const poise=lord?.[4]||[0,44,60,81,98][ring]+(elite?28:0);
@@ -110,16 +125,6 @@ globalThis.GrandeRegion=(()=>{
       heavyMult:isBoss?1.7:ranged?1.6:2.12,heavyCd:isBoss?3.1:leader?3.9:4.7,warning:isBoss?1.15:leader?.83:.7,
       warningRadius:ranged?0:skin==="hunter"?1.42:2.76,shotSpeed:isBoss?15:12.5,barrageSpeed:isBoss?16.5:12,
       labelHeight:isBoss?4.32:size*(skin==="jelly"?2.66:skin==="shell"?1.98:2.41)});
-  }
-  // Fixed rewards per stop, from the seawall to the rift. Story fights
-  // keep their one-off unlocks and relics instead of ordinary stat drops.
-  const gather={salt:[6,12,20,30],bud:[6,12,20,30],mana:[20,36,60,90],focus:[5,10,16,24],
-    dew:[4,8,12,18],swift:[2,4,6,8],rating:[6,12,20,30]};
-  const hunt={salt:[10,18,30,45],bud:[10,18,30,45],mana:[30,55,90,135],focus:[8,15,24,36],
-    dew:[6,12,18,27],swift:[3,6,9,12],rating:[10,18,30,45]};
-  for(const s of sites){
-    const rewards=s.resource?gather:hunt;
-    s.amount=s.leader||s.isBoss?0:(rewards[s.loot]||rewards.rating)[s.ring-1]*(s.elite?2:1);
   }
 
   // Stamp the aqueducts, headlands and tidal inlets into local metre fields.
@@ -216,9 +221,24 @@ globalThis.GrandeRegion=(()=>{
     }
     return false;
   }
+  // Test the full segment against a prop's oriented footprint. A short
+  // crossing at a rotated corner can fit between two terrain samples.
+  function crosses(box,mx,mz,hx,hz){
+    const {c,s,w,d}=box,x=mx-box.x,z=mz-box.z;
+    const u=x*c-z*s,v=x*s+z*c,a=hx*c-hz*s,b=hx*s+hz*c;
+    return abs(u)<=w+abs(a)&&abs(v)<=d+abs(b)&&abs(u*b-v*a)<=w*abs(b)+d*abs(a);
+  }
   function clear(x,z,X,Z){
     const a=X-x,b=Z-z,n=max(1,Math.ceil(hypot(a,b)/.38));
-    for(let i=0;i<=n;i++)if(blocked(x+a*i/n,z+b*i/n))return false;
+    let last;
+    for(let i=0;i<=n;i++){
+      const u=x+a*i/n,v=z+b*i/n;
+      if(!onGround(u,v))return false;
+      const boxes=sectors.get(key(floor(u/16),floor(v/16)));
+      if(boxes===last)continue;
+      last=boxes;
+      if(boxes)for(const box of boxes)if(crosses(box,x+a*.5,z+b*.5,a*.5,b*.5))return false;
+    }
     return true;
   }
   const footprints={warehouse:[3.14,2.88],bay:[2.93,2.04],lip:[.9,.91],wagon:[2.08,1.04],stall:[1.75,.87],crane:[1.77,1.49],

@@ -191,6 +191,7 @@ function makeShoreHUD(view){
     if(extra)return extra;
     if(a.seal&&!g.state.defeated[a.id])return "通行印记";
     if(a.type==="warden")return "群岛升阶";
+    if(a.elite)return GrandeProgression.eliteLabel(a);
     const {qty}=g.reward(m);
     if(!qty&&a.isBoss&&a.home==="north-ebisdo")return "高阶武器改造核心 · 深海术式残卷";
     if(!qty)return a.isBoss||a.leader?"源质核 · 残卷 · 锻材":"区域讨伐";
@@ -345,20 +346,20 @@ function makeShoreHUD(view){
       }
       const {qty}=game.reward(m),skill=!s.unlockedSkills[a.unlockSkill]&&Rift.skills[a.unlockSkill];
       const arm=a.weapon&&!game.ownsWeapon(a.weapon)?metal(a):null;
-      const key=[s.worldTier,a.loot,qty,skill?.id,arm,m.group?.filter(b=>!b.dead).length].join("-");
+      const key=[s.worldTier,a.loot,qty,skill?.id,arm,a.eliteReward,m.group?.filter(b=>!b.dead).length].join("-");
       if(el.dataset.reward!==key||t.rules!==CoastBalance.live){
         t.rules=CoastBalance.live;
         const icon=badge[a.loot],n=+(qty*(icon?CoastBalance.live.growth[a.loot]:1)).toFixed(3);
         const label=icon?'<svg viewBox="0 0 22 22"><path fill-rule="evenodd" d="'+icon[1]+'"/></svg>+'+n:
           (status[a.loot]||"✦")+" +"+n;
         const material=a.home==="north-ebisdo"?"核心 · 深海残卷":"源质核 · 锻材";
-        const bonus=skill?skill.name+"核":arm||(!qty&&(a.leader||a.isBoss)?material:!qty?a.name:null);
+        const bonus=a.elite?GrandeProgression.eliteLabel(a,true):skill?skill.name+"核":arm||(!qty&&(a.leader||a.isBoss)?material:!qty?a.name:null);
         t.prize.innerHTML=(m.group?"×"+m.group.filter(b=>!b.dead).length+" ":"")+(qty?label:"")+(bonus?"<u>"+bonus+"</u>":"");
         // Keep large HP totals and rewards on separate lines.
         // Width is known from the table and cached, without measuring DOM.
         t.split=!!(m.group||bonus||qty&&(!icon||String(n).length>2));
         el.classList.toggle("separate-reward",t.split);
-        t.prize.style.color=icon?.[0]||Coast.resources[a.loot].color;
+        t.prize.style.color=a.elite?"#ffe399":icon?.[0]||Coast.resources[a.loot].color;
         el.dataset.reward=key;
         el.setAttribute("aria-label",a.name+" · "+prize(game,m));
       }

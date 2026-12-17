@@ -71,9 +71,14 @@ function makeCoastTables(){
   }
   for(const [key,name,unit,check] of [
     ["gatherDaily","采集物每日次数","次",int(1,10)],["normalDaily","普通怪每日次数","次",int(1,10)],
-    ["packDaily","怪群每日次数","次",int(1,10)],["bossDaily","领主及首领每日次数","次",int(1,10)],
-    ["resetHour","本地刷新整点","时",int(0,23)],["gatherWait","采集物刷新","秒",num(.1,3600)],
-    ["normalWait","普通怪刷新","秒",num(.1,3600)],["bossWait","领主及首领刷新","秒",num(.1,3600)],
+    ["packDaily","群怪窝及混编组每日次数","次",int(1,10)],["eliteDaily","精英每日次数","次",int(1,10)],
+    ["bossDaily","领主及首领每日次数","次",int(1,10)],
+    ["resetHour","本地刷新整点","时",int(0,23)],["gatherWait","南埃比斯度及工会采集物刷新","秒",num(.1,86400)],
+    ["normalWait","南埃比斯度及工会普通怪与怪群刷新","秒",num(.1,86400)],
+    ["plorantGatherWait","博洛伦采集物刷新","秒",num(.1,86400)],["plorantNormalWait","博洛伦普通怪与怪群刷新","秒",num(.1,86400)],
+    ["northGatherWait","北埃比斯度采集物刷新","秒",num(.1,86400)],["northNormalWait","北埃比斯度普通怪与怪群刷新","秒",num(.1,86400)],
+    ["eliteWait","精英刷新","秒",num(.1,86400)],
+    ["bossWait","领主及首领刷新","秒",num(.1,86400)],
     ["beaconRadius","信标激活半径","米",num(.5,12)],["travelTime","信标传送时长","秒",num(.05,3)],
     ["pickupRadius","核心拾取距离","米",num(.3,8)],["forgeRadius","锻造台交互距离","米",num(.5,10)],
     ["skillCrit","技能每颗暴击星","百分点",num(0,100)],["weaponCrit","武器每颗暴击星","百分点",num(0,100)],
@@ -82,7 +87,8 @@ function makeCoastTables(){
     ["magicPerPoint","每点魔力强化","%",num(0,100)],["breakPerPoint","每点击溃力增加","点",num(0,100)],
     ["scrollBase","卡片首次升级残卷","份",int(0,100)],["scrollStep","每级额外残卷","份",int(0,100)],
     ["coreBase","卡片首次升级同色核心","枚",int(0,100)],["coreStep","每级额外同色核心","枚",int(0,100)],
-    ["eliteScroll","精英残卷","份",int(1,100)],["lordScroll","首领残卷","份",int(1,100)],
+    ["eliteScroll","精英残卷","份",int(1,100)],["eliteMetal","武器强化精英锻材","份",int(1,100)],
+    ["lordScroll","首领残卷","份",int(1,100)],
     ["coreDrop","精英及首领同系核心","枚",int(1,100)],["metalDrop","领主锻材","份",int(1,100)],
     ["bagCopies","洗牌袋每色基础珠数","颗",int(1,50)],["heroInterval","角色基准攻击间隔","秒",num(.1,5)]
   ])rule(key,name,unit,check);
@@ -175,7 +181,7 @@ function makeCoastTables(){
       seen.add(id);
     }
   }
-  function read(kind,source){
+  function read(kind,source,previous){
     const rows=csv(source),header=rows.shift(),cols=schema[kind],result={};
     if(!header||!cols)throw Error("未识别表头");
     const map=cols.map(({label})=>header.indexOf(label));
@@ -206,6 +212,13 @@ function makeCoastTables(){
       return result;
     }
     const ids=cols[0].check.values,missing=ids.filter(id=>!Object.hasOwn(result,id));
+    // Pre-elite GM sheets do not contain this group. Preserve the live values
+    // when importing a complete old sheet, but still reject partial deletions.
+    const added=["eliteDaily","eliteWait","eliteMetal","plorantGatherWait","plorantNormalWait","northGatherWait","northNormalWait"];
+    if(kind==="formulas"&&previous&&missing.length===added.length&&missing.every(k=>added.includes(k))){
+      for(const k of missing)result[k]=previous[k];
+      missing.length=0;
+    }
     if(missing.length)throw Error(names[kind]+"表缺少 "+missing.join("、"));
     return Object.fromEntries(ids.map(k=>[k,result[k]]));
   }
@@ -244,7 +257,7 @@ function makeCoastTables(){
   function compile(sources,previous){
     const d={};
     for(const k of keys){
-      if(Object.hasOwn(sources,k))d[k]=read(k,sources[k]);
+      if(Object.hasOwn(sources,k))d[k]=read(k,sources[k],previous?.[k]);
       else if(previous?.[k])d[k]=previous[k];
       else throw Error("缺少 "+k+".csv");
     }

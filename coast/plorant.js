@@ -107,11 +107,11 @@ globalThis.GrandeRegion = (() => {
     golem:["keeper","brute","博洛伦魔晶巨人","earth","boss_bell"]
   };
   const keySites=[
-    {id:gate,skin:"golem",name:"博洛伦魔晶巨人",hp:1880,poise:168,power:16,isBoss:true,loot:"focus",amount:30,
+    {id:gate,skin:"golem",name:"博洛伦魔晶巨人",hp:1880,poise:168,power:16,isBoss:true,loot:"focus",amount:4,
       size:2.12,reach:12.8,interval:1.52,warning:1.36,heavyMult:2.37,heavyCd:4.8,ranged:true,labelHeight:5.54},
-    {id:"pl-haze",skin:"toad",name:"菌幕守卫·紫伞",hp:298,poise:45,power:8,unlockSkill:3,loot:"bud",amount:10,size:1.65},
-    {id:"pl-scales",skin:"moth",name:"走私者的金翅蛾",hp:416,poise:63,power:10,unlockSkill:4,loot:"mana",amount:60,size:1.58},
-    {id:"pl-orbit",skin:"guard",name:"星庭守门人",hp:608,poise:79,power:11,unlockSkill:7,loot:"focus",amount:20,size:1.36}
+    {id:"pl-haze",skin:"toad",name:"菌幕守卫·紫伞",hp:298,poise:45,power:8,unlockSkill:3,loot:"bud",amount:2,size:1.65},
+    {id:"pl-scales",skin:"moth",name:"走私者的金翅蛾",hp:416,poise:63,power:10,unlockSkill:4,loot:"mana",amount:4,size:1.58},
+    {id:"pl-orbit",skin:"guard",name:"星庭守门人",hp:608,poise:79,power:11,unlockSkill:7,loot:"focus",amount:4,size:1.36}
   ];
   const encounters=[
     {id:"pl-haze",after:[["haart","敲碎孢囊，就多了一道挡雾的屏障。好，换我来试试。"]]},
@@ -127,12 +127,15 @@ globalThis.GrandeRegion = (() => {
   const hunters=keySites.map((s,i)=>survey[i]);
   let seed=9093;
   function random(){return (seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296;}
-  // Per clear, in street / market / terrace / cavern order. Adding a site
-  // must never dilute the payout of the other sites in the district.
-  const gather={salt:[3,5,8,12],bud:[3,5,7,10],mana:[10,16,25,36],focus:[2,4,7,10],
-    dew:[1,1,1,1],swift:[1,2,3,4],resist:[4,5,8,12],rating:[3,5,8,12]};
-  const hunt={salt:[5,8,12,18],bud:[5,8,11,15],mana:[16,25,40,55],focus:[3,6,10,15],
-    dew:[1,1,2,2],swift:[2,3,5,6],rating:[5,8,12,18]};
+  // One payout per cleared site. The same stock recurs in all four districts.
+  // Numbered exceptions refer to the survey IDs, independent of the enemy table.
+  const stock={salt:1,bud:1,mana:2,focus:1,dew:1,guard:2,dodge:1,keen:2,swift:1,resist:3};
+  const prizes={
+    salt:{16:3,23:2,70:3,85:2,87:2,99:2,162:2,167:2,208:2,221:2,267:2},
+    bud:{10:4,19:2,35:2,44:4,52:3,77:2,84:2,152:3,179:4,210:2,232:2,266:2,271:2},
+    mana:{5:6,49:4,67:4,128:5,134:4,150:4,155:6,180:4,240:4,253:4,254:4,275:3},
+    focus:{46:2,56:3,62:2,66:3,74:2,96:2,176:2,197:2,242:2}
+  };
   const sites=survey.map(([x,z],i)=>{
     const stage=depth(x,z)>.38?3:terrace(x,z)>.45?2:x<66?1:0;
     const fixed=keySites[i],nearStart=hypot(x-camp[0],z-camp[1])<24;
@@ -140,7 +143,7 @@ globalThis.GrandeRegion = (() => {
       !hunters.some(([u,v])=>hypot(u-x,v-z)<(u===core[0]?25:16.75))&&random()<.51;
     const prize=["salt","bud","focus","mana","guard","salt","bud","dodge","mana","keen","swift","focus","resist","dew"];
     const loot=nearStart?["salt","bud","mana"][i%3]:prize[floor(random()*prize.length)];
-    const rewards=wild?hunt:gather,amount=(rewards[loot]||rewards.rating)[stage];
+    const amount=prizes[loot]?.[i]??stock[loot];
     const id="pl-"+i;
     if(fixed||wild){
       if(wild)hunters.push([x,z]);
@@ -173,7 +176,8 @@ globalThis.GrandeRegion = (() => {
       const hunt=hunts.find(s=>!s.elite&&elitePoints.every(a=>hypot(s.x-a.x,s.z-a.z)>23));
       if(!hunt)continue;
       elitePoints.push(hunt);
-      hunt.name=rank+"·"+hunt.name;hunt.elite=true;hunt.amount*=2;
+      hunt.name=rank+"·"+hunt.name;hunt.elite=true;hunt.amount=0;
+      if(["pl-108","pl-137","pl-157"].includes(hunt.id))hunt.eliteReward="metal";
       hunt.size*=1.23;hunt.labelHeight*=1.23;
       hunt.hp=round(1.46*hunt.hp);hunt.poise+=12;hunt.power+=1;
     }

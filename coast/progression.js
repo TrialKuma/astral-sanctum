@@ -13,6 +13,14 @@ const GrandeProgression=(()=>{
   if(globalThis.Grande?.region?.id==="north-ebisdo"){
     money.alloy="高阶武器改造核心";money.scroll="深海术式残卷";
   }
+  function coreColor(a){
+    return Rift.skills[a.unlockSkill]?.cost[0]||(Rift.palette.includes(a.element)?a.element:Rift.palette[a.materialIndex||0]);
+  }
+  function eliteLabel(a,short=false){
+    if(a.eliteReward==="metal")return short?"锻材":money.alloy+" × "+f().eliteMetal;
+    const color=coreColor(a);
+    return short?Rift.elements[color]+"核 · 残卷":money[color]+" × "+f().coreDrop+" · "+money.scroll+" × "+f().eliteScroll;
+  }
   const bonusNames={breakDamage:"痛击",weakDamage:"弱点看破",orbs:"聚能产珠",magic:"同调余韵",
     poise:"摧锋",critDamage:"致命一击",recovery:"咏唱加速"};
   const bonusInfo={breakDamage:"提高击溃伤害",weakDamage:"提高弱点伤害",orbs:"提高普攻产珠率",magic:"提高魔力",
@@ -198,8 +206,9 @@ const GrandeProgression=(()=>{
       const a=m.site,cfg=f();
       if(!a.isBoss&&!a.leader&&!a.elite)return;
       const i=a.unlockSkill,sk=Rift.skills[i],mark=sk&&!s.unlockedSkills[i]?sk.id:null;
-      const color=sk?.cost[0]||(Rift.palette.includes(a.element)?a.element:Rift.palette[a.materialIndex||0]);
-      const bundles=[["core",{[color]:cfg.coreDrop},mark],["scroll",{scroll:a.isBoss||a.leader?cfg.lordScroll:cfg.eliteScroll}]];
+      const color=coreColor(a);
+      const bundles=a.elite&&a.eliteReward==="metal"?[["metal",{alloy:cfg.eliteMetal}]]:
+        [["core",{[color]:cfg.coreDrop},mark],["scroll",{scroll:a.isBoss||a.leader?cfg.lordScroll:cfg.eliteScroll}]];
       if(a.leader||a.isBoss){
         const items={alloy:cfg.metalDrop};
         if(a.id==="east-pack")items.eastSteel=1;
@@ -332,5 +341,5 @@ const GrandeProgression=(()=>{
       activeSkill:i=>card(s,i),refreshDaily:()=>refreshDay()};
     return {api,snapshot,scatter,collect,step,travel,entered,reconcile,refreshDay,drawWeight,refund,onBreak,recordCast,inCombat};
   }
-  return {create,gear,card,dayKey,money};
+  return {create,gear,card,dayKey,money,eliteLabel};
 })();

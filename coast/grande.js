@@ -81,9 +81,15 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   };
   function daily(site){
     const r=GrandeData.formulas,boss=site.isBoss||site.leader;
-    const count=site.resource?r.gatherDaily:boss?r.bossDaily:site.pack?r.packDaily:r.normalDaily;
-    const wait=site.resource?r.gatherWait:boss?r.bossWait:r.normalWait;
-    site.charges=count;site.respawn=site.recharge=wait;
+    site.pack=site.formation==="swarm"||site.formation==="retinue";
+    site.charges=site.resource?r.gatherDaily:boss?r.bossDaily:site.elite?r.eliteDaily:site.pack?r.packDaily:r.normalDaily;
+    let seconds;
+    if(boss)seconds=r.bossWait;
+    else if(site.elite)seconds=r.eliteWait;
+    else if(site.home==="plorant")seconds=site.resource?r.plorantGatherWait:r.plorantNormalWait;
+    else if(site.home==="north-ebisdo")seconds=site.resource?r.northGatherWait:r.northNormalWait;
+    else seconds=site.resource?r.gatherWait:r.normalWait;
+    site.respawn=site.recharge=seconds;
   }
   function hubs(byId){
     const locate=([home,id,name,dx,dz,camp=false])=>({home,id,name,camp,x:byId.get(home).x+dx,z:byId.get(home).z+dz});
@@ -187,7 +193,8 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
       ["watch","shell",138,-96,"dodge",8,true]
     ];
     cliffs.forEach(([key,type,x,z,loot,amount,elite],i)=>{
-      place("cliff-"+key,type,x,z,elite?"reef":"supply",{loot,amount,elite:!!elite,pack:!elite&&i%3===0,
+      place("cliff-"+key,type,x,z,elite?"reef":"supply",{loot,amount:elite?0:amount,elite:!!elite,
+        eliteReward:key==="cliff"?"metal":undefined,
         materialIndex:i%3,size:elite?1.32:1.02});
     });
     // Join the city patrols to the caravan ring, with advanced rewards at the ends.
@@ -203,7 +210,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     ];
     march.forEach(([key,skin,x,z,loot,amount,elite],i)=>{
       patrol("road-"+key,skin,x,z,{loot,amount,
-        elite:!!elite,materialIndex:i%3,size:elite?1.35:1,pack:skin==="hound"||skin==="rat"});
+        elite:!!elite,eliteReward:key==="pine"?"metal":undefined,materialIndex:key==="copper"?2:i%3,size:elite?1.35:1});
     });
     for(const [id,loot,amount] of [["supplies-2","mana",3],["supplies-4","focus",2],["supplies-11","focus",2],
         ["supplies-14","mana",3],["supplies-6","swift",6],["supplies-8","resist",12],["supplies-13","guard",8],
@@ -218,8 +225,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
         s.firstOnly=true;
         if(s.home==="port"||s.home==="guild")s.amount=0;
       }
-      if(s.id==="sand-pack"||s.id.startsWith("west-line-")||s.skin==="rat")s.pack=true;
-      daily(s);
+      if(s.elite)s.amount=0;
     }
   }
   // Each stop reuses the local species mesh and behaviour. Its reward and
@@ -232,7 +238,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
       const island=byId.get(home),group=definitions[home];
       for(const [id,amount] of Object.entries(group.rates)){
         const a=authored.get(id);
-        if(!a||a.home!==home||!Number.isSafeInteger(amount)||amount<=0)throw Error("点位收益配置无效 · "+id);
+        if(!a||a.home!==home||a.elite||!Number.isSafeInteger(amount)||amount<=0)throw Error("点位收益配置无效 · "+id);
         a.amount=amount;
       }
       const prefix=home==="guild"?"lane-g-":"lane-p-";
@@ -240,12 +246,12 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
         const source=authored.get(ref),id=prefix+String(j+1).padStart(3,"0");
         if(!source||source.home!==home||source.leader||source.elite||source.isBoss||source.unlockSkill!=null||
           !!source.resource!==(durability>0)||!Number.isFinite(dx+dz)||!Number.isSafeInteger(amount)||amount<=0)throw Error("道路点位配置无效 · "+id);
-        const a={...source,id,x:island.x+dx,z:island.z+dz,loot,amount,nearRoute:true,pack:false};
+        const a={...source,id,x:island.x+dx,z:island.z+dz,loot,amount,nearRoute:true};
         if(a.resource){
           a.hp=durability;a.size*=.88;
           if(home==="port")a.name=byReward[loot]?.name||a.name;
         }
-        daily(a);sites.push(a);
+        sites.push(a);
       });
     }
   }
@@ -253,10 +259,12 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     const rows=GrandeData.monsters;
     CoastTables.checkMonsters(rows,sites);
     for(const s of sites){
-      if(s.resource)continue;
+      if(s.resource){daily(s);continue;}
       const {name,ring,hp,poise,power,heavyMult,element,interval,formation,count}=rows[s.monsterId||s.id];
       Object.assign(s,{name,hp,poise,power,heavyMult,element,interval,formation,count});
       if(s.regionSite)s.ringLabel=ring;else s.ring=ring;
+      // Formation is authoritative for both initial placement and CSV reloads.
+      daily(s);
     }
   }
   return {region,haart,title,addRoutes,applyMonsters,daily,hubs,byReward,select,pageLink,hero,home,gate,ric,portPoint,guildX,plan,watch,tower,west,market,primary,secondary,slotKey,saveKeys,palette,order,cardId,cards,weapons,islands,populate,
