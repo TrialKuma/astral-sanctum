@@ -577,6 +577,6 @@ globalThis.GrandeRegion=(()=>{
   return {fieldLaw:()=>"wet",current,sheltered,reefs,id:"north-ebisdo",name:"北埃比斯度",icon:"北",portraitWidth:19.5,portraitMinHeight:30,x:x0,z:z0,rx,rz,gate,camp,
     text:"避风石埠起行，穿过雨中的水货栈市。循古庭石柱登上逆流阶地，在东北高崖迎击沧渊龙鳐。",
     places:[["南口避风石埠",-151,152],["水货栈桥港",-134,25],["浸水古庭",21,29],["逆流阶地",11,-107],["水幕裂口",168,-155]],
-    sites,waypoints,forges,npcs,encounters,trails,height,blocked,clear,waypoint,combat,
+    sites,waypoints,forges,npcs,encounters,trails,height,obstacles,blocked,clear,waypoint,combat,
     landscape:{decks,decor,coast,roadDistance,tideLevel,deckAt,banks,arcade,trade,galleryRise,canals,flows,wallPath,rainfall}};
 })();

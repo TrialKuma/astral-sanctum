@@ -820,6 +820,6 @@ globalThis.GrandeRegion = (() => {
     text:"东境的孢子雾遮住了街灯。穿过三陆集市，跟随矿车的灯火走入辉光溶洞。",
     portraitWidth:22,portraitMinHeight:36,landscapeMinHeight:25.5,
     x:x0,z:z0,rx,rz,portrait,camp,trails,gate,sites,waypoints,forges,npcs,events,places,encounters,
-    height,terrace,depth,blocked,clear,waypoint,lots,combat
+    height,terrace,depth,obstacles,blocked,clear,waypoint,lots,combat
   };
 })();

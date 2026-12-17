@@ -9,11 +9,12 @@ function makeGuild(){
   const ease=t=>Math.min(1,Math.max(0,t));
   const frontier=typeof makeGuildFrontier==="function"?makeGuildFrontier(plan):null;
   // Broad phase by sector; narrow phase in the actual rotated facade frame.
-  const sectors=new Map();
+  const sectors=new Map(),obstacles=[];
   const key=(x,z)=>Math.floor(x/16)*128+Math.floor(z/16);
   function footprint(x,z,w,d,a=0){
     const c=Math.cos(a),s=Math.sin(a),r=Math.hypot(w/2+.39,d/2+.39);
     const rect={x,z,w:w/2+.39,d:d/2+.39,c,s};
+    obstacles.push(rect);
     for(let u=Math.floor((x-r)/16);u<=Math.floor((x+r)/16);u++)
       for(let v=Math.floor((z-r)/16);v<=Math.floor((z+r)/16);v++){
         const k=u*128+v;
@@ -845,7 +846,7 @@ function makeGuild(){
     };
   }
 
-  return {build,curtain,height,blocked,clear,approach,waypoint,pickup,inTavern,modelsNear};
+  return {build,curtain,height,obstacles,blocked,clear,approach,waypoint,pickup,inTavern,modelsNear};
 }
 globalThis.GrandeCity=makeGuild();
 if(typeof window!=="undefined")window.GrandeCity=globalThis.GrandeCity;

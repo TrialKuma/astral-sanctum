@@ -86,14 +86,20 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
  .atlas .ledger-body{flex:1 0 100px}
  .atlas #sea{margin:0 0 0 max(242px,59cqw)}
 }
-#tools{position:absolute;top:var(--inset);right:11px;display:flex;gap:3px;align-items:center;
+/* The compass itself is the map control. Keep a single, fixed row of tools. */
+#play-hud{--compass:clamp(112px,min(14cqw,21cqh),146px);--edge:max(12px,env(safe-area-inset-right))}
+#show-map{position:absolute;border-radius:50%;overflow:hidden;background:#152c36;
+  color:#fff3cf;display:grid;place-items:center;box-shadow:0 2px 8px #0313196b,0 0 0 1px #132430d6}
+.playing #show-map{top:var(--inset);right:var(--edge);width:var(--compass);height:var(--compass)}
+#mini-map{display:block;width:100%;height:100%;pointer-events:none}
+#tools{position:absolute;top:calc(var(--inset) + var(--compass) + 6px);right:var(--edge);display:flex;
+ justify-content:space-evenly;width:var(--compass);align-items:center;
  background:#0a202ece;box-shadow:0 3px 10px #0114213b;border-radius:12px;backdrop-filter:blur(7px)}
-#tools button{width:38px;height:38px;display:grid;place-items:center;color:#effaf6;font:700 13px system-ui}
+#tools button{width:33.333%;height:38px;display:grid;place-items:center;color:#effaf6;font:700 13px system-ui}
 #tools button:hover,#tools .trial{color:#82ffeb}
 #tools svg{width:22px;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:2}
 #tools #build-open{color:#96ffe1}
 .wide #orientation svg{transform:rotate(90deg)}
-@container sea (max-width:735px){#tools{top:calc(var(--inset) + 45px);right:10px}}
 .rack{position:absolute;left:50%;top:var(--inset);transform:translateX(-50%);isolation:isolate;
  padding:6px 10px;border-radius:16px;background:#0b1e2cda;backdrop-filter:blur(8px);
  box-shadow:0 3px 10px #01152244,inset 0 0 0 1px #d6faff30}
@@ -160,7 +166,6 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 }
 @container sea (max-height:510px){
  #play-hud{--inset:7px;--base:9px}
- #tools{right:6px;top:var(--inset)}
  .rack{padding:4px 8px}
  #beads{--orb:clamp(14px,4cqh,21px)}
  .skill{height:60px;gap:4px}
@@ -171,7 +176,7 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
  #cancel-cast{width:66px;right:3%;font-size:11px}
 }
 @container sea (max-height:295px){
- #tools button{width:28px;height:31px;font-size:12px}
+ #tools button{height:31px;font-size:12px}
  #tools svg{width:19px}
  #play-hud{--base:4px}
  .rack{padding:3px 4px;transform:translateX(-50%) scale(.82)}
@@ -184,23 +189,55 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 
 /* Keep the atlas toggle in the same corner, even on a shallow landscape. */
 .atlas #play-hud{display:block;background:none}
-.atlas #play-hud>:not(#tools),.atlas #tools>:not(#show-map){display:none}
-.atlas #tools{top:8px;right:8px}
-.atlas #show-map{border-radius:50%;background:#173e49d9;box-shadow:0 0 0 1px #bfa569}
-.atlas #show-map svg,.atlas .map-north{display:none}
+.atlas #play-hud>:not(#show-map){display:none}
+.atlas #show-map{top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));
+ width:42px;height:42px;background:#173e49e8;box-shadow:0 0 0 1px #bfa569}
+.atlas #mini-map,.atlas .map-north{display:none}
 .atlas #show-map::before{content:"×";font:26px/1 system-ui}
 @container sea (max-height:510px) and (max-width:340px){
- #tools{top:35px;right:3px}
- #tools button{width:28px;height:29px;font-size:12px}
  #tools svg{width:20px}
  #beads{--orb:13px}
  .rack{padding:4px 7px}
 
 
 }
-@container sea (min-width:341px) and (max-width:590px) and (max-height:510px){
- #tools{top:39px;right:6px}
- #tools button{width:31px;height:31px}
+@container sea (max-width:735px){
+ #play-hud{--edge:max(9px,env(safe-area-inset-right));--compass:clamp(96px,26.5cqw,112px)}
+ #tools button{height:34px;font-size:12px}
+ #tools svg{width:20px}
+}
+@container sea (max-width:600px){
+ #play-hud{--left:max(9px,env(safe-area-inset-left));--strip:calc(100cqw - var(--edge) - var(--compass) - var(--left) - 9px)}
+ .rack{left:var(--left);transform:none;padding:6px 8px}
+ /* Ten slots, nine gaps and the two end caps. */
+ #beads{gap:3px;--orb:clamp(13px,calc((var(--strip) - 43px) / 10),min(3.9cqh,30px))}
+}
+@container sea (max-height:540px){
+ #play-hud{--compass:clamp(78px,23cqh,100px);--edge:max(7px,env(safe-area-inset-right))}
+ #tools{top:calc(var(--inset) + var(--compass) + 4px)}
+ #tools button{height:30px;font-size:11px}
+ #tools svg{width:18px}
+}
+@container sea (max-height:400px) and (min-width:500px){
+ #tools{top:var(--inset);right:calc(var(--edge) + var(--compass) + 5px);width:31px;flex-direction:column}
+ #tools button{width:100%}
+}
+
+/* A phone in landscape can still be showing the narrow portrait stage. */
+@container sea (max-width:299px){
+ #play-hud{--compass:clamp(46px,27cqw,78px);--left:5px;--edge:5px;--strip:calc(100cqw - var(--compass) - 16px)}
+ #beads{--orb:calc((var(--strip) - 26px) / 10);gap:2px}
+ .rack{padding:4px}
+ #tools{width:max(74px,var(--compass));border-radius:8px}
+ #tools button{height:26px;font-size:10px}
+ #tools svg{width:16px}
+}
+@container sea (max-height:295px) and (min-width:300px){
+ #play-hud{--compass:clamp(48px,24cqh,66px)}
+ #tools{width:78px}
+ #tools button{height:25px}
+ .rack{padding:4px 7px}
+ #beads{--orb:12px}
 }
 
 /* Enamel affinity crest, anchored to the HP rail even without a poise bar. */

@@ -88,10 +88,6 @@
 @container sea (max-width:960px){
   #play-hud #quest{top:calc(var(--inset) + 50px);font-size:11.5px}
 }
-@container sea (max-width:735px){
-  body.playing #tools{top:calc(var(--inset) + 46px);right:9px;display:grid;grid-template-columns:1fr;gap:1px}
-  #tools button{width:32px;height:32px}
-}
 @container sea (max-height:540px){
   #play-hud #quest{left:5px;font-size:10px;line-height:19px;top:calc(var(--inset) + 39px)}
   #play-hud .action-dock{right:4cqw;bottom:4cqh;--key:clamp(39px,12.4cqh,54px)}

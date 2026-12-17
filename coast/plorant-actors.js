@@ -581,6 +581,10 @@
   }
 
 
+  // Keep the projected rail above the visible cap even on the smaller escorts.
+  const sporeScale=site=>site.skin==="toad"&&!site.leader&&!site.elite?
+    min(1.58,max(1,1.24/site.size)):1;
+  r.pinHeight=site=>site.skin==="toad"?1.74*site.size*sporeScale(site):undefined;
   r.spawn=function(T,site){
     const kind=site.skin,template=r.templates.get(kind==="guard"?"golem":kind);
     const shade=site.elite?"#ffe0b7":kind==="guard"?"#a8bfff":site.leader?"#ffcefa":"#ffffff";
@@ -589,9 +593,22 @@
     const scale=kind==="golem"?1:kind==="guard"?.428*site.size:site.size;
     const assembly=kind==="golem"?shell(T,figure,carrier,r.templates):null;
     const size=figure.root.scale.clone();
+    // The small escort caps blend into the lilac paving at field scale.
+    const spore=kind==="toad"&&!site.leader&&!site.elite;
+    if(spore)size.multiplyScalar(sporeScale(site));
     const mats=figure.paint;
     for(const m of mats){
       m.metalness*=.72;
+      if(spore){
+        m.customProgramCacheKey=()=>"plorant-toad";
+        m.onBeforeCompile=s=>{
+          s.fragmentShader=s.fragmentShader.replace("#include <emissivemap_fragment>",`
+            #include <emissivemap_fragment>
+            float rim=1.-max(0.,dot(normal,normalize(vViewPosition)));
+            totalEmissiveRadiance+=diffuseColor.rgb*vec3(.38,.88,.36)+vec3(.07,.52,.45)*rim*rim;
+          `);
+        };
+      }
       if(kind==="golem"||kind==="guard"||kind==="cluster"){
         m.customProgramCacheKey=()=>"plorant-crystal";
         m.onBeforeCompile=s=>{

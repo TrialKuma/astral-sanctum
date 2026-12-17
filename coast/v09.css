@@ -1,4 +1,4 @@
-/* Map anchors and ground-level charges live in the same canvas coordinate space. */
+/* Map anchors and respawn timers live in the same canvas coordinate space. */
 #beacon-pins{display:none;position:absolute;inset:0;pointer-events:none;z-index:3}
 .port-atlas #beacon-pins{display:block}
 #beacon-pins button{
@@ -60,18 +60,12 @@
  #play-hud #awakening-banner{top:max(21%,82px)}
 }
 @container sea (max-width:539px){
- #play-hud #awakening-banner,#play-hud #status-msg{top:max(21%,136px)}
+ #play-hud #awakening-banner,#play-hud #status-msg{top:max(21%,calc(var(--inset) + var(--compass) + 46px))}
 }
 #play-hud :is(#beacon-use,#forge-use,#resonate-use):hover{border-color:white;color:white}
 #play-hud .place-use::after{
  content:"";position:absolute;left:calc(50% - 4px);top:100%;border:5px solid transparent;border-top-color:currentColor
 }
-.site-dots{
- display:flex;gap:3px;position:absolute;left:0;top:0;border-radius:10px;padding:3px 5px;
- background:#0e202fb5;box-shadow:0 1px 3px #00111c40;pointer-events:none
-}
-.site-dots i{width:5px;height:5px;border:1px solid #efddab;background:#f3db94;border-radius:50%;box-sizing:border-box}
-.site-dots i.spent{background:none;border-color:#d4d6cf9e}
 #play-hud #awakening-banner:has(>i:not([hidden])){padding:7px 18px 7px 62px;text-align:left}
 #awakening-banner>i{
  position:absolute;left:9px;top:50%;margin-top:-20px;width:40px;height:40px;
@@ -170,11 +164,10 @@
  #spell-editor>header .balance-tabs button{padding-inline:4px}
 }
 
-#tools #reset-tool,#build-view #reset-gear,#reset-view button {
+#build-view #reset-gear,#reset-view button {
   color:#ffd3b5;border:1px solid #d9896399;border-radius:9px;background:#36262a;
   font:600 14px/1.35 system-ui;min-height:44px;padding:8px 12px;touch-action:manipulation
 }
-#tools #reset-tool{width:44px;min-width:44px;height:46px;font-size:13px;padding:2px;line-height:1.2}
 #build-view #reset-gear{flex:none;margin:6px 14px 10px}
 #build-view:not(:has(#build-body[data-page="gear"])) #reset-gear{display:none}
 #reset-view{box-sizing:border-box;width:min(346px,92vw);max-height:92dvh;padding:22px;
@@ -190,7 +183,30 @@
 
 #play-hud #quest{max-width:calc(100% - 80px);box-sizing:border-box}
 #quest span{overflow:hidden;text-overflow:ellipsis}
+@container sea (max-width:600px){
+ #play-hud #quest{left:var(--left);max-width:var(--strip);top:calc(var(--inset) + clamp(37px,5.9cqh,48px))}
+ #hunt-route{left:var(--left);transform:none;justify-content:flex-start;max-width:var(--strip);
+  top:calc(var(--inset) + clamp(37px,5.9cqh,48px) + 34px)}
+ #play-hud #cancel-cast{top:max(28%,calc(var(--inset) + var(--compass) + 48px))}
+}
+@container sea (min-width:601px) and (max-height:540px){
+ #play-hud #quest{max-width:30%}
+ #hunt-route{left:31%;transform:none;max-width:42%}
+}
 #quest b,#field-law{flex-shrink:0}
+@container sea (max-width:299px){
+ #play-hud #quest,#hunt-route{max-width:calc(100% - 92px);gap:2px;padding-inline:3px}
+ #play-hud #quest{top:calc(var(--inset) + 26px);font-size:9px;line-height:16px}
+ #hunt-route{top:calc(var(--inset) + 50px)}
+ #bearing{padding:2px 4px;gap:2px;font-size:9px}
+ #quest #field-law{padding:1px 3px;font-size:9px}
+}
+@container sea (max-height:295px) and (min-width:300px){
+ #play-hud #quest{top:calc(var(--inset) + 23px)}
+ #hunt-route{top:calc(var(--inset) + 48px)}
+ #bearing{padding:2px 5px;font-size:10px}
+ #quest #field-law{padding:1px 3px;font-size:10px}
+}
 #field-law{order:2;pointer-events:none;
   padding:4px 8px;font:600 12px/1.25 system-ui;color:#b9f2ff;background:#102737e6;
   border:1px solid currentColor;border-radius:7px}

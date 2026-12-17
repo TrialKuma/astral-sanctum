@@ -154,19 +154,28 @@
 .vessel.separate-reward:not(:has(>strong u))>strong{margin:0 auto 17px}
 .vessel.separate-reward>div b,.vessel:has(>strong u)>div b,.vessel.compact>div b{width:100%;text-align:center}
 .vessel.focused>div{box-shadow:0 0 0 1px #fff9,0 1px 2px #05111b66}
+/* A cleared site: time above the clock, charges down its side. */
 .recharge{
-  position:absolute;top:0;left:0;
-  width:38px;height:22px;display:grid;place-items:center;
-  font:var(--readout);font-size:11px;letter-spacing:.15px;font-variant-numeric:tabular-nums;
-  color:#fafcfe;text-shadow:var(--label-shadow);transition:opacity .15s;
+  position:absolute;top:0;left:0;width:23px;height:23px;border-radius:50%;pointer-events:none;
+  transition:opacity .1s;--tick:#67edb2;background:#071e29da;box-shadow:0 1px 3px #04131ac9;
+  font:var(--readout);font-size:11px;font-variant-numeric:tabular-nums;
+  color:#fffef2;text-shadow:var(--label-shadow);
 }
 .recharge::before{
-  content:"";position:absolute;inset:0;border-radius:50%;
-  background:conic-gradient(from 90deg,#fbfffb calc(var(--progress,0deg) / 2),#12242d75 0);
-  clip-path:inset(50% 0 0);
-  mask:radial-gradient(ellipse closest-side,transparent 84%,#000 90%);
+  content:"";position:absolute;inset:2px;border-radius:50%;
+  background:conic-gradient(var(--tick) var(--sweep),#465861 0);
+  mask:radial-gradient(circle closest-side,transparent 55%,#000 66%);
+  -webkit-mask:radial-gradient(circle closest-side,transparent 55%,#000 66%);
 }
-.recharge.covered{opacity:.34}
+.recharge>b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap}
+.recharge>i{
+  position:absolute;left:calc(100% + 2px);top:1px;bottom:1px;display:flex;flex-direction:column-reverse;
+  width:8px;gap:1px;padding:2px;background:#071e29ed;border-radius:3px
+}
+.recharge>i>i{flex:1;background:var(--tick);border-radius:.7px}
+.recharge>i>.spent{background:#51616a}
+.recharge.covered{opacity:.5}
+.recharge.empty::after{content:"";position:absolute;left:2px;right:2px;top:10px;height:2px;background:#b0bbc1;transform:rotate(-45deg)}
 @container sea (height<296px){
   .vessel{width:66px;--bar:7px;--break:4px}
   .vessel.pilot{width:78px;--ticks:76px}

@@ -92,6 +92,7 @@
   }
 
   const shore=makeShoreHUD(view);
+  const minimap=makeMinimap(by("mini-map"),view);
   const sound=BattleSound.create(by("combat-audio"),{automatic:true});
   const ordinaryGame = game, ordinaryTitle = document.title;
   let s = game.state, p = s.player, trialGame = null, ordinaryAtlas = null, gmUI;
@@ -184,8 +185,7 @@
     selected=mob.site.id;
     for(const button of by("hunt-list").children)button.setAttribute("aria-pressed",button.dataset.hunt===selected);
     by("dest-name").textContent=mob.site.name;
-    const charges="　·　今日 "+mob.remaining+"/"+mob.site.charges;
-    by("dest-note").textContent=shore.prize(game,mob)+charges;
+    by("dest-note").textContent=shore.prize(game,mob);
     by("dest-exits").replaceChildren();by("depart").disabled=false;
     by("depart").textContent="标记猎物";by("explore").textContent="返回猎场";
   }
@@ -255,6 +255,7 @@
     clearInput();atlas=openAtlas;s.running=!openAtlas&&!gmUI?.isOpen;
     document.body.classList.toggle("atlas",openAtlas);
     by("show-map").setAttribute("aria-expanded",String(openAtlas));
+    by("show-map").setAttribute("aria-label",openAtlas?"返回猎场":"打开海图与配卡");
     by("show-map").title=openAtlas?"返回猎场 (M)":"海图与配卡 (M)";
     document.body.classList.toggle("playing",!openAtlas);
     document.body.classList.toggle("port-atlas",openAtlas&&local);
@@ -394,7 +395,8 @@
     by("reset-confirm").hidden=true;
     resetView.showModal();
   }
-  for(const id of ["btnResetSave","reset-tool","reset-gear"])by(id).onclick=showReset;
+  by("reset-gear").onclick=showReset;
+  by("btnResetSave").onclick=()=>{if(game.gm)restartTrial(initialProfile);};
   for(const option of choices)option.onclick=()=>{
     resetScope=option.dataset.reset;
     by("reset-title").textContent=option.textContent+"？";
@@ -765,7 +767,8 @@
     lastInventory=null;orbSerial=-1;
     uiAt=msgUntil=bannerUntil=0;
     by("status-msg").textContent=""; by("awakening-banner").hidden=true;
-    by("btnResetSave").textContent=game.gm?"按配置重开试跑":resetLabel;
+    by("btnResetSave").hidden=!game.gm;
+    by("reset-gear").textContent=game.gm?"按配置重开试跑":resetLabel;
     runCamera.hidden=false;
     for (const btn of [by("open-gm"),by("atlas-gm")]) {
       btn.textContent=btn.id==="open-gm"?"GM":game.gm?"GM 试跑中":"GM 调试";
@@ -867,7 +870,8 @@
       }
       story.update(game===ordinaryGame&&!atlas&&!gmUI?.isOpen);
       if(!atlas && (!gmUI?.isOpen || gmRedraw)){
-        shore.field(game);
+        const bend=shore.field(game);
+        if(!story.active)minimap.draw(game,now,bend);
         sound.listen(s.effects,p,s.running?1:0);
       }
       gmRedraw=false;
