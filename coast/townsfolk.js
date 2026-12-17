@@ -334,7 +334,7 @@ window.GrandePeople=(()=>{
   }
   function build(T,scene,surfaceAt) {
     const fabric=clothMaterial(T);
-    const people=(window.Prologue?.npcs||[]).map((n,i)=>{
+    const people=(window.Prologue?.npcs||[]).filter(n=>!globalThis.GrandeWorld?.get(n.zone)).map((n,i)=>{
       const face=tailor(T,fabric,101+i),torso=tailor(T,fabric,421+i),legs=tailor(T,fabric,871+i);
       buildFace(face,n.id);uniform(torso,n.id);boots(legs,n.id);
       const person=new T.Group(),chest=new T.Group(),head=new T.Group();

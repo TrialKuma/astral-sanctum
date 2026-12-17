@@ -54,7 +54,7 @@ function generateScenery(){
 }
 
 async function prepareScenery(){
-  if(window.Grande?.region)return {groups:[],props:[],guides:[]};
+  if(window.Grande?.region&&!globalThis.GrandeWorld)return {groups:[],props:[],guides:[]};
   if(typeof Worker==="undefined")return generateScenery().landscape;
   let worker,url;
   try{
@@ -64,7 +64,7 @@ async function prepareScenery(){
         self.CoastTables=makeCoastTables();self.GrandeData=data.tables;self.GrandeRoutes=data.routes;
         self.Grande=makeCampaign(data.hero);
         self.GrandeCity=makeGuild();
-        Coast=buildCoastChart();
+        Coast=buildCoastChart(data.extensions);
         CoastArt=makeCoastArt();
         const result=generateScenery(),transfers=[];
         for(const group of result.landscape.groups)for(const a of Object.values(group))
@@ -77,7 +77,8 @@ async function prepareScenery(){
       worker.onmessage=e=>resolve(e.data);
       worker.onerror=e=>{e.preventDefault();reject(new Error(e.message));};
       worker.onmessageerror=reject;
-      worker.postMessage({hero:Grande.hero,tables:GrandeData,routes:GrandeRoutes});
+      worker.postMessage({hero:Grande.hero,tables:GrandeData,routes:GrandeRoutes,
+        extensions:globalThis.GrandeWorld?.scenery(Coast)});
     });
     Coast.clearObstacles();
     for(const [x,z,r] of obstacles)Coast.addObstacle(x,z,r);

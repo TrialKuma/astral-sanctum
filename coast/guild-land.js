@@ -456,6 +456,7 @@ function makeGuildLand(T,world,plan,api){
 
   // Neighbouring patches use identical height samples, including one guard
   // row for normals. Streets and the three stair landings meet on whole metres.
+  const college=globalThis.GrandeWorld?.get("plorant");
   function surface(x0,z0,cols,rows,step){
     const g=new T.BufferGeometry(),width=cols+1,total=width*(rows+1);
     const pos=new Float32Array(total*3),normal=new Float32Array(total*3);
@@ -465,6 +466,14 @@ function makeGuildLand(T,world,plan,api){
     {
       const x=x0+step*i,z=z0+step*j;
       let level=plan.height(x,z)-.016;
+      if(college&&x< -350&&z>80){
+        // Excavate a bed beneath the neighbouring plateau, including its
+        // sunken mine. Only the non-walkable fringe of the valley overlaps.
+        const dx=x+Grande.guildX-college.x,dz=z-college.z;
+        const d=Math.hypot(dx/college.rx,dz/college.rz);
+        const cut=max(0,min(1,(1.16-d)/.14));
+        level-=(level+4)*cut*cut*(3-2*cut);
+      }
       if(x>445){
         // The inland plateau reaches the South Ebisdo causeway. Only its
         // eastern margin drops into coastal water, beyond the walkable edge.

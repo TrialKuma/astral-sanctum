@@ -465,7 +465,8 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   const cfg=book&&GrandeData.formulas,perks=book?.perks||{};
   const star=k=>book?.stars[k]?.[0]||0;
   const grade=(key,n)=>cfg?CoastTables.rating(key,n,cfg):0;
-  const law=state.player&&window.Grande?.region?.fieldLaw?.(state.player);
+  const area=globalThis.GrandeWorld?GrandeWorld.at(state.player):window.Grande?.region;
+  const law=state.player&&area?.fieldLaw?.(state.player);
   const st={law,weapon,rows,modifiers,redRate:formula.redRate/100,goldRate:combat.goldRate/100,
     rounding:formula.rounding,minDamage:formula.minDamage};
   const item=(key,value,per)=>({name:Coast.resources[key].name+" × "+bag[key],value,per});

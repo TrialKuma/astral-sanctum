@@ -164,6 +164,7 @@ function makeGuildFrontier(plan) {
       walls.push([x,z,size,size,0]);
     }
   }
+  const plantStart=walls.length;
   // Layered spurs at the edge of the valley, broken by pockets of woodland.
   for(let x=-rx-72;x<rx+72;x+=18)for(let z=-rz-72;z<rz+72;z+=18) {
     const cx=x+rng()*18,cz=z+rng()*18,q=hypot(cx/rx,cz/rz);
@@ -189,6 +190,14 @@ function makeGuildFrontier(plan) {
       const a=TAU*j/16+.2*rng(),d=14+rng()*14;
       plant(cx+d*sin(a),cz+d*cos(a),5+rng()*4,j%3?"pine":"gold");
     }
+  }
+
+  // Trim only the pass after the seeded survey. Regenerating the forest would
+  // move trees onto existing encounters and invalidate their approach paths.
+  if(globalThis.GrandeWorld){
+    const inPass=(x,z)=>x< -300&&x> -445&&abs(z-212+(x+302)*22/140)<12;
+    for(const row of districts.values())row.nodes=row.nodes.filter(([x,z])=>!inPass(x,z));
+    for(let j=walls.length-1;j>=plantStart;j--)if(inPass(...walls[j]))walls.splice(j,1);
   }
 
   // The atlas uses small offline reductions of the same tree and stone scans.

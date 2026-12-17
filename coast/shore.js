@@ -298,7 +298,8 @@ function makeShoreHUD(view){
       const priority=keepVitals(m,nearest)||m===target||!!m.group&&dist2<38*38;
       if((!priority&&dist2>38*38)||!game.available(m))continue;
       const a=m.site;
-      const vitals=window.GrandeRegion?.combat?.vitals?.(m);
+      const combat=(globalThis.GrandeWorld?GrandeWorld.get(a.home):window.GrandeRegion)?.combat;
+      const vitals=combat?.vitals?.(m);
       const pt=project(m,vitals?.labelHeight??pinHeight(a));
       if(priority){
         if(!visibleBody(pt,project(m,0),w,h,Math.max(4,px*a.size*.6)))continue;
@@ -308,10 +309,10 @@ function makeShoreHUD(view){
         if(dock.some(([x,y,b,c])=>Math.abs(x-pt.x)<b+(a.resource?34:58)&&Math.abs(y-(pt.y-22))<c+21))continue;
       }
       // Keep the order stable across weapon swaps and target changes.
-      list.push({m,a,pt,vitals,priority,order:priority?(m.group?-1:-2):dist2});
+      list.push({m,a,pt,vitals,combat,priority,order:priority?(m.group?-1:-2):dist2});
     }
     const announced=new Set();
-    for(const {m,a,pt,vitals,priority} of list.sort((l,r)=>l.order-r.order)){
+    for(const {m,a,pt,vitals,combat,priority} of list.sort((l,r)=>l.order-r.order)){
       if(!pins.has(m))pins.set(m,make(false,a));
       const t=pins.get(m),el=t.node;
       el.dataset.mob=a.id;
@@ -369,7 +370,7 @@ function makeShoreHUD(view){
         el.classList.toggle("defended",!m.broken&&stat.enemyDefense>0);
       }
       const info=m.warn?(m.warn.label||({charge:"冲锋",slam:"重砸"}[a.special]||"齐射")+" !"):
-        (window.GrandeRegion?.combat?.status?.(m)||(m.broken&&(!pack||m===target)?"BREAK "+m.broken.toFixed(1):""));
+        (combat?.status?.(m)||(m.broken&&(!pack||m===target)?"BREAK "+m.broken.toFixed(1):""));
       t.label.hidden=!info;put(t.label,info);
       el.classList.toggle("danger",!!m.warn);
       if(pack){
@@ -461,7 +462,8 @@ function makeShoreHUD(view){
     const dir=by("bearing"),goal=s.tracked||s.guide;
     dir.hidden=!goal||seen.has(goal)||!!s.aim||Math.hypot(goal.x-p.x,goal.z-p.z)<6;
     if(!dir.hidden){
-      const bend=window.GrandeRegion?GrandeRegion.waypoint?.(p,goal):window.GrandeCity?.waypoint(p,goal);
+      const area=globalThis.GrandeWorld?GrandeWorld.at(p):window.GrandeRegion;
+      const bend=area?area.waypoint?.(p,goal):window.GrandeCity?.waypoint(p,goal);
       const dx=(bend||goal).x-p.x,dz=(bend||goal).z-p.z;
       dir.firstElementChild.style.transform="rotate("+view.bearing(dx,dz)+"rad)";
       // The next bend supplies a direction only. A partial leg is never the target distance.

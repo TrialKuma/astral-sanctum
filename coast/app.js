@@ -16,27 +16,16 @@
   const region=Grande.region;
   const sound=BattleSound.create(by("combat-audio"),{automatic:true});
   const music=CoastMusic.create(by("music-audio"),sound.context);
-  document.title=region?Grande.title+" · "+region.name+" | 格朗德":(Grande.ric?"雷克老板 · 联合工会":"尼布斯拉姆 · 南埃比斯度")+" | 格朗德";
-  by("spell-link").href=Grande.pageLink("vfx");
-  // Carry the character sheet across atlas links. World events stay local.
-  const atlasBook=by("expedition-list");
-  for(const [id,name] of [["","返回主线"],["plorant","博洛伦"],["north-ebisdo","北埃比斯度"]]){
-    if(id===(region?.id||""))continue;
-    const link=document.createElement("a"),u=new URL(location.href);
-    if(id)u.searchParams.set("region",id);else u.searchParams.delete("region");
-    u.searchParams.delete("visit");u.hash="";
-    u.searchParams.set("hero",!id&&Grande.haart?"knibbs":Grande.hero);
-    u.searchParams.set("travel","1");
-    link.href=u.href;link.textContent=name;link.dataset.book=id||"main";
-    link.addEventListener("click",()=>ordinaryGame.save(true));
-    atlasBook.append(link);
-  }
-  if(!Grande.haart){
-    const start=document.createElement("a"),url=new URL(location.href);
-    url.searchParams.set("hero","haart");url.searchParams.set("region","plorant");
-    url.searchParams.delete("visit");url.searchParams.delete("travel");
-    start.href=url.href;start.textContent="哈特蒙斯序章";
-    atlasBook.append(start);
+  let shownZone;
+  function updateRegion(){
+    const id=game.zone();
+    if(id===shownZone)return;
+    shownZone=id;
+    const local=globalThis.GrandeWorld?GrandeWorld.get(id):region;
+    const name=id==="guild"?"联合工会":Coast.byId.get(id).name;
+    document.title=game.gm?"GM 调试台 · 格朗德":Grande.title+" · "+name+" | 格朗德";
+    by("bestiary-link").href=Grande.pageLink("bestiary",Grande.hero,local||null)+"&detail="+detail;
+    by("spell-link").href=Grande.pageLink("vfx");
   }
   const heroView=by("hero-view"),heroOptions=by("hero-options");
   function chooseHero(){
@@ -76,10 +65,10 @@
       preferred=localStorage.getItem(key);
     }catch{}
     detail=[requested,preferred].find(q=>q==="full"||q==="light")||(desktop?"full":"light");
-    by("bestiary-link").href=Grande.pageLink("bestiary")+"&detail="+detail;
-    const zoneName=Coast.byId.get(Grande.home).name;
-    by("loading").textContent="正在载入角色与"+zoneName+"地形…";
     game=Expedition.create();
+    updateRegion();
+    const zoneName=Coast.byId.get(game.zone()).name;
+    by("loading").textContent="正在载入角色与"+zoneName+"地形…";
     const guild=guildModels(window.RiftFileThree,detail),inland=game.zone()==="guild";
     // Location links use only the separate preview save, never a campaign slot.
     const visit=new URLSearchParams(location.search).get("visit");
@@ -99,10 +88,11 @@
         if(Coast.walkable(pt.x,pt.z)&&Coast.clear(pt,a)){Object.assign(game.state.player,pt);break;}
       }
     }
-    const [library,landscape]=await Promise.all([loadCoastLibrary(true,true,detail,inland||!!region),prepareScenery(),
-      region?.prepare?.(window.RiftFileThree,detail,game),
+    const arrival=globalThis.GrandeWorld?GrandeWorld.get(game.zone()):region;
+    const [library,landscape]=await Promise.all([loadCoastLibrary(true,true,detail,inland||!!arrival),prepareScenery(),
+      arrival?.prepare?.(window.RiftFileThree,detail,game),
       inland?guild.prepare(GrandeCity.modelsNear(game.state.player.x-Grande.guildX,game.state.player.z,visit?69:22,visit?100:34)):null]);
-    library.guild=guild;
+    library.guild=guild;library.arrival=arrival;
     performance.mark("grande-assets-ready");
     by("loading").textContent="正在绘制"+zoneName+"…";
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -116,7 +106,7 @@
 
   const shore=makeShoreHUD(view);
   const minimap=makeMinimap(by("mini-map"),view);
-  const ordinaryGame = game, ordinaryTitle = document.title;
+  const ordinaryGame = game;
   let s = game.state, p = s.player, trialGame = null, ordinaryAtlas = null, gmUI;
   let initialProfile = CoastTuning.load(), gmRedraw = false;
   let selected = Coast.district(p.x, p.z).id, atlas = false, stick = null, cardPointer = null, msgUntil = 0, bannerUntil = 0, uiAt = 0;
@@ -192,7 +182,7 @@
     button.dataset.region = island.id;
     button.style.setProperty("--isle-color", island.id === "port" ? "#c6d9b6" : resource.color);
     button.innerHTML = `<span class="zone-glyph" aria-hidden="true">${island.icon}</span>
-      <span class="zone-copy"><strong>${island.name}</strong><small>${island.id==="port"?"潮鸣浅滩":island.id==="guild"?"联合工会":region?.id===island.id?(Coast.waypoints.find(w=>w.camp)?.name||"") :resource.name}</small></span><span class="zone-state"></span>`;
+      <span class="zone-copy"><strong>${island.name}</strong><small>${island.id==="port"?"潮鸣浅滩":island.id==="guild"?"联合工会":island.survey||region?.id===island.id?(Coast.waypoints.find(w=>w.home===island.id)?.name||"") :resource.name}</small></span><span class="zone-state"></span>`;
     by("zone-list").append(button);
   }
 
@@ -304,7 +294,6 @@
     s.localAtlas=local;
     const island=Coast.byId.get(s.localZone);
     by("sail").textContent=local?"世界地图":"当地猎物";
-    atlasBook.hidden=local;
     by("zone-list").hidden=local;by("hunt-list").hidden=!local;
     by("tab-zones").textContent=local?"当地猎物":"世界地图";
     document.querySelector(".masthead h1").textContent=local?island.name:"格朗德";
@@ -811,7 +800,7 @@
     game.state.running=false;
     game=next; s=game.state; p=s.player;
     window.__COAST_GAME__=game;
-    document.title=game.gm?"GM 调试台 · 格朗德":ordinaryTitle;
+    shownZone=null;updateRegion();
     lastInventory=null;orbSerial=-1;
     uiAt=msgUntil=bannerUntil=0;
     by("status-msg").textContent=""; by("awakening-banner").hidden=true;
@@ -908,6 +897,11 @@
       }
     }
     if (!document.hidden&&!settings.open&&!resetView.open&&!heroView.open&&!buildView.open&&!lab.isOpen&&!tablesLab.isOpen) {
+      const waiting=!atlas&&view.waiting(p);
+      if(waiting){
+        by("loading").hidden=false;by("loading").textContent=waiting;
+        requestAnimationFrame(frame);return;
+      }
       if (s.running) {
         let rem = dt;
         while (rem > 0.0001) {
@@ -930,6 +924,7 @@
       }
       gmRedraw=false;
       if (!atlas && now > uiAt) {
+        updateRegion();
         if(cardPointer?.moved&&!s.aim)cancelAim();
         hud(now);
         if (gmUI?.isOpen) gmUI.refresh();

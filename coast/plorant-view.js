@@ -91,7 +91,9 @@
         varying vec2 vMetre;
         vec4 insignia(sampler2D painting, vec2 origin, float diameter){
           vec2 uv=(vMetre-origin)*vec2(1.,-1.)/diameter+.5;
-          return texture2D(painting,uv);
+          vec4 pigment=texture2D(painting,uv);
+          pigment.a*=1.-smoothstep(.487,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
+          return pigment;
         }\n`+s.fragmentShader.replace("#include <map_fragment>",`
           vec2 at=vMetre;
           vec3 road=texture2D(plan,at/vec2(480.,420.)+.5).rgb;
@@ -469,7 +471,7 @@
       sweep(frame);
       const h=renderer.domElement.height;
       lanterns(atlas,h);
-      const boss=s.mobs[0];
+      const boss=s.mobs.find(m=>m.site.id===r.gate);
       const outbreak=boss?.crystal?.mist&&boss.aggressive?1.53:1;
       haze(atlas,(1-.93*high-.25*market)*outbreak,h,x,z,low);
     }};

@@ -10,13 +10,16 @@ const grandeAsset=(()=>{
       if((id==="haart"||id==="haart-field")&&/^https?:$/.test(window.location?.protocol))tag.src+="?v=12d";
       const load=new Promise((resolve,reject)=>{
         tag.onload=resolve;
-        tag.onerror=()=>reject(new Error("角色资源缺失 "+id));
+        tag.onerror=()=>{
+          pending.delete(id);tag.remove();
+          reject(new Error("资源未能载入 "+id));
+        };
       });
       pending.set(id,load);
       document.head.append(tag);
     }
     if(!window[key])await pending.get(id);
-    if(!window[key])throw new Error("角色资源未就绪 "+key);
+    if(!window[key]){pending.delete(id);throw new Error("资源未就绪 "+key);}
     return window[key];
   };
 })();

@@ -39,17 +39,20 @@ const Expedition = (() => {
   function create({trialProfile,previewState,emptyBag=false}={}) {
     let rules=CoastBalance.live;
     const weapons=CoastBalance.weapons();
-    const region=campaign?.region,mechanics=region?.combat;
+    const atlas=globalThis.GrandeWorld,region=atlas?null:campaign?.region;
+    const regionAt=p=>atlas?.at(p)||region;
+    const mechanics=m=>(atlas?.get(m.site.home)||region)?.combat;
     const trial=trialProfile!==undefined;
     const profile=trial?CoastTuning.validate(trialProfile):CoastTuning.defaults();
     // The F3 preview uses the same build as the calculator. Hydration copies only
     // investments and bag amounts, never live objects, story, materials or daily uses.
     const saved=trial?{bag:emptyBag?{}:previewState?.bag||profile.bag,worldTier:previewState?.worldTier||profile.worldTier,
-      cards:previewState?.cards,forge:previewState?.forge}:read(storeKey);
+      cards:previewState?.cards,forge:previewState?.forge}:
+      atlas?atlas.resume(campaign,read,GrandeProgression.dayKey()):read(storeKey);
     // Newer linked journals contribute only the same hero's portable data.
     // Daily charges, story flags, beacons, camp and pending drops stay on their map.
     let linked=!!(campaign&&!trial&&(campaign.crossing||saved.linked));
-    if(linked){
+    if(linked&&!atlas){
       let newest=saved;
       for(const key of campaign.saveKeys(false)){
         const other=read(key);
@@ -101,10 +104,12 @@ const Expedition = (() => {
     if(campaign)for(const id of Object.keys(weapons)){
       if(journal?saved.forged?.[id]===true:Coast.sites.some(site=>site.weapon===id&&defeated[site.id]))forged[id]=true;
     }
+    const origin=campaign&&!trial?(saved.origin||campaign.home):null;
+    const dualStart=region||atlas?.get(origin);
     const ownsWeapon=id=>Object.hasOwn(weapons,id)&&(id===primary||trial||
-      (campaign?!!(forged[id]||((inherited||campaign.kit||region)&&id===campaign.secondary)):Coast.sites.some(site=>site.weapon===id&&defeated[site.id])));
+      (campaign?!!(forged[id]||((inherited||campaign.kit||dualStart)&&id===campaign.secondary)):Coast.sites.some(site=>site.weapon===id&&defeated[site.id])));
     const state={
-      origin:campaign&&!trial?(saved.origin||campaign.home):null,
+      origin,
       forged,day,story:saved.story||{},drawBag:saved.drawBag||{key:"",beads:[]},
       inheritedSeal:inherited,weapon:ownsWeapon(saved.weapon)?saved.weapon:primary,hitstop:0,orbSerial:0,
       stage:start,deck,slots,firstBreak:!!saved.firstBreak,guideTime:0,burst:null,
@@ -165,7 +170,7 @@ const Expedition = (() => {
     }
     let cached,cacheKey;
     function stats(){
-      const key=[state.player&&region?.fieldLaw?.(state.player),state.weapon,!!state.player?.domain,state.player?.hasteTime>0,state.player?.haste,state.worldTier,state.stage,...Object.values(bag)].join("/");
+      const key=[state.player&&regionAt(state.player)?.fieldLaw?.(state.player),state.weapon,!!state.player?.domain,state.player?.hasteTime>0,state.player?.haste,state.worldTier,state.stage,...Object.values(bag)].join("/");
       if(key!==cacheKey){
         cached=coastSheet(profile,state,activeWeapon(),rules);cacheKey=key;
       }
@@ -182,6 +187,9 @@ const Expedition = (() => {
       if(p.shotCd&&!p.swing?.pending)p.shotCd=Math.min(p.shotCd,after.attackInterval);
       p.rollCd=Math.min(p.rollCd,after.rollCooldown);
       const tierChanged=previous.world.hpFactor!==rules.world.hpFactor||previous.world.poiseRate!==rules.world.poiseRate;
+      const reform=fromTables&&mobs.some(m=>!m.member&&(
+        (Coast.bySite.get(m.site.id)?.count||1)!==(m.group?.length||1)||
+        Coast.bySite.get(m.site.id)?.formation!==m.site.formation));
       for(const m of mobs){
         const old=m.site;
         const original=fromTables&&campaign&&!old.resource?Coast.bySite.get(old.id):null;
@@ -206,8 +214,7 @@ const Expedition = (() => {
         }
       }
       if(fromTables){
-        if(mobs.some(m=>!m.member&&(Coast.bySite.get(m.site.id)?.count||1)!==(m.group?.length||1)
-          ||!m.member&&Coast.bySite.get(m.site.id)?.formation!==m.site.formation))assembleGroups(true);
+        if(reform)assembleGroups(true);
         career?.reconcile();
       }
     }
@@ -216,7 +223,7 @@ const Expedition = (() => {
     const zone=()=>Coast.district(p.x,p.z).id;
     const opened=()=>seals.every(site=>defeated[site.id]>0);
     const canTravel=id=>Coast.zones[id]<=state.stage&&(id!=="star"||opened())&&
-      (!campaign||trial||id===campaign.home||!!defeated[campaign.gate]);
+      (!campaign||trial||!!defeated[campaign.gate]||(atlas?atlas.connected(id,origin,campaign.hero):id===campaign.home));
     const canDrive=e=>state.fallenAt==null&&trial&&flags.legacyDrive&&elementNames.includes(e);
     const reachable=m=>m.site.zone<=state.stage&&(!campaign||trial||canTravel(m.site.home));
     const available=m=>!m.dead&&reachable(m);
@@ -313,12 +320,13 @@ const Expedition = (() => {
       m.spiral = 0;
       m.wave=0;
       m.warn = null;
-      if(m.site.regionSite)mechanics?.reset?.(m);
+      if(m.site.regionSite)mechanics(m)?.reset?.(m);
     }
 
     const encounter={state,p,fx,bullet,hurt,move,stats,news,dist};
     const mobs = state.mobs = Coast.sites.map((site, i) => {
-      const m = { site:CoastBalance.site(site,rules), phase:site.phase??i*.97, dead:false, dir:i*2.1 };
+      const ordinal=site.surveyIndex??i;
+      const m = { site:CoastBalance.site(site,rules), phase:site.phase??ordinal*.97, dead:false, dir:ordinal*2.1 };
       resetMob(m);
       if(inherited&&m.site.weapon===campaign.secondary)delete m.site.weapon;
       const offline=campaign&&saved.savedAt?Math.max(0,(Date.now()-saved.savedAt)/1000):0;
@@ -365,7 +373,7 @@ const Expedition = (() => {
         let space=Infinity;
         for(const m of head.group)space=Math.min(space,dist(m.site,q));
         const value=Math.min(space,gap)-ring*.19-turn*.046;
-        if(value<=score||!Coast.walkable(q.x,q.z,true)||region&&!Coast.clear(base,q))continue;
+        if(value<=score||!Coast.walkable(q.x,q.z,true)||base.regionSite&&!Coast.clear(base,q))continue;
         if(base.home==="guild"&&globalThis.GrandeCity?.clear&&!GrandeCity.clear(base.x-campaign.guildX,base.z,q.x-campaign.guildX,q.z))continue;
         best=q;score=value;
         if(space>=gap*.89)break;
@@ -388,7 +396,7 @@ const Expedition = (() => {
         head.site=memberStats(raw,0);resetMob(head);
         for(let k=1;k<n;k++){
           const site=memberStats(raw,k);
-          placeMate(head,site,i,k);
+          placeMate(head,site,base.surveyIndex??i,k);
           const child={site,member:k,group:head.group,phase:head.phase+k*1.19,dir:head.dir+k,
             remaining:head.remaining,used:head.used,dead:head.dead};
           resetMob(child);mobs.push(child);head.group.push(child);
@@ -421,7 +429,7 @@ const Expedition = (() => {
         if(remaining&&m.remaining!==charges)remaining[id]=m.remaining;
       }
       try{localStorage.setItem(storeKey,JSON.stringify({...career?.snapshot(),bag,linked,origin:state.origin,defeated:won,respawn,remaining,deck:state.deck,
-        savedAt:Date.now(),inheritedSeal:inherited,story:state.story,drawBag:state.drawBag,
+        savedAt:Date.now(),worldSave:atlas?1:undefined,inheritedSeal:inherited,story:state.story,drawBag:state.drawBag,
         camp:zone(),weapon:state.weapon,orbs:state.orbs,suppressed:state.suppressed,firstBreak:state.firstBreak,
         wholeGrowth:campaign?true:undefined,pending:state.drops.filter(d=>!d.kind&&d.qty>0).map(({source,qty,loot})=>({source,qty,loot})),
         worldTier:state.worldTier,bestHit:state.bestHit}));}catch{}
@@ -571,7 +579,7 @@ const Expedition = (() => {
 
     const inSight=m=>clearShot(p,m);
     function clearShot(from,m){
-      if(region)return Coast.clear(from,m);
+      if(m.site.regionSite)return Coast.clear(from,m);
       if(m.site.home!=="guild"||!globalThis.GrandeCity?.clear)return true;
       const origin=campaign.guildX;
       return GrandeCity.clear(from.x-origin,from.z,m.x-origin,m.z);
@@ -705,7 +713,7 @@ const Expedition = (() => {
       cooldowns[s.id]=state.time+(head.remaining?s.recharge:s.respawn);
       progress(s);
       career?.scatter(head);
-      if(s.regionSite)mechanics?.kill?.(head,encounter);
+      if(s.regionSite)mechanics(head)?.kill?.(head,encounter);
       if(qty){
         // Each member contributes a trail. Only the last arrival carries
         // the group's advertised amount, including when saving mid-flight.
@@ -772,7 +780,7 @@ const Expedition = (() => {
         isBrk=true;
         result=Rift.resolveDamage(st,action,{...options,broken:true});
       }
-      if(m.site.regionSite)mechanics?.beforeHit?.(m,action,result,encounter);
+      if(m.site.regionSite)mechanics(m)?.beforeHit?.(m,action,result,encounter);
       const {damage,attack,elementFactor:mWeak,breakFactor:mBrk,critFactor,superFactor}=result;
       if(trial){
         lastHit={...result,target:m.site.name,source:basic?"普攻":action.name,
@@ -821,7 +829,7 @@ const Expedition = (() => {
         m.readout=number;number.life=Math.min(number.life,.47);number.size=11;
       }
       number.weight=cue.weight;number.side=cue.side;number.y=cue.y;number.skill=cue.i;number.crit=crit;
-      if(m.site.regionSite)mechanics?.afterHit?.(m,action,result,encounter);
+      if(m.site.regionSite)mechanics(m)?.afterHit?.(m,action,result,encounter);
       if(!m.hp){kill(m);return;}
       if(!m.maxSt||m.broken>0)return;
       if(!basic){
@@ -1141,7 +1149,7 @@ const Expedition = (() => {
       const w=m.warn,site=m.site,pat=site.special;
       const a=Math.atan2(w.x-m.x,w.z-m.z);
       m.warn=null;m.step++;
-      if(site.regionSite&&mechanics?.attack?.(m,w,encounter)){
+      if(site.regionSite&&mechanics(m)?.attack?.(m,w,encounter)){
         m.heavyCd=site.heavyCd;
         return;
       }
@@ -1173,7 +1181,7 @@ const Expedition = (() => {
     // This field has a single possible hostile target, the player. Losing
     // that target stops the attack but never respawns the monster.
     function disengage(m){
-      if(m.site.regionSite)mechanics?.disengage?.(m,encounter);
+      if(m.site.regionSite)mechanics(m)?.disengage?.(m,encounter);
       m.aggressive=false;
       m.action=m.warn=m.dash=null;m.windup=0;
       m.returning=dist(m,m.site)>.001;
@@ -1258,7 +1266,7 @@ const Expedition = (() => {
         if(m.returning&&!m.broken&&!m.rooted)returnHome(m,dt);
         return;
       }
-      if(site.regionSite&&mechanics?.tick?.(m,dt,encounter)){
+      if(site.regionSite&&mechanics(m)?.tick?.(m,dt,encounter)){
         if(state.fallenAt==null)state.dangerUntil=Math.max(state.dangerUntil,now);
         return;
       }
@@ -1291,7 +1299,8 @@ const Expedition = (() => {
       if(!inSight(m)){
         // Once engaged, follow the player around the obstruction instead of
         // casting at an invisible target or pushing against a house.
-        const bend=region?region.waypoint?.(m,p):GrandeCity.waypoint(m,p);
+        const area=atlas?.get(site.home)||region;
+        const bend=area?area.waypoint?.(m,p):GrandeCity.waypoint(m,p);
         if(bend){
           const len=Math.hypot(bend.x-m.x,bend.z-m.z);
           const speed=m.slow>0?Math.min(site.moveSpeed,m.slowSpeed):site.moveSpeed;
@@ -1554,7 +1563,9 @@ const Expedition = (() => {
         p.travel += move(p, p.dirX * v, p.dirZ * v);
       }
 
-      region?.current?.(encounter,dt);
+      const local=regionAt(p);
+      if(local?.current)local.current(encounter,dt);
+      else if(state.tide)state.tide=null;
       syncDomain();
       if(state.aim?.dx!==undefined)aimVector(state.aim.dx,state.aim.dz);
       const now=state.time;
@@ -1581,7 +1592,7 @@ const Expedition = (() => {
           const k=q.speed/(dist(p,q)||1);
           q.dx=(p.x-q.x)*k;q.dz=(p.z-q.z)*k;
         }
-        if(region&&!Coast.clear(q,{x:q.x+q.dx*dt,z:q.z+q.dz*dt})){q.life=0;continue;}
+        if((region||atlas)&&!Coast.clear(q,{x:q.x+q.dx*dt,z:q.z+q.dz*dt})){q.life=0;continue;}
         if(q.source?.site.home==="guild"&&globalThis.GrandeCity?.clear){
           const x=q.x-campaign.guildX;
           if(!GrandeCity.clear(x,q.z,x+q.dx*dt,q.z+q.dz*dt)){q.life=0;continue;}
@@ -1745,7 +1756,7 @@ const Expedition = (() => {
       combo(){
         this.clearPractice();
         // An opt-in trial dummy. Resetting the encounter restores the original crab.
-        const m=region?mobs.find(v=>!v.site.resource&&!v.site.leader&&!v.site.isBoss):mobs.find(v=>v.site.id==="dock-salt");
+        const m=regionAt(p)?mobs.find(v=>v.site.home===zone()&&!v.site.resource&&!v.site.leader&&!v.site.isBoss):mobs.find(v=>v.site.id==="dock-salt");
         if(!m)return false;
         const id=m.site.id;
         this.encounter(id,"reset");this.encounter(id,"locate");this.recover();

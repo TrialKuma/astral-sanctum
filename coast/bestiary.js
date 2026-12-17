@@ -8,7 +8,8 @@
   const origin=region?.name||"格朗德";
   by("collection-name").textContent=origin;
   document.title=origin+" · 猎物图鉴";
-  by("return-to-hunt").href=Grande.pageLink("index")+(params.has("detail")?"&detail="+detail:"");
+  const hero=params.get("hero")==="haart"?"haart":Grande.hero;
+  by("return-to-hunt").href=Grande.pageLink("index",hero)+(params.has("detail")?"&detail="+detail:"");
   by("name").textContent="载入中…";
   if(region){
     // A field guide only needs the rigs. Skip terrain, hero, VFX and the main campaigns.

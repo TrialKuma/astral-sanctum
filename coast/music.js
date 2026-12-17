@@ -24,7 +24,7 @@ const CoastMusic=(()=>{
       inside=GrandeCity.inTavern(x,p.z);
       near=Math.abs(x-36)<5&&Math.abs(p.z-83)<5;
     }else if(zone==="plorant"){
-      const r=Grande.region,height=r.terrace(p.x-r.x,p.z-r.z);
+      const r=globalThis.GrandeWorld?.get(zone)||Grande.region,height=r.terrace(p.x-r.x,p.z-r.z);
       inside=height>=.62;
       near=height>=.35;
     }else if(boss&&!boss.dead){

@@ -1,5 +1,5 @@
 "use strict";
-function buildCoastChart(){
+function buildCoastChart(scenery){
   const tau = Math.PI * 2;
   // Shore radii run clockwise from east. Each district has its own headlands,
   // sheltered inlet, high ground and foot trail in local metre coordinates.
@@ -48,13 +48,15 @@ function buildCoastChart(){
   ];
   const campaign=globalThis.Grande;
   campaign?.islands(islands);
+  const atlas=globalThis.GrandeWorld;
+  islands.push(...(scenery?.islands||atlas?.islands()||[]));
   const byId = new Map(islands.map((island, index) => {
     island.seed = index * 7 + 3;
     island.label = [island.x, island.z + 3];
     return [island.id, island];
   }));
   function radius(i, a) {
-    if(i.id==="guild")return 1;
+    if(i.id==="guild"||i.survey)return 1;
     const n = i.shore.length, u = ((a / tau + 1) % 1) * n;
     const j = Math.floor(u) % n, f = u - Math.floor(u), t = f*f*(3-2*f);
     return i.shore[j] * (1-t) + i.shore[(j+1)%n] * t + .025*Math.sin(7*a+i.seed) + .017*Math.sin(13*a+i.seed);
@@ -68,7 +70,9 @@ function buildCoastChart(){
     return Math.hypot(dx,dz)/radius(i,Math.atan2(dz,dx));
   }
   function land(x,z) {
-    return islands.find(i => Math.abs(i.x-x)<i.rx*1.25 && Math.abs(i.z-z)<i.rz*1.25 && norm(i,x,z)<.993);
+    return islands.find(i=>i.survey?
+      Math.abs(i.x-x)<i.rx&&Math.abs(i.z-z)<i.rz&&(i.survey===true||i.survey.contains(x-i.x,z-i.z)):
+      Math.abs(i.x-x)<i.rx*1.25&&Math.abs(i.z-z)<i.rz*1.25&&norm(i,x,z)<.993);
   }
   const pools={
     port:[[-32,10,10,4.8,-.24],[29,5,8.2,4.1,.04],[18,-26,7,9,.4],[-39,-21,8.5,4.8,-.1]],
@@ -85,6 +89,7 @@ function buildCoastChart(){
   function smooth(a,b,x) {const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
   function quarry(x,z){const i=byId.get("bell");return Math.hypot((x-i.x+12)/16,(z-i.z-2)/10);}
   function height(i,x,z) {
+    if(i.survey)return i.survey.height?.(x-i.x,z-i.z)??.38;
     if(i.id==="guild")return globalThis.GrandeCity?.height(x-i.x,z-i.z)??1.54;
     const dx=x-i.x, dz=z-i.z, [hx,hz,peak,spread]=i.hill;
     const inland=Math.min(1,Math.max(0,(1-norm(i,x,z))*3.4));
@@ -144,6 +149,7 @@ function buildCoastChart(){
     }
     return makeDeck(from,to,name,style,width,points,height(src,...a),height(dest,...b));
   });
+  bridges.push(...(scenery?.bridges||atlas?.connect(byId,makeDeck,height)||[]));
   const piers=[["port","长明渡埠头",1.46,3.7],["reed","芦花埠",.70,3.1],["tide","潮仪下埠",.75,3.0]].map(([id,name,angle,width])=>{
     const island=byId.get(id),a=outline(island,angle,.86),b=outline(island,angle,1.22);
     const tip=[b[0]+6.8,b[1]+2.3];
@@ -151,6 +157,10 @@ function buildCoastChart(){
   });
   const decks=[...bridges,...piers];
   function deckHeight(b,t) {
+    if(b.levels){
+      const u=Math.max(0,Math.min(1,t))*(b.levels.length-1),j=Math.min(Math.floor(u),b.levels.length-2);
+      return b.levels[j]+(b.levels[j+1]-b.levels[j])*(u-j);
+    }
     const rise=b.style==="stone"||b.gate?1.45:b.style==="rope"?-.65:b.style==="pier"?0:.22;
     return b.startY*(1-t)+b.endY*t+.14+rise*Math.sin(Math.PI*t);
   }
@@ -191,6 +201,7 @@ function buildCoastChart(){
     if(d?.b.gate&&!open&&Math.abs(d.t-.5)*d.b.length<1.6)return false;
     if(!d){
       const i=land(x,z);
+      if(i?.survey)return !i.survey.blocked?.(x-i.x,z-i.z);
       if(!i || i.id==="guild"&&globalThis.GrandeCity?.blocked(x-i.x,z-i.z) || (pools[i.id]||[]).some(p=>basin(i,p,x,z)<1.02))return false;
     }
     return !(cells.get(cellKey(x,z))||[]).some(o=>(x-o[0])**2+(z-o[1])**2<o[2]**2);
@@ -205,6 +216,7 @@ function buildCoastChart(){
     for(const b of decks.filter(b=>b.from===i.id||b.to===i.id)){
       const end=b.from===i.id?b.a:b.b;
       const near=nodes.reduce((a,v)=>Math.hypot(v[0]-end[0],v[1]-end[1])<Math.hypot(a[0]-end[0],a[1]-end[1])?v:a);
+      if(near[0]===end[0]&&near[1]===end[1])continue;
       roads.push([near,[(near[0]+end[0])/2+1.6,(near[1]+end[1])/2-.7],end]);
     }
     return roads;
@@ -370,7 +382,7 @@ function buildCoastChart(){
     });
   }
   if(campaign)Object.assign(resources,campaign.byReward);
-  if(campaign?.region)return buildExpeditionChart(campaign.region,byId,resources,monsterDefense);
+  if(campaign?.region&&!atlas)return buildExpeditionChart(campaign.region,byId,resources,monsterDefense);
   campaign?.populate(sites,byId,place,plant);
   campaign?.addRoutes(sites,byId);
   const {waypoints,forges}=campaign?.hubs(byId)||{waypoints:[],forges:[]};
@@ -400,11 +412,26 @@ function buildCoastChart(){
       (site.role!=="supply"||site.kind==="brute"||site.zone>1)?site.pattern:null;
   }
   campaign?.applyMonsters(sites);
+  const npcs=[],events=[];
+  for(const r of atlas?.regions.values()||[]){
+    const chapter=buildExpeditionChart(r,byId,resources,monsterDefense);
+    zones[r.id]=1;
+    chapter.sites.forEach((site,j)=>{
+      site.gate=gates.indexOf(site.id)+1;
+      site.surveyIndex=j;
+    });
+    sites.push(...chapter.sites);npcs.push(...chapter.npcs);events.push(...chapter.events);
+    waypoints.push(...chapter.waypoints);forges.push(...chapter.forges);
+  }
+  function clear(a,b){
+    const r=atlas?.at(a)||atlas?.at(b);
+    return !r?.clear||r.clear(a.x-r.x,a.z-r.z,b.x-r.x,b.z-r.z);
+  }
   const warps=Object.fromEntries(islands.map(i=>[i.id,world(i,i.camp)]));
   const [x,z]=warps[campaign?.home||"port"];
   const spawn={x,z};
   const spring={...spawn,radius:2.32};
   return {bySite:new Map(sites.map(s=>[s.id,s])),waypoints,forges,spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
-    radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,walkable,district,paths,approach,pools,basin,quarry};
+    radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,walkable,district,paths,approach,pools,basin,quarry,clear,npcs,events};
 }
 const Coast=buildCoastChart();

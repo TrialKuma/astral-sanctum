@@ -163,28 +163,38 @@
   }
 
   function ocean({T,world,full,clock,atlas}){
+    const joined=!!globalThis.GrandeWorld,approach={value:1};
     const material=new T.ShaderMaterial({
-      uniforms:{time:clock,chart:atlas},
+      transparent:joined,depthWrite:true,
+      uniforms:{time:clock,chart:atlas,approach},
       vertexShader:`
         attribute vec2 survey;
-        varying vec3 inlet;
+        varying vec4 inlet;
         uniform float time,chart;
         void main(){
           vec3 p=position;
           vec2 v=(modelMatrix*vec4(p,1.)).xz;
           p.y+=(sin(v.x*.54+v.y*.87+time*1.93)*.105+
             sin(v.y*.39-v.x*.36+time*1.4)*.08)*(1.-chart);
-          inlet=vec3(v,survey.x);
+          inlet=vec4(v,survey);
           gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
         }`,
       fragmentShader:`
-        varying vec3 inlet;
-        uniform float time,chart;
+        varying vec4 inlet;
+        uniform float time,chart,approach;
         ${noise}
         void main(){
           vec2 q=inlet.xy;
           float k=time*(1.-chart);
           float surface=tide(q*vec2(.23,.49)+vec2(.26,-.19)*k);
+          float alpha=approach;
+          if(inlet.w>0.){
+            // Break up the offshore front without touching inshore waves.
+            float drift=waveNoise(q*.071+vec2(.017,-.012)*k);
+            float front=inlet.w+14.*(drift-.5)+4.*(surface-.5);
+            alpha*=1.-smoothstep(10.,49.,front);
+          }
+          if(alpha<.001)discard;
           float p=tide(q*vec2(.65,1.3)+vec2(surface*1.2,k*.51));
           float bank=inlet.z;
           float shallow=smoothstep(-19.,0.,bank+surface*2.);
@@ -194,13 +204,29 @@
           float undertow=smoothstep(.5,.93,p)*smoothstep(-6.,-.73,bank);
           float glint=pow(p,7.)*1.8;
           water+=vec3(.52,.9,.93)*(.76*foam*surface+.42*undertow+glint+.17*ripple(q*1.66,k));
-          gl_FragColor=vec4(water,1.);
+          gl_FragColor=vec4(water,alpha);
           ${output}
         }`
     });
-    const sea=grid(T,600,480,full?300:180,full?240:144,(x,z)=>[-.13,coast(x-300,z-240)]);
+    const sea=grid(T,600,480,full?300:180,full?240:144,(x,z)=>{
+      x-=300;z-=240;
+      if(!joined)return [-.13,coast(x,z)];
+      // Continue the surveyed shallows past the last valid depth sample.
+      // Keep the moving surface clear of the shared shelf at -1.49 m.
+      const u=max(1-r.rx,min(r.rx-1,x)),v=max(1-r.rz,min(r.rz-1,z));
+      const d=hypot(x-u,z-v);
+      return [-.13-1.1*smooth(5,51,d),max(-40,coast(u,v)-d),d];
+    });
     const surface=new T.Mesh(sea,material);
     surface.name="栈桥下的深海潮汐";surface.position.set(-300,0,-240);world.add(surface);
+    if(!joined)return;
+    // Blend over the opaque sea first so submerged props remain occluded.
+    surface.renderOrder=-2;
+    // The far end of the channel can be on screen as the region streams in.
+    return ({p,atlas})=>{
+      const dx=max(0,abs(p.x-r.x)-r.rx),dz=max(0,abs(p.z-r.z)-r.rz);
+      approach.value=atlas?1:smooth(72,50,hypot(dx,dz));
+    };
   }
 
   // Render the actual pillar meshes through a reflected perspective camera.
@@ -700,7 +726,7 @@
           vec3 fibre=texture2D(neDriftwood,boards).rgb;
           vec3 worn=mix(diffuseColor.rgb,fibre*vec3(1.04,1.,.93),.985);
           float glaze=.5+.5*cos(dot(nePlank.xz,vec2(.53,.31))+1.4*sin(nePlank.x*.77+nePlank.z*.59));
-          float edge=exp(-.35*abs(nePlank.x-${r.x+canals[2][0]}))*(1.-smoothstep(6.,11.,abs(nePlank.z-(${r.z+canals[2][1]}))));
+          float edge=exp(-.35*abs(nePlank.x-(${r.x+canals[2][0]})))*(1.-smoothstep(6.,11.,abs(nePlank.z-(${r.z+canals[2][1]}))));
           worn*=mix(vec3(.68,.78,.82),vec3(1.09,1.15,1.12),glaze);
           worn+=edge*vec3(.008,.19,.23)*(.6+.4*sin(neTime*2.+nePlank.z));
           diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.66,.86,.95),worn,smoothstep(.969,.995,neTop));
@@ -1104,7 +1130,7 @@
       update(frame){
         const {focus,camera,p,t,atlas:map,s}=frame;
         const x=p.x-r.x,z=p.z-r.z;
-        const chief=s.mobs.find(m=>m.site.isBoss);
+        const chief=s.mobs.find(m=>m.site.id===r.gate);
         const danger=smooth(122,172,x)*smooth(-73,-134,z)*(chief?.dead?.44:1);
         const nearby=hypot(x-r.landscape.trade.x,z-r.landscape.trade.z)<5.35;
         traffic.stay+=((nearby?1:0)-traffic.stay)*(1-Math.exp(-min(.1,frame.dt||.016)*4.3));

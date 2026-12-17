@@ -4,7 +4,7 @@
 // Everything below is in local metres. The campaign adds the region's origin once at import.
 globalThis.GrandeRegion = (() => {
   const {abs,atan2,cos,sin,PI,hypot,min,max,round,floor}=Math;
-  const x0=680,z0=350,rx=210,rz=180,tau=2*PI,gate="pl-giant";
+  const [x0,z0]=globalThis.GrandeWorld?.origins.plorant||[680,350],rx=210,rz=180,tau=2*PI,gate="pl-giant";
   const camp=[151,-62],star=[-101,-83],square=[0,-8],pit=[49,93],core=[-122,101];
   const waypoints=[
     ["pl-east","东境紫雾街",155,-65],["pl-bazaar","三陆大集市",22,9],["pl-college","特纳学院",-126,-72],
@@ -401,8 +401,9 @@ globalThis.GrandeRegion = (() => {
   }
   for(let i=0;i<118;i++){
     const a=tau*i/118,x=sin(a)*(rx+3),z=cos(a)*(rz+3),h=depth(x,z);
-    const w=13+random()*11;
-    lot(h>.17?"pillar":"cluster",x,z,w,w*(1.17+random()),w*.92,a,{y:height(x,z)-2.6,variant:i%3});
+    const w=13+random()*11,H=w*(1.17+random());
+    if(globalThis.GrandeWorld&&(i===39||i===40))continue;
+    lot(h>.17?"pillar":"cluster",x,z,w,H,w*.92,a,{y:height(x,z)-2.6,variant:i%3});
   }
   // Compose the arrival street, both public courtyards and the outer altar.
   // The inner 17 m around the giant remain open for dodge and shard patterns.
@@ -805,6 +806,7 @@ globalThis.GrandeRegion = (() => {
     text:"东境的孢子雾遮住了街灯。穿过三陆集市，跟随矿车的灯火走入辉光溶洞。",
     portraitWidth:22,portraitMinHeight:36,landscapeMinHeight:25.5,
     x:x0,z:z0,rx,rz,portrait,camp,trails,gate,sites,waypoints,forges,npcs,events,places,encounters,
-    height,terrace,depth,obstacles,blocked,clear,waypoint,lots,combat
+    height,terrace,depth,obstacles,contains:(x,z)=>!outside(x,z),blocked,clear,waypoint,lots,combat
   };
 })();
+globalThis.GrandeWorld?.register(globalThis.GrandeRegion);

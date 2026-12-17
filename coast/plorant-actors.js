@@ -30,7 +30,7 @@
         art.set(item.name,item);
       }
       return art;
-    })());
+    })().catch(err=>{packed.delete(name);throw err;}));
     return packed.get(name);
   };
   function makeRig(T,model,tint=0xffffff){

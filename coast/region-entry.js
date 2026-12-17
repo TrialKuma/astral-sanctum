@@ -1,13 +1,20 @@
 "use strict";
 
-// Optional expeditions live in separate journal slots. Resolve only known
-// local scripts on first load, including when launched without a web server.
+// Standalone galleries load the selected survey. The main game registers both
+// surveys statically, but only needs Haart's spells when he is the runner.
 (()=>{
   const params=new URLSearchParams(location.search);
   const studio=!!globalThis.document?.body?.hasAttribute?.("data-atelier");
   const key=studio&&params.get("compare")==="1"?"plorant":params.get("region");
   const review=!!globalThis.document?.body?.hasAttribute?.("data-rehearsal");
   const gallery=!!globalThis.document?.body?.hasAttribute?.("data-bestiary");
+  if(globalThis.GrandeWorld){
+    if(params.get("hero")==="haart"||key==="plorant"&&!params.has("hero")){
+      document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
+      document.write('<script src="./coast/vfx/haart.js"><\/script>');
+    }
+    return;
+  }
   if(gallery&&(key==="plorant"||key==="north-ebisdo")){
     document.write('<script src="./vendor/gltf.file.js"><\/script>');
     document.write('<script src="./coast/ric.js"><\/script>');

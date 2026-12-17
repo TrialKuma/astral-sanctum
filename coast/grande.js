@@ -1,11 +1,20 @@
 "use strict";
 
+if(globalThis.GrandeWorld){
+  const q=new URLSearchParams(globalThis.location?.search||"");
+  globalThis.HaartArt=GrandeWorld.get("plorant");
+  globalThis.GrandeRegion=GrandeWorld.get(q.get("region"))||
+    (q.get("hero")==="haart"?globalThis.HaartArt:undefined);
+}
+
 // Physical animation and VFX channels are stable. Card IDs and the order in
 // the player's book belong to the hero, never to the animation channel.
 function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   const destination=globalThis.GrandeRegion?.id;
   const crossing=typeof location!=="undefined"&&new URLSearchParams(location.search).get("travel")==="1";
-  const haart=destination==="plorant"?(!crossing||fromURL==="haart"):destination==="north-ebisdo"&&fromURL==="haart";
+  const joined=!!globalThis.GrandeWorld;
+  const haart=joined?fromURL==="haart"||!fromURL&&destination==="plorant":
+    destination==="plorant"?(!crossing||fromURL==="haart"):destination==="north-ebisdo"&&fromURL==="haart";
   // The combat gallery uses its own flat practice stage, never a region save.
   const region=rehearsal?undefined:globalThis.GrandeRegion;
   const roster=[
@@ -15,7 +24,8 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   ];
   const heroes=["knibbs","ric"];
   const hero=haart?"haart":heroes.includes(fromURL)?fromURL:"knibbs";
-  const ric=hero==="ric",home=region?.id||(ric?"guild":"port"),gate=region?.gate||(ric?"rift":"chime");
+  const ric=hero==="ric",home=region?.id||(ric?"guild":"port");
+  const gate=joined?(haart?"pl-giant":ric?"rift":"chime"):region?.gate||(ric?"rift":"chime");
   const title=roster.find(r=>r.id===hero).name;
   const primary=ric?"blade":"wand",secondary=ric?"spear":"blade";
   // A named playtest can follow both chapters without touching ordinary slots
@@ -25,13 +35,18 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   // defeating any of the quest targets in either campaign save.
   const kit=["dual","full"].includes(loadout)?loadout:"";
   const prefixFor=area=>"astral-grande-v7-"+(area?"region-"+area+"-":"")+(kit?"preview-"+kit+"-":"")+(run?"play-"+run+"-":"");
-  const prefix=prefixFor(region?.id);
-  const slotKey=(id,area=region?.id)=>prefixFor(area)+id+"-save";
+  const primaryArea=id=>id==="haart"?"plorant":"";
+  const prefix=prefixFor(joined?primaryArea(hero):region?.id);
+  const slotKey=(id,area=joined?primaryArea(id):region?.id)=>prefixFor(area)+id+"-save";
   function saveKeys(all){
     const ids=all?[...heroes,"haart"]:[hero];
     return ["","plorant","north-ebisdo"].flatMap(area=>ids.map(id=>slotKey(id,area)));
   }
-  const pageLink=(page,id=hero)=>"./"+page+".html?hero="+id+(crossing?"&travel=1":"")+(region?"&region="+region.id:"")+(run?"&run="+run:"")+(kit?"&kit="+kit:"");
+  function pageLink(page,id=hero,area=region){
+    const visit=crossing||joined&&area&&!haart;
+    return "./"+page+".html?hero="+id+(visit?"&travel=1":"")+(area?"&region="+area.id:"")+
+      (run?"&run="+run:"")+(kit?"&kit="+kit:"");
+  }
   // Resume the selected hero's own journal. An expedition can share a hero's
   // progression across areas, but never borrow the departing hero's save.
   function heroLink(id,trial=false){
@@ -239,7 +254,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     for(const [id,loot,amount] of [["supplies-2","mana",3],["supplies-4","focus",2],["supplies-11","focus",2],
         ["supplies-14","mana",3],["supplies-6","swift",6],["supplies-8","resist",12],["supplies-13","guard",8],
         ["supplies-15","mana",3],["supplies-17","keen",10],["supplies-21","dodge",8]])at(id,{loot,amount});
-    const rewards=ric?{alley:3,stairs:1,rift:5,"east-pack":6,chime:7}:{"west-pack":2,"east-pack":3,chime:5,alley:4,stairs:6,rift:7};
+    const rewards=haart?{}:ric?{alley:3,stairs:1,rift:5,"east-pack":6,chime:7}:{"west-pack":2,"east-pack":3,chime:5,alley:4,stairs:6,rift:7};
     for(const s of sites){
       delete s.unlockSkill;
       if(rewards[s.id]!=null)s.unlockSkill=rewards[s.id];

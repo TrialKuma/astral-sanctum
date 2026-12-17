@@ -322,7 +322,7 @@ function makeCoastArt(){
         ["mill",-9,-46,.14,.86],["mill",-23,-51,.54,.73],["cargo",21,-69,.74,1.13]);
     }
     for(const i of Coast.islands) {
-      if(i.id==="guild")continue;
+      if(i.id==="guild"||i.survey)continue;
       ground(i);
       const details=take(i.id,"trail",i.name+" / paths"), roads=Coast.paths(i),rng=CoastArt.rng(i.seed*9239);
       const foundations=take(i.id,"structure",i.name+" / foundations");

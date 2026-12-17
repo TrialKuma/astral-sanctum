@@ -174,7 +174,7 @@ const CoastFinish=(()=>{
       slots[kind].push({x,y,z,size:size*.84,angle,ink});
     }
     for(const i of Coast.islands){
-      if(i.id==="guild")continue;
+      if(i.id==="guild"||i.survey)continue;
       for(const path of Coast.paths(i)){
         for(let j=1;j<path.length;j++){
           const [x,z]=path[j-1],dx=path[j][0]-x,dz=path[j][1]-z,len=hypot(dx,dz);

@@ -10,7 +10,7 @@ const GrandeProgression=(()=>{
     fire:"火源质核",ice:"冰源质核",earth:"土源质核",wind:"风源质核",dark:"暗源质核"};
   // This journal uses the northern forge and its local scrolls. The same
   // recipes and quantities apply. Neither material can leak into another save.
-  if(globalThis.Grande?.region?.id==="north-ebisdo"){
+  if(!globalThis.GrandeWorld&&globalThis.Grande?.region?.id==="north-ebisdo"){
     money.alloy="高阶武器改造核心";money.scroll="深海术式残卷";
   }
   function coreColor(a){
@@ -100,7 +100,8 @@ const GrandeProgression=(()=>{
     function cardInfo(i){
       if(!valid(i))return null;
       const a=card(s,i),rec=progress[a.id],known=!!s.unlockedSkills[i];
-      const ritual=Coast.sites.find(v=>v.unlockSkill===i);
+      const here=zone();
+      const ritual=Coast.sites.find(v=>v.home===here&&v.unlockSkill===i)||Coast.sites.find(v=>v.unlockSkill===i);
       const source=ritual?ritual.name:"初始术式";
       const up=costs([["scroll",f().scrollBase+f().scrollStep*(a.level-1)],[a.cost[0],f().coreBase+f().coreStep*(a.level-1)]]);
       if(!known||a.level>=a.maxLevel)up.ready=false;
@@ -238,7 +239,7 @@ const GrandeProgression=(()=>{
     function pulse(a,kind){s.relicPulse={x:a.x,z:a.z,kind,time:.8};}
     function collect(d){
       if(d.age<.6||dist(d,p)>f().pickupRadius)return false;
-      if(Coast.region&&!Coast.clear(p,d))return false;
+      if(Coast.clear&&!Coast.clear(p,d))return false;
       if(d.home==="guild"&&globalThis.GrandeCity?.clear&&!GrandeCity.clear(p.x-Grande.guildX,p.z,d.x-Grande.guildX,d.z))return false;
       for(const [k,v] of Object.entries(d.items))mats[k]+=v;
       const i=Rift.index(d.imprint);
@@ -298,7 +299,7 @@ const GrandeProgression=(()=>{
       for(const [dx,dz] of [[-1.59,.43],[1.59,-.43],[.43,1.59],[-.43,-1.59]]){
         const x=a.x+dx,z=a.z+dz;
         if(!Coast.walkable(x,z,true))continue;
-        if(Coast.region&&!Coast.clear(a,{x,z}))continue;
+        if(Coast.clear&&!Coast.clear(a,{x,z}))continue;
         if(a.home==="guild"&&globalThis.GrandeCity?.clear&&!GrandeCity.clear(a.x-Grande.guildX,a.z,x-Grande.guildX,z))continue;
         p.x=x;p.z=z;break;
       }

@@ -7,7 +7,7 @@ function makeMiniChart(){
   tile.width=tile.height=half*2*scale;
   const g=tile.getContext("2d",{alpha:false});
   const water="#163644",ink="#12252e",shore="#729c89",road="#baab81";
-  const r=Coast.region,city=globalThis.GrandeCity;
+  const city=globalThis.GrandeCity;
   const roads=new Map();
   function paintLine(path,width,fill){
     g.beginPath();
@@ -17,7 +17,7 @@ function makeMiniChart(){
   function northGround(i,x,z){
     // The playable shoreline follows the same sampled bed as the tide.
     // Group equal runs in a row so we never have to paint per screen pixel.
-    const {coast,decks}=r.landscape;
+    const {coast,decks}=(i.survey||Coast.region).landscape;
     g.save();g.translate(i.x,i.z);
     const x0=x-i.x-half,z0=z-i.z-half;
     const swatches=[water,"#235060","#547c7d","#39635f"];
@@ -36,7 +36,7 @@ function makeMiniChart(){
     g.restore();
   }
   function terrain(i,x,z){
-    const guild=i.id==="guild",plan=guild&&Grande.plan;
+    const r=i.survey||Coast.region,guild=i.id==="guild",plan=guild&&Grande.plan;
     if(r?.landscape?.coast)northGround(i,x,z);
     else{
       g.beginPath();
