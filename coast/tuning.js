@@ -315,7 +315,8 @@ const CoastBalance = (() => {
     }
     if(s.recharge)fields.push(number("recharge","刷新间隔","秒",s.recharge,.1,86400));
     if(!window.Grande||!s.recharge)fields.push(number("respawn","重生时间","秒",s.respawn,.1,86400));
-    if(s.elite)fields.push(choice("eliteReward","强化材料",s.eliteReward||"skill",{skill:"技能 · 源质核与残卷",metal:"武器 · 锻材"}));
+    if(s.elite)fields.push(choice("eliteReward","强化材料",s.eliteReward||"skill",{skill:"技能 · 源质核与残卷",metal:"武器 · 锻材"}),
+      number("materialSets","每次掉落材料份数","份",s.materialSets??1,1,100,1));
     else fields.push(choice("loot","精华种类",s.loot,lootNames),number("amount","掉落数量","枚",s.amount,0,100000,1));
     group(siteKey(s),s.name,fields);
   }

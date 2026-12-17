@@ -65,6 +65,21 @@ function makeGuild(){
     const next=from.site?(pursuit??=makeGuildGuide(plan,clear)):(route??=makeGuildGuide(plan,clear));
     const bend=next(from.x-origin,from.z,to.x-origin,to.z);
     if(bend)return {...bend,x:bend.x+origin};
+    // A pursuit can round the very end of a facade between two street nodes.
+    // Use a visible corner only if both legs clear the rotated footprint.
+    const x=from.x-origin,z=from.z,u=to.x-origin,v=to.z;
+    if(Math.hypot(x-u,z-v)>12)return;
+    let turn;
+    for(const t of obstacles){
+      if(Math.hypot(x-t.x,z-t.z)>t.w+t.d+12)continue;
+      for(const a of [t.w+.2,-t.w-.2])for(const b of [t.d+.2,-t.d-.2]){
+        const X=t.x+a*t.c+b*t.s,Z=t.z-a*t.s+b*t.c;
+        const distance=Math.hypot(X-x,Z-z)+Math.hypot(X-u,Z-v);
+        if((!turn||distance<turn.distance)&&clear(x,z,X,Z)&&clear(X,Z,u,v))
+          turn={x:X+origin,z:Z,distance};
+      }
+    }
+    return turn;
   }
   for(const [x,z,w,d,,,,yaw] of [...blocks.slice(1),...stalls])footprint(x,z,w,d,yaw);
   for(const rect of frontier?.walls||[])footprint(...rect);
@@ -83,7 +98,7 @@ function makeGuild(){
   function free(x,z,r){
     return !blocked(x,z)&&!pins.some(p=>(p[0]-x)**2+(p[1]-z)**2<(r+2.4)**2);
   }
-  for(const [x,z] of [[28,86],[52,87],[-86,-5],[-54,-9],[-36,7],[-100,-67],[-44,-74],[98,-89],[123,-85],[100,-7],[129,5]]){
+  for(const [x,z] of [[28,86],[54,84],[-86,-5],[-54,-9],[-36,7],[-100,-67],[-44,-74],[98,-89],[123,-85],[100,-7],[129,5]]){
     if(free(x,z,1.2))green.push([x,z]);
   }
   for(const [i,b] of blocks.slice(5).entries()){
@@ -96,8 +111,13 @@ function makeGuild(){
   for(const [x,z] of green)footprint(x,z,1.75,1.75);
   for(const [x,z] of lights)footprint(x,z,.42,.42);
   for(const [x,lo,hi] of flights)for(const side of [-1,1])footprint(x+side*6.25,(lo+hi)/2,.46,lo-hi);
-  const arches=[[-70,78,.95],[-135,65,0]];
-  for(const [x,z,yaw] of arches)for(const side of [-1,1])footprint(x+side*5.16*Math.cos(yaw),z-side*5.16*Math.sin(yaw),2.68,1.84,yaw);
+  // Keep the opening perpendicular to the road between adjacent bends.
+  const arches=[[-70,78,Math.atan2(-12,7)],[-135,65,Math.atan2(9,43)]],archWidth=10.2;
+  for(const [x,z,yaw] of arches)for(const side of [-1,1]){
+    // The entry scan is offset 25 cm in the kit and has unequal jambs.
+    const c=Math.cos(yaw),s=Math.sin(yaw),u=.25+archWidth*(side<0?-.4:.38);
+    footprint(x+u*c-.14*s,z-u*s-.14*c,archWidth*(side<0?.21:.24),1.4,yaw);
+  }
   const modelIds=blocks.map(([x,z,,,,style],j)=>{
     if(typeof style==="string")return style;
     if(x< -85&&z>47)return j%3?"store":"timber";
@@ -617,7 +637,13 @@ function makeGuild(){
       for(const [j,[x,z,w,d,h,style,,yaw]] of blocks.entries()){
         const landmark=typeof style==="string";
         const id=modelIds[j];
-        const drop=Math.min(height(x,z-d*.42),height(x,z+d*.42),height(x,z))-.09;
+        // A rotated facade can be several metres downhill of its centre.
+        // Bury the skirt, preserving the roof height and the original lot.
+        const c=Math.cos(yaw),s=Math.sin(yaw),ground=height(x,z);
+        let drop=ground;
+        for(const u of [-w/2,0,w/2])for(const v of [-d/2,0,d/2])
+          drop=Math.min(drop,height(x+u*c+v*s,z-u*s+v*c));
+        drop-=.09;
         // The centre of the open west bay is at x=36, in line with the carpet.
         if(style==="bar"){
           place(id,doorX+4.8,78,14.4,12.16,9.72,yaw,height(x,z)-.09);
@@ -625,11 +651,11 @@ function makeGuild(){
         }
         const H=style==="clock"?26.7:style==="hall"?19.5:style==="works"?15.1:style==="arcade"?14.6:
           id==="store"?h*.98:id==="stone"?h*1.37:h*1.18;
-        place(id,x,z,w,H+height(x,z)-drop,d,yaw,drop,landmark?0xffffff:washes[j%washes.length],0,j);
+        place(id,x,z,w,H+ground-drop,d,yaw,drop,landmark?0xffffff:washes[j%washes.length],0,j);
       }
       for(const [x,z,w,d,h,type,,a] of stalls)place("stall",x,z,w,h,d,a,height(x,z)-.06,washes[type]);
       for(const [x,z] of carts)place("cart",x,z,4.46,3.16,2.32,0,height(x,z)-.07);
-      for(const [x,z,a] of arches)place("arch",x,z,13.6,9.55,3.64,a,height(x,z)-.07);
+      for(const [x,z,a] of arches)place("arch",x,z,archWidth,8.2,3.2,a,height(x,z)-.07);
       for(const [i,[x,z]] of green.entries()){
         const id=treeId(x,z),cypress=id==="cypress",scale=1+.049*(i%4);
         const w=(cypress?2.08:4.57)*scale,h=(cypress?7.94:5.54)*scale;
@@ -708,28 +734,45 @@ function makeGuild(){
     const shore=u=>Coast.outline(port,-1.34+u*1.05,1.022);
     const world=new T.Group();world.name="南埃比斯度 · 升潮水幕";scene.add(world);
     const timer={value:0};
-    const cols=156,rows=29,coords=[],uv=[],idx=[];
+    // Taper the rising sheet to sea level around both old-island crossings.
+    // Use the curved bridge survey so the channel stays open across the deck.
+    const crossings=Coast.bridges.filter(b=>b.from===port.id&&!b.world);
+    const eyeX=Math.sin(plan.yaw),eyeZ=Math.cos(plan.yaw);
+    function swell(x,z){
+      let space=1;
+      for(const b of crossings)for(const s of b.segments){
+        const dx=x-s.x,dz=z-s.z,t=ease((dx*s.vx+dz*s.vz)/(s.len*s.len));
+        const a=dx-t*s.vx,c=dz-t*s.vz,d=Math.hypot(a,c);
+        // A taller crest on the camera side would hide the far ramp.
+        const bank=a*eyeX+c*eyeZ>0?19:9;
+        space=Math.min(space,ease((d-b.width*.5-3)/bank));
+      }
+      return space*space*(3-2*space);
+    }
+    const cols=156,rows=29,coords=[],uv=[],idx=[],strength=[];
+    const crest=Array.from({length:cols+1},(_,i)=>swell(...shore(i/cols)));
     for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
       const u=i/cols,v=j/rows,k=coords.length/3,[x,z]=shore(u);
       // The water is pulled upwards. Its foot bends gently onto the surface.
       const lip=1-Math.exp(-v*14),back=Math.sin(v*PI)*2.3;
-      coords.push(x+lip*1.2+back*.32,-1.54+21*v*v,z-lip*1.6-back);
-      uv.push(u,v);
+      coords.push(x+lip*1.2+back*.32,-1.54+21*v*v*crest[i],z-lip*1.6-back);
+      uv.push(u,v);strength.push(crest[i]);
       if(i&&j)idx.push(k-cols-2,k-cols-1,k,k-cols-2,k,k-1);
     }
     const geo=new T.BufferGeometry();
     geo.setAttribute("position",new T.Float32BufferAttribute(coords,3));geo.setAttribute("uv",new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);
+    geo.setAttribute("crest",new T.Float32BufferAttribute(strength,1));
     const water=new T.ShaderMaterial({
       side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{age:timer},
-      vertexShader:`uniform float age; varying vec2 vUv;
+      vertexShader:`uniform float age; attribute float crest; varying float flowHeight; varying vec2 vUv;
         void main(){
-          vUv=uv;
+          vUv=uv;flowHeight=crest;
           vec3 p=position;
           p.z+=.38*sin(age*1.23-uv.y*9.+uv.x*52.)+.27*sin(uv.x*122.+age*1.4+uv.y*7.);
-          p.y+=uv.y*uv.y*(1.38*sin(uv.x*61.+age*.8)+.57*cos(uv.x*168.-age));
+          p.y+=uv.y*uv.y*crest*(1.38*sin(uv.x*61.+age*.8)+.57*cos(uv.x*168.-age));
           gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
         }`,
-      fragmentShader:`uniform float age; varying vec2 vUv;
+      fragmentShader:`uniform float age; varying float flowHeight; varying vec2 vUv;
         float hash(vec2 p){
           vec3 c=fract(p.xyx*vec3(.093,.113,.1073)); c+=dot(c,c.yzx+19.2);
           return fract((c.x+c.y)*c.z);
@@ -761,7 +804,7 @@ function makeGuild(){
           float width=.09+.049*sin(187.*u)+.035*cos(63.*u-t);
           col=mix(col,vec3(.102,.023,.23),cut*.53*(1.-smoothstep(.045,.48,split)));
           col=mix(col,vec3(.003,.001,.016),cut*(1.-smoothstep(width,width+.054,split)));
-          float fade=smoothstep(0.,.135,min(u,1.-u))*(1.-smoothstep(.83,1.,v));
+          float fade=smoothstep(.13,.55,flowHeight)*smoothstep(0.,.135,min(u,1.-u))*(1.-smoothstep(.83,1.,v));
           gl_FragColor=vec4(col,fade*clamp(.38+flow*.77+.18*line+foam+.32*cut*(1.-smoothstep(.0,.28,split)),.0,.965));
           #include <colorspace_fragment>
         }`
@@ -773,7 +816,9 @@ function makeGuild(){
     const start=[],seeds=[];
     for(let i=0;i<1180;i++) {
       const u=.06+r()*.88,[x,z]=shore(u);
-      start.push(x+r()*1.6-1,-1.51,z+r()*1.9);seeds.push(r(),r(),r());
+      const depth=crest[Math.round(u*cols)];
+      const X=x+r()*1.6-1,Z=z+r()*1.9,a=r(),b=r(),c=r();
+      if(depth>.3){start.push(X,-1.51,Z);seeds.push(a,b*depth,c);}
     }
     const mist=new T.BufferGeometry();
     mist.setAttribute("position",new T.Float32BufferAttribute(start,3));

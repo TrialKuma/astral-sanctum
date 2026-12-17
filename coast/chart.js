@@ -287,7 +287,7 @@ function buildCoastChart(scenery){
   const zones={port:1,wood:2,bell:3,reed:4,salt:4,tide:4,sail:4,kiln:5,star:5};
   if(campaign)zones.guild=1;
   const gates=[campaign?.gate||"chime","grove-gate","keeper-23","skipper-29"];
-  const sites=placements.map(([type,dx,dz,home],i)=>siteAt(type,type+"-"+i,dx,dz,home));
+  let sites=placements.map(([type,dx,dz,home],i)=>siteAt(type,type+"-"+i,dx,dz,home));
   const harborSite={...siteAt("dockCrab","harbor-bellcrab",5,-9),name:"浅滩巨蟹",role:"shoal",
     hp:360,amount:4,power:11,size:1.68,respawn:16};
   sites.unshift(harborSite);
@@ -384,7 +384,12 @@ function buildCoastChart(scenery){
   if(campaign)Object.assign(resources,campaign.byReward);
   if(campaign?.region&&!atlas)return buildExpeditionChart(campaign.region,byId,resources,monsterDefense);
   campaign?.populate(sites,byId,place,plant);
-  campaign?.addRoutes(sites,byId);
+  // Static art uses the survey, not the changing set of active encounters.
+  const scenerySites=campaign?sites.map(({home,x,z})=>({home,x,z})):undefined;
+  if(campaign){
+    harborSite.sceneryAnchor={x:harborSite.x,z:harborSite.z};
+    sites=campaign.addRoutes(sites,byId);
+  }
   const {waypoints,forges}=campaign?.hubs(byId)||{waypoints:[],forges:[]};
   for(const site of sites){
     site.zone=zones[site.home];site.stage=site.zone;
@@ -431,7 +436,7 @@ function buildCoastChart(scenery){
   const [x,z]=warps[campaign?.home||"port"];
   const spawn={x,z};
   const spring={...spawn,radius:2.32};
-  return {bySite:new Map(sites.map(s=>[s.id,s])),waypoints,forges,spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
+  return {bySite:new Map(sites.map(s=>[s.id,s])),waypoints,forges,spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,scenerySites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
     radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,walkable,district,paths,approach,pools,basin,quarry,clear,npcs,events};
 }
 const Coast=buildCoastChart();

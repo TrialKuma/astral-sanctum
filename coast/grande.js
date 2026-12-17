@@ -7,6 +7,12 @@ if(globalThis.GrandeWorld){
     (q.get("hero")==="haart"?globalThis.HaartArt:undefined);
 }
 
+// The atelier can load a survey before its tables. Resolve all regions once
+// both are available, before building the playable chart or its atlas.
+for(const r of globalThis.GrandeWorld?.regions.values()||(globalThis.GrandeRegion?[GrandeRegion]:[])){
+  r.sites=CoastTables.positionSites(r.sites,globalThis.GrandeRoutes?.[r.id]);
+}
+
 // Physical animation and VFX channels are stable. Card IDs and the order in
 // the player's book belong to the hero, never to the animation channel.
 function makeCampaign(fromURL,runId,loadout,rehearsal=false){
@@ -146,7 +152,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   function populate(sites,byId,place,plant){
     const at=(id,opts)=>Object.assign(sites.find(s=>s.id===id),opts);
     place("west-stag","deer",-47,-10,"supply");
-    // One rotation. Harvest in the forecourt (0–5) + first two hunts = 6 / 30.
+    // Starter rewards are shared by the pier and both branches.
     const harvest=[["salt",1],["bud",2],["salt",1],["bud",3],["salt",2],["salt",1],
       ["dew",1],["salt",2],["bud",1],["salt",1],["dew",1],["salt",2],["bud",1],["bud",1],["salt",1],["bud",1],["salt",1]];
     harvest.forEach(([loot,amount],i)=>{
@@ -160,7 +166,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     at("west-pack",{heavyCd:5,leader:true});
     at("east-pack",{type:"shell",kind:"brute",name:"古礁岩甲兽",leader:true,pattern:"slam",weapon:ric?undefined:"blade"});
     at("chime",{type:"dockCrab",kind:"bellcrab",name:"浅滩镇关兽·鸣钟巨蟹",ranged:false,special:"slam",reach:3.8,heavyCd:4.1,warning:.78,weapon:undefined});
-    // Preserve existing site IDs. The first six pickups stay within a few steps of the pier.
+    // Fixed survey anchors also seed the scenery. Playable positions are set after the survey.
     const pier={"harvest-0":[13.4,93.9],"harvest-1":[19.5,94.6],"harvest-2":[16,87],
       "harvest-3":[10,79],"harvest-4":[24,78],"harvest-5":[3,96],
       "dock-stag":[9,88],"dock-salt":[26,89],"west-pack":[-104,42],"east-pack":[142,24],
@@ -172,7 +178,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
       const [x,z]=pier[site.id]||portPoint([site.x-port.x,site.z-port.z]);
       site.x=port.x+x;site.z=port.z+z;
     }
-    // The central route has 22 supplies, 14 patrols and 4 named encounters.
+    // Local stock, patrols and named encounters.
     const props={
       crate:["封魔晶石货箱","salt"],barrel:["橡木酒桶","salt"],lamp:["源质魔导路灯","bud"],amethyst:["紫晶簇","bud"],canister:["水幕凝露补给罐","dew"]
     };
@@ -234,7 +240,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     cliffs.forEach(([key,type,x,z,loot,amount,elite],i)=>{
       place("cliff-"+key,type,x,z,elite?"reef":"supply",{loot,amount:elite?0:amount,elite:!!elite,
         eliteReward:key==="cliff"?"metal":undefined,
-        materialIndex:i%3,size:elite?1.32:1.02});
+        materialIndex:key==="surf"?0:i%3,size:elite?1.32:1.02});
     });
     // Join the city patrols to the caravan ring, with advanced rewards at the ends.
     const march=[
@@ -247,9 +253,12 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
       ["road","thug",73,228,"dodge",8],["ruins","clock",143,201,"keen",10,true],
       ["camp","hound",221,216,"swift",6]
     ];
-    march.forEach(([key,skin,x,z,loot,amount,elite],i)=>{
+    // Two guild guards share an element. Split the three skill caches by
+    // hero palette so walking here with a different hero still yields all three.
+    const guildCores={copper:2,mine:0,ruins:1};
+    march.forEach(([key,skin,x,z,loot,amount,elite])=>{
       patrol("road-"+key,skin,x,z,{loot,amount,
-        elite:!!elite,eliteReward:key==="pine"?"metal":undefined,materialIndex:key==="copper"?2:i%3,size:elite?1.35:1});
+        elite:!!elite,eliteReward:key==="pine"?"metal":undefined,coreSlot:guildCores[key],size:elite?1.35:1});
     });
     for(const [id,loot,amount] of [["supplies-2","mana",3],["supplies-4","focus",2],["supplies-11","focus",2],
         ["supplies-14","mana",3],["supplies-6","swift",6],["supplies-8","resist",12],["supplies-13","guard",8],
@@ -267,32 +276,25 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
       if(s.elite)s.amount=0;
     }
   }
-  // Each stop reuses the local species mesh and behaviour. Its reward and
-  // save ID belong to the location. No charge, encounter or story flags are shared.
+  // Keep the original journal keys when thinning or reordering the road stops.
   function addRoutes(sites,byId){
     const definitions=globalThis.GrandeRoutes;
-    if(!definitions)return;
+    if(!definitions)return sites;
     const authored=new Map(sites.map(a=>[a.id,a]));
-    for(const home of ["port","guild"]){
-      const island=byId.get(home),group=definitions[home];
-      for(const [id,amount] of Object.entries(group.rates)){
-        const a=authored.get(id);
-        if(!a||a.home!==home||a.elite||!Number.isSafeInteger(amount)||amount<=0)throw Error("点位收益配置无效 · "+id);
-        a.amount=amount;
+    for(const [id,point] of Object.entries(definitions.coast)){
+      if(!point.source)continue;
+      const source=authored.get(point.source),hp=point.durability;
+      if(!source||source.leader||source.elite||source.isBoss||source.unlockSkill!=null||
+        !!source.resource!==(hp!=null)||hp!=null&&(!Number.isSafeInteger(hp)||hp<=0))
+        throw Error("道路点位配置无效 · "+id);
+      const a={...source,id,nearRoute:true};
+      if(a.resource){
+        a.hp=hp;a.size*=.88;
+        if(a.home==="port")a.name=byReward[point.reward?.[0]]?.name||a.name;
       }
-      const prefix=home==="guild"?"lane-g-":"lane-p-";
-      group.points.forEach(([dx,dz,ref,loot,amount,durability],j)=>{
-        const source=authored.get(ref),id=prefix+String(j+1).padStart(3,"0");
-        if(!source||source.home!==home||source.leader||source.elite||source.isBoss||source.unlockSkill!=null||
-          !!source.resource!==(durability>0)||!Number.isFinite(dx+dz)||!Number.isSafeInteger(amount)||amount<=0)throw Error("道路点位配置无效 · "+id);
-        const a={...source,id,x:island.x+dx,z:island.z+dz,loot,amount,nearRoute:true};
-        if(a.resource){
-          a.hp=durability;a.size*=.88;
-          if(home==="port")a.name=byReward[loot]?.name||a.name;
-        }
-        sites.push(a);
-      });
+      sites.push(a);
     }
+    return CoastTables.positionSites(sites,definitions.coast,byId);
   }
   function applyMonsters(sites){
     const rows=GrandeData.monsters;

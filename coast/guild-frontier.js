@@ -195,7 +195,17 @@ function makeGuildFrontier(plan) {
   // Trim only the pass after the seeded survey. Regenerating the forest would
   // move trees onto existing encounters and invalidate their approach paths.
   if(globalThis.GrandeWorld){
-    const inPass=(x,z)=>x< -300&&x> -445&&abs(z-212+(x+302)*22/140)<12;
+    const college=GrandeWorld.get("plorant"),north=GrandeWorld.get("north-ebisdo");
+    function inPass(x,z){
+      // Match the harbour inlet and the seaward slope beyond the west bay.
+      if(north&&x>350&&z< -104&&((x+Grande.guildX-north.x)/north.rx)**4+((z-north.z)/north.rz)**4<2.15)return true;
+      if(x>403&&z>202)return true;
+      if(x>=-300||z<=80)return false;
+      // guild-land cuts this exact ellipse out of the valley. A boulder
+      // sampled on the old hillside would float over the academy approach.
+      if(college&&x< -350&&hypot((x+Grande.guildX-college.x)/college.rx,(z-college.z)/college.rz)<1.16)return true;
+      return x> -445&&abs(z-212+(x+302)*22/140)<12;
+    }
     for(const row of districts.values())row.nodes=row.nodes.filter(([x,z])=>!inPass(x,z));
     for(let j=walls.length-1;j>=plantStart;j--)if(inPass(...walls[j]))walls.splice(j,1);
   }
@@ -212,8 +222,11 @@ function makeGuildFrontier(plan) {
         const name=atlas?(rock?"crag":pine?"pines":"grove"):(rock?"outcrop":pine?"cypress":"elm");
         const tint=rock?[0xeadccd,0xe3e1de,0xd4c2ba]:pine?[0xb3d8ca,0xd8e5cc,0x9cc6ae]:
           type==="gold"?[0xffb157,0xffcc69,0xfed972]:[0xccdaaa,0xf9ebac,0xb8d1a8];
-        const width=r*(rock?1.89:pine?.297:.914);
-        batch.add(name,x,z,width,r*(rock?1.46:1.02),width*(.89+.042*(id%5)),
+        const width=r*(rock?1.89:pine?.297:.914),rise=r*(rock?1.46:1.02);
+        // On the near bank tall spurs project over the viaduct's railing.
+        // Keep their foundations and walking footprints, lower only the crest.
+        const bank=rock&&globalThis.GrandeWorld&&x< -300&&x> -445&&abs(z-212+(x+302)*22/140-20)<8;
+        batch.add(name,x,z,width,bank?min(rise,6.2):rise,width*(.89+.042*(id%5)),
           (id%785)*.008,height(x,z)-r*(rock?.32:.059),tint[id%3]);
       }
       return {group,apply:batch.update};

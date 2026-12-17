@@ -48,7 +48,7 @@ function streamWorld({T,scene,sun,hemi,renderer,library,redraw}){
     try{
       if(!window.GrandeAtlasLOD)await new Promise((resolve,reject)=>{
         const script=document.createElement("script");
-        script.src="./coast/assets/atlas-regions.js?v=12e";
+        script.src="./coast/assets/atlas-regions.js?v=12i";
         script.onload=resolve;script.onerror=reject;document.head.append(script);
       });
       await Promise.all([...stages.values()].map(async({r})=>{

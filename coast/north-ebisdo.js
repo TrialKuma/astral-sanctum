@@ -30,9 +30,8 @@ globalThis.GrandeRegion=(()=>{
     {id:gate,before:["水幕从底下裂开了。那道黑影一直在缺口前巡游。","它张开双翼时，迎着潮头翻滚。翼尖收拢时，留神接连飞来的水刃。"],after:["雨声小下来了。那道裂口后面，似乎还有一片更深的海。"]}
   ];
 
-  // Two oblique strides keep both neighbours on screen at 15° camera yaw,
-  // including where the route runs east-west. The road follows the centre of
-  // each pair of banks. Its stops alternate between the two sides.
+  // Preserve the bank survey for architecture and seed stability. Active
+  // encounters and their individual party offsets come from the route table.
   const legs=[
     [[0,0],[0,-4],[4,-5],[7,-5],[9,-3]],                       // caravan road
     [[9,-3],[13,1],[16,5],[20,11]],                            // suspended quay
@@ -241,29 +240,54 @@ globalThis.GrandeRegion=(()=>{
     }
     return true;
   }
-  const footprints={warehouse:[3.14,2.88],bay:[2.93,2.04],lip:[.9,.91],wagon:[2.08,1.04],stall:[1.75,.87],crane:[1.77,1.49],
-    pillar:[.98,.98],rock:[2.36,1.87],wheel:[3.15,.89]};
+  // Oriented half-extents at walking height, in local metres. Long
+  // overhangs, the hoist boom and the span of a gate stay out of the boxes.
+  const footprints={warehouse:[3.22,2.63],bay:[2.91,1.99],lip:[1.18,1.02],wagon:[2.19,1.04],
+    stall:[1.8,.98],crane:[1.79,1.68],pillar:[1,1],rock:[2.8,1.82],coral:[.57,.48],barrel:[.53,.52]};
   function prop(kind,x,z,yaw=0,scale=1,lift=0,solid=true){
     const h=kind==="sloop"?-.88:height(x,z);
-    decor.push({kind,x,z,y:h+lift,yaw,scale});
-    if(!solid)return;
-    if(kind==="gate")for(const side of [-1,1]){
-      fence(x+side*3.27*scale*cos(yaw),z-side*3.27*scale*sin(yaw),.8*scale,.83*scale,yaw);
+    const item={kind,x,z,y:h+lift,yaw,scale};
+    decor.push(item);
+    const r=footprints[kind],c=cos(yaw),s=sin(yaw);
+    if(kind==="rock"||kind==="pillar"||kind==="wagon"){
+      // Seat the base on the slope. Keep the cart wheels touching on both sides.
+      const w=r[0]*scale,d=r[1]*scale;
+      const y=(u,v)=>height(x+u*c+v*s,z-u*s+v*c);
+      if(kind==="wagon"){
+        item.pitch=Math.atan((y(0,-d)-y(0,d))/(2*d));
+        item.roll=Math.atan((y(w,0)-y(-w,0))/(2*w));
+      }else{
+        item.y=min(item.y,y(w,0),y(-w,0),y(0,d),y(0,-d),
+          y(-w,-d),y(-w,d),y(w,-d),y(w,d))-.035;
+      }
     }
-    const r=footprints[kind];
-    if(r)fence(x,z,r[0]*scale+.25,r[1]*scale+.25,yaw);
+    if(!solid)return item;
+    if(kind==="gate")for(const side of [-1,1]){
+      fence(x+side*3.3*scale*c,z-side*3.3*scale*s,.74*scale+.22,1.01*scale+.22,yaw);
+    }
+    if(kind==="rock"){
+      // The slab narrows at both ends. Leave its four corners open.
+      fence(x,z,r[0]*scale+.13,r[1]*scale+.14,yaw);
+      fence(x,z,2.28*scale+.13,2.45*scale+.12,yaw);
+    }else if(r){
+      const center=kind==="lip"?-.31*scale:0;
+      fence(x+center*c,z-center*s,r[0]*scale+.28,r[1]*scale+.28,yaw);
+    }
+    return item;
   }
-  // Unobstructed street frontages, with gaps for the carriages and customers.
-  for(const [x,z,yaw] of [[-161,142,1.02],[-142,129,-.31],[-176,126,.65],[-191,106,1.09],[-168,78,-.37],[-103,125,.11],[-88,107,2.72]])
+  // The entrance fans out to both stone roads. Park on dry shoulders,
+  // leaving the junction, beacon and the long pier's landing unobstructed.
+  for(const [x,z,yaw] of [[-162.5,143,1.02],[-142,129,-.31],[-176,126,.65],[-191,106,1.09],[-168,78,-.37],[-103,125,.11],[-127,131.75,.89]])
     prop("wagon",x,z,yaw,1.12,-.12);
-  for(const [x,z,yaw] of [[-159,151,.16],[-167,138,-.46],[-179,119,.4],[-185,95,.76],[-184,61,.92],[-120,140,.37],[-95,118,-.2],[-76,83,.51]])
+  for(const [x,z,yaw] of [[-159,151,.16],[-167,138,-.46],[-181.5,120,.4],[-187,95,.76],[-186,61,.92],[-120,140,.37],[-95,118,-.2],[-76,83,.51]])
     prop("rock",x,z,yaw,1.17,-.72);
-  for(const [x,z,yaw] of [[-139,149,-.28],[-174,128,.47],[-185,111,.85],[-173,100,-.47],[-177,83,.91],[-92,92,-.4]])
-    prop("steps",x,z,yaw,1.1,-1.54,false);
   for(const [x,z] of decks){
     for(const [u,v] of [[1,0],[0,1],[-1,0],[0,-1]]){
       if(groundAt(x+5*u,z+5*v))continue;
-      for(const side of [-2,2])prop("rail",x+3.74*u+side*v,z+3.74*v+side*u,u?PI*.5:0,1,0,false);
+      for(const side of [-2,2]){
+        const rail=prop("rail",x+3.74*u+side*v,z+3.74*v+side*u,u?PI*.5:0,1,0,false);
+        fence(rail.x,rail.z,2.14,.39,rail.yaw);
+      }
     }
   }
   // The three-level coral exchange is the landmark. The salt rib appears
@@ -273,11 +297,18 @@ globalThis.GrandeRegion=(()=>{
     prop("bay",-136.31+shift,-19.93+.04*level,0,1,-.42+level*3.49,!level);
     if(level===1)decor.at(-1).mirror=true;
   }
-  prop("lip",-142.14,-17.41,.086,1,-.83);
+  prop("lip",-142.14,-16.98,.086,1,-.83);
   fence(trade.x,trade.z,.86,.92);
   const A=arcade;
   fence((A.left+A.right)*.5,A.end,(A.right-A.left)*.5,.43);
-  for(const x of [A.left,A.right])fence(x,(A.top+A.end)*.5,.31,(A.top-A.end)*.5+.01);
+  for(const x of [A.left,A.right]){
+    const z=(A.top+A.end)*.5;
+    fence(x,z,.31,(A.top-A.end)*.5+.01);
+    prop("rail",x,z,PI*.5,1,0,false).stretch=[(A.top-A.end)/4.1,.73,.79];
+  }
+  for(const [left,right] of [[A.left,A.x-2.94],[A.x+2.94,A.right]]){
+    prop("rail",(left+right)*.5,A.end,0,1,0,false).stretch=[(right-left)/4.1,.73,.79];
+  }
   for(const x of [A.entry,A.exit])fence(x,(A.start+A.top)*.5,.29,(A.start-A.top)*.5+.01);
   for(const [left,right] of [[A.left,A.entry],[A.exit,A.right]]){
     fence((left+right)*.5,A.top,(right-left)*.5,.34);
@@ -289,10 +320,10 @@ globalThis.GrandeRegion=(()=>{
   const canals=[
     [-141.96,-11.57,2.805,2.25],
     [-131.72,-11.85,1.975,1.73],
-    [-141.16,9.65,1.28,7.14]
+    [-141.16,11.4,1.28,5.39]
   ];
   for(const [x,z,w,d] of canals){
-    fence(x,z,w+.124,d+.126);
+    fence(x,z,w+.18,d+.18);
     for(const edge of [-1,1]){
       const n=max(1,round(2*d/3.61));
       for(let i=0;i<n;i++){
@@ -304,8 +335,8 @@ globalThis.GrandeRegion=(()=>{
     prop("rail",x,z+(z<0?d:-d),0,1,0,false);
     decor.at(-1).stretch=[w*2/4.1,.545,.634];
   }
-  prop("coral",-139.52,-15.71,.25,.66,.01,false);
-  prop("barrel",-130.3,-15.83,1.24,.92,.01,false);
+  prop("coral",-139.1,-17.06,.25,.66);
+  prop("barrel",-130.55,-16.44,1.24,.92,0);
   for(const s of [-1,1]){
     const half=(A.right-A.left)*.25;
     decor.push({kind:"pier",x:(A.left+A.right)*.5+s*half,z:(A.top+A.end)*.5,y:trade.high-6.62,
@@ -318,38 +349,53 @@ globalThis.GrandeRegion=(()=>{
   }
   // Open shelf, warehouse and staging yard alternate along the quayside.
   for(const [x,z,a,s] of [
-    [-178,42,.62,.97],[-154,33,-1.32,1.12],[-173,18,1.3,.96],[-172,-4,.58,1],
+    [-181.8,48.75,.07,.86],[-155,32,-1.38,1.05],[-173,18,1.3,.96],[-172,-4,.58,1],
     [-149,-20,0,.89],[-119,-20,-.12,1.1],[-106,-23,-.18,.98],
-    [-112,13,3.07,.96],[-144,18,-2.81,.94],[-76,-17,-.46,.93],
+    [-112,13,3.07,.96],[-148.3,17.5,-2.94,.94],[-76,-17,-.46,.93],
     [-99,-36,1.56,.91]
   ]){
     // The horizontal stream rides the cargo channel on a raised pier.
     const upper=x===-119;
     const lift=upper?6.875:-.11;
-    prop("warehouse",x,z,a,s,lift);
+    prop("warehouse",x,z,a,s,lift,!upper);
     if(upper){
       decor.at(-1).cargoBridge=true;
-      decor.push({kind:"pier",x,z,y:tideLevel-.42,scale:1,yaw:a,stretch:[.89,(lift+.42)/6.62,.66]});
-      prop("barrel",x+2.68,z+2.87,.2,1,0,false);
+      decor.push({kind:"pier",x,z,y:tideLevel-.42,scale:1,yaw:a,stretch:[.89,(lift+.42)/6.62,.66],cargoBridge:true});
+      // Only the four feet and the vendor stall are solid at street level.
+      for(const u of [-2.86,2.86])for(const v of [-2.11,2.11])
+        fence(x+u*cos(a)+v*sin(a),z-u*sin(a)+v*cos(a),.91,.8,a);
+      prop("stall",x,z,a,1.04,-.04);
+      prop("barrel",x+2.63,z+4.06,.2,1,0);
     }
   }
-  for(const [x,z,a,s] of [[-161,-15,.24,.92],[-92,14,-2.75,1],[-129,20,3.08,1],[-76,-41,-1.53,.9]])
+  for(const [x,z,a,s] of [[-161,-15,.24,.92],[-92,14,-2.75,1],[-130.7,17.5,3.08,1],[-76,-41,-1.53,.9]])
     prop("bay",x,z,a,s,-.31);
-  for(const [x,z,a,s] of [[-167,15,-.19,.83],[-121,-24,.3,.58],[-76,-35,.31,.712]])
+  for(const [x,z,a,s] of [[-167,15,-.19,.83],[-124.68,-24,.3,.58],[-76,-35,.31,.712]])
     prop("lip",x,z,a,s,-.79);
   for(const [x,z,a] of [
-    [-177,31,1.24],[-158,17,-1.08],[-163,-3,.37],[-157,-9,.25],[-147,-8,.12],
-    [-144.39,10.15,1.19],[-127,-12,-.27],[-116,2.6,3],[-111,5.3,3.1],
-    [-103,-17,.05],[-101,6.1,3.05],[-90,6,2.73],[-81,-13,-.35],[-75,11.4,3.14],
-    [-109,-29,.26],[-135.14,13.92,-.39],[-171,27,-1.21]
+    [-177,31,1.24],[-154.9,16,-1.08],[-163,-3,.37],[-157,-9,.25],[-147,-8,.12],
+    [-146.6,9.3,1.42],[-127,-12,-.27],[-116,2.6,3],[-111,5.3,3.1],
+    [-103,-17,.05],[-101,6.1,3.05],[-90,6,2.73],[-79.4,-10.95,-.64],[-75,11.4,3.14],
+    [-109,-29,.26],[-134.2,11.5,2.86],[-172.7,26,-1.21]
   ])prop("stall",x,z,a,1.04,-.04);
-  for(const [x,z,a,s] of [[-171.6,44,-.35,1],[-150.6,1,-1.54,1.1],[-126,-3.16,-1.58,1.24],[-87,-35,-.17,.97]])
+  // Hoist frames belong to the side yards, clear of the through streets.
+  for(const [x,z,a,s] of [[-184.55,41.3,PI*.5,1.04],[-168.8,-14.1,PI*.5,1.04],[-101,12.6,.08,1.05],[-77,-27.3,-PI*.5,1.06]])
     prop("gate",x,z,a,s);
-  for(const [x,z,a,s] of [[-159.6,40,-.8,1.12],[-148,27,-.3,1.1],[-121,15,-.66,1.25],[-92,19,-.41,1],[-154,-24,.15,1.1]]){
-    prop("crane",x,z,a,s);
-    prop("wheel",x-2.17*s*cos(a)+1.85*s*sin(a),z+2.17*s*sin(a)+1.85*s*cos(a),a,s,-2.15*s);
+  // Keep the winch foot on the quay. The projecting jib points out to
+  // sea, with the rotating wheel outboard and its paddles in the water.
+  for(const [x,z,a,s] of [[-150.2,43.6,0,1.06],[-133.1,25.72,-PI*.5,1],[-119.8,17.68,-PI*.5,1.02],
+    [-81.5,17.72,-PI*.5,1],[-156.4,-25.81,PI*.5,1]]){
+    prop("crane",x,z,a,s,-.05);
+    prop("wheel",x+2.82*cos(a),z-2.82*sin(a),a+PI*.5,s,-tideLevel-.52,false);
   }
-  for(const [x,z,a] of [[-185,22,.34],[-186,-2,-1.15],[-138,38,-.41],[-123,31,-.95],[-113,24,-.16],[-97,36,.29],[-143,-33,-.27],[-127,-36,.31],[-111,-43,-1.13]])
+  // The landing flights face their moored boats, below the pier cap.
+  // Their upper treads tuck under the timber instead of rising through it.
+  for(const [x,z,a] of [[-181.18,20,-PI*.5],[-181.18,-4,-PI*.5],[-111,21.18,0],[-141,-29.18,PI]]){
+    prop("steps",x,z,a,.9,tideLevel-height(x,z)-2.08,false).stretch=[1,1.075,.75];
+    decor.push({kind:"pier",x,z,y:tideLevel-2.08-3.74,yaw:a,scale:1,stretch:[.56,3.74/6.62,.35]});
+  }
+  for(const [x,z,a] of [[-184.6,20,1.61],[-184.6,-4,-1.59],[-138,38,-.41],[-123,32,-.22],
+    [-111,24.9,-.04],[-97,36,.29],[-141,-33,-.02],[-127,-36,.31],[-111,-43,-1.13]])
     prop("sloop",x,z,a,1,0,false);
   // Broken columns stand in pairs around the drowned court, with a dry gap
   // through the centre aligned with the old steps.
@@ -357,8 +403,8 @@ globalThis.GrandeRegion=(()=>{
     const a=k/23*PI*2,x=19+cos(a)*29,z=6+sin(a)*25,s=.64+.57*(sin(k*1.68)+1)*.5;
     if(roadDistance(x,z)>8.3)prop("pillar",x,z,a,s,-.46);
   }
-  for(const [x,z] of [[-33,15],[-26,17],[-15,17],[-8,18],[2,26],[10,29],[31,38],[46,32],[59,26],
-     [31,-18],[31,-31],[30,-45],[28,-58],[8,-26],[6,-40],[1,-53],[0,-66],[-60,-76],[-45,-105],[-21,-102],
+  for(const [x,z] of [[-33,15],[-26,17],[-15,17],[-8,18],[31,38],[46,32],[58,31],
+     [31,-23],[31,-31],[30,-45],[28,-58],[8,-26],[6,-40],[1,-53],[0,-66],[-60,-76],[-45,-105],[-21,-102],
      [14,-108],[33,-83],[63,-111],[79,-89],[114,-102],[132,-107],[143,-123],[155,-113],[158,-153],[187,-127],[194,-141]]){
     prop("pillar",x,z,.37*x,.64+.51*abs(sin(z*1.4)),-.52);
   }
@@ -368,6 +414,7 @@ globalThis.GrandeRegion=(()=>{
     const x=210*sin(2.39996*i+.8),z=162*sin(3.91961*i+.52),r=roadDistance(x,z);
     if(x< -58&&z> -54&&z<54||r<11.5||r>27||coast(x,z)<3||x>146&&z< -112)continue;
     const s=.66+abs(sin(i*4.69))*.84;
+    if(coast(x,z)<3.55*s)continue;
     if(decor.some(p=>(p.x-x)**2+(p.z-z)**2<(5.7*s)**2))continue;
     prop("rock",x,z,i*.91,s,-.83);
   }

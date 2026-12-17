@@ -14,12 +14,20 @@ const GrandeProgression=(()=>{
     money.alloy="高阶武器改造核心";money.scroll="深海术式残卷";
   }
   function coreColor(a){
+    if(a.elite&&a.coreSlot!=null)return Rift.palette[a.coreSlot];
     return Rift.skills[a.unlockSkill]?.cost[0]||(Rift.palette.includes(a.element)?a.element:Rift.palette[a.materialIndex||0]);
   }
+  // Several former elite stops now share one encounter. GM previews and
+  // pickups use the same number of complete material sets.
+  function eliteMaterials(a){
+    const cfg=f(),sets=a.materialSets??1;
+    return a.eliteReward==="metal"?{alloy:cfg.eliteMetal*sets}:
+      {color:coreColor(a),cores:cfg.coreDrop*sets,scroll:cfg.eliteScroll*sets};
+  }
   function eliteLabel(a,short=false){
-    if(a.eliteReward==="metal")return short?"锻材":money.alloy+" × "+f().eliteMetal;
-    const color=coreColor(a);
-    return short?Rift.elements[color]+"核 · 残卷":money[color]+" × "+f().coreDrop+" · "+money.scroll+" × "+f().eliteScroll;
+    const {alloy,color,cores,scroll}=eliteMaterials(a);
+    if(alloy!==undefined)return short?"锻材":money.alloy+" × "+alloy;
+    return short?Rift.elements[color]+"核 · 残卷":money[color]+" × "+cores+" · "+money.scroll+" × "+scroll;
   }
   const bonusNames={breakDamage:"痛击",weakDamage:"弱点看破",orbs:"聚能产珠",magic:"同调余韵",
     poise:"摧锋",critDamage:"致命一击",recovery:"咏唱加速"};
@@ -208,9 +216,9 @@ const GrandeProgression=(()=>{
       const a=m.site,cfg=f();
       if(!a.isBoss&&!a.leader&&!a.elite)return;
       const i=a.unlockSkill,sk=Rift.skills[i],mark=sk&&!s.unlockedSkills[i]?sk.id:null;
-      const color=coreColor(a);
-      const bundles=a.elite&&a.eliteReward==="metal"?[["metal",{alloy:cfg.eliteMetal}]]:
-        [["core",{[color]:cfg.coreDrop},mark],["scroll",{scroll:a.isBoss||a.leader?cfg.lordScroll:cfg.eliteScroll}]];
+      const elite=a.elite?eliteMaterials(a):null;
+      const bundles=elite?.alloy!==undefined?[["metal",{alloy:elite.alloy}]]:
+        [["core",{[elite?.color??coreColor(a)]:elite?.cores??cfg.coreDrop},mark],["scroll",{scroll:elite?.scroll??cfg.lordScroll}]];
       if(a.leader||a.isBoss){
         const items={alloy:cfg.metalDrop};
         if(a.id==="east-pack")items.eastSteel=1;
@@ -227,8 +235,16 @@ const GrandeProgression=(()=>{
     function restore(list){
       if(!Array.isArray(list))return;
       for(const d of list){
+        if(!d||!["core","scroll","metal"].includes(d.kind))continue;
         const site=validSite.get(d.source);
-        if(!site||!s.defeated[d.source]||!["core","scroll","metal"].includes(d.kind))continue;
+        if(!site){
+          // Retired elites have no position to restore their uncollected
+          // drops to. Settle only materials backed by a recorded clear.
+          if(saved.defeated?.[d.source]>0&&!d.imprint)
+            for(const [k,v] of Object.entries(d.items||{}))if(Object.hasOwn(money,k))mats[k]+=positive(v);
+          continue;
+        }
+        if(!s.defeated[d.source])continue;
         const items={};
         for(const [k,v] of Object.entries(d.items||{}))if(Object.hasOwn(money,k)&&positive(v))items[k]=positive(v);
         const mark=Rift.skills[site.unlockSkill]?.id;

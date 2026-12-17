@@ -84,8 +84,8 @@ window.GrandePrismLamp=(()=>{
       // to the block, so instances of the same house keep their own positions.
       while(cursor<root.children.length){
         const group=root.children[cursor++],p=group.position,c=Math.cos(group.rotation.y),s=Math.sin(group.rotation.y);
-        for(const [u,v,w,s] of group.userData.lampSites||[])
-          sites.push({group,x:p.x+c*u+s*w,y:p.y+v,z:p.z+c*w-s*u,scale:s*(prototype?3.2:1)});
+        for(const [u,v,w,scale] of group.userData.lampSites||[])
+          sites.push({group,x:p.x+c*u+s*w,y:p.y+v,z:p.z+c*w-s*u,scale:scale*(prototype?3.2:1)});
       }
       near.count=far.count=0;
       const closeView=halfX<18||halfZ<21;

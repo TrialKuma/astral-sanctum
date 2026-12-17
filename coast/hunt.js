@@ -18,8 +18,9 @@ const Expedition = (() => {
     const sites=new Map(Coast.sites.map(a=>[a.id,a]));
     for(const d of Array.isArray(saved.pending)?saved.pending:[]){
       const a=sites.get(d?.source);
-      if(!a||!saved.defeated?.[a.id]||!Number.isFinite(d.qty)||d.qty<=0)continue;
-      const key=Object.hasOwn(Coast.resources,d.loot)?d.loot:a.loot;
+      if(!d||!(saved.defeated?.[d.source]>0)||!Number.isFinite(d.qty)||d.qty<=0)continue;
+      const key=Object.hasOwn(Coast.resources,d.loot)?d.loot:a?.loot;
+      if(!key)continue;
       pending[key]=(pending[key]||0)+Math.round(d.qty*100);
     }
     for(const [id,count] of Object.entries(saved.defeated||{})){
@@ -70,6 +71,12 @@ const Expedition = (() => {
     for (const id of Object.keys(Coast.resources)) {
       const amount=Number(saved.bag?.[id]);
       bag[id]=campaign?CoastTuning.legacyUnits(amount):Number.isFinite(amount)?Math.max(0,Math.floor(amount)):0;
+    }
+    // A journal can contain a shard still in flight from a retired stop.
+    // Keep the already-earned quantity without recreating its encounter.
+    if(campaign&&Array.isArray(saved.pending))for(const d of saved.pending){
+      if(d&&!Coast.bySite.has(d.source)&&saved.defeated?.[d.source]>0&&
+        Object.hasOwn(bag,d.loot)&&Number.isSafeInteger(d.qty)&&d.qty>0)bag[d.loot]+=d.qty;
     }
     const defeated = {}, cooldowns = {};
     for (const s of Coast.sites) {
@@ -360,8 +367,13 @@ const Expedition = (() => {
     }
     function placeMate(head,site,i,k){
       const base=head.site,n=base.count,swarm=base.formation==="swarm";
-      // Keep the authored encounter anchor. Scatter followers in a loose
-      // arc facing the lane, preferring clear sight and room for nameplates.
+      // The whole party has been staged together in the clearing. A GM count
+      // override can still use the adaptive formation if there is no exact fit.
+      if(base.stands?.length===2*(n-1)){
+        site.x=base.x+base.stands[2*k-2];
+        site.z=base.z+base.stands[2*k-1];
+        limitNotice(site);return;
+      }
       const gap=swarm?3.15:4.15;
       const angle=(i*2.39996+k*2*Math.PI/(n-1))+.23*Math.sin(3.1*i+1.7*k);
       let best=null,score=-Infinity;
@@ -406,7 +418,7 @@ const Expedition = (() => {
     if(campaign)assembleGroups();
     const harbor=mobs[0];
     if(Array.isArray(saved.pending))for(const drop of saved.pending){
-      const site=mobs.find(m=>m.site.id===drop.source)?.site;
+      const site=drop&&Coast.bySite.get(drop.source);
       if(site&&defeated[site.id]&&Number.isSafeInteger(drop.qty)&&drop.qty>0)
         state.drops.push({source:site.id,sx:p.x,sz:p.z,age:0,life:campaign?.62:.18,x:p.x,z:p.z,loot:Object.hasOwn(Coast.resources,drop.loot)?drop.loot:site.loot,qty:drop.qty,spawnAt:0});
     }

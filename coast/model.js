@@ -278,20 +278,20 @@ function makeCoastArt(){
     const footings={chartHouse:[3.3,2.29],tideLight:[2.82,2.82],cottage:[2.30,1.79],saltpan:[3.10,1.75],kiln:[2.02,2.02],mill:[2.27,2.27],orrery:[2.75,2.75],beacon:[2.74,2.74]};
     // Landmarks in local metres. Secondary details use the same painted library as the hero.
     const dressing={
-      port:[["beacon",1.55,44.65,.31,.765,"tideLight"],["cottage",-5,38,.26,.8,"chartHouse"],["cottage",27,40,-.47,.78,"chartHouse"],["cottage",-17,45,.55,.81,"chartHouse"],
+      port:[["beacon",1.55,44.65,.31,.765,"tideLight"],["cottage",-5,38,.26,.8,"chartHouse"],["cottage",27,40,.14,.78,"chartHouse"],["cottage",-17,45,-.19,.81,"chartHouse"],
         ["market",17,52,-.39,1,"sailShop"],["crane",6,60,-.8,.93],["cargo",4,57,.22,.96],["cargo",15,56,-.46,.89],["nets",13,58,.25,.85],
-        ["mill",-36,31,.22,.88],["logpile",-21,34,.4,1],["cottage",-38,19,-.5,.816,"chartHouse"],["nets",37,21,.5,1],
+        ["mill",-36,31,.22,.88],["logpile",-21,34,.97,1],["cottage",-38,19,-.5,.816,"chartHouse"],["nets",37,21,.5,1],
         ["saltpan",56,25,.3,1.2],["saltpan",62,22,.2,1.1],["crane",40,10,.82,.9],["cargo",43,14,-.6,.9],
         ["nets",2,7,-.55,1.2],["crane",14,-14,-1,.9],["cargo",-7,10,.5,1.05],["market",22,-10,.1,1,"sailShop"],
         ["kiln",-51,-27,.3,1.45],["minecart",-36,-8,.81,1.14],["minecart",-33,-30,-.8,1.2],["crane",-70,-29,-.2,1.2],
         ["crystal",-53,-31,0,1.8],["crystal",-49,-33,1,1.3],["kiln",-17,-52,.4,.9],["minecart",-28,-52,.4,1],
-        ["belfry",6,-60,0,1.8],["belfry",-6,-48,-.4,.82],["belfry",19,-52,.4,.82],["mill",40,-35,.12,1]],
-      reed:[["cottage",-9,2,-.72,.83],["market",10,2,.67,.83],["crane",19,-4,.48,.71],["cargo",-7,5,1,.77],["nets",-12,8,-.41,1.02]],
-      salt:[["saltpan",0,3,-.12,1.18],["saltpan",7,3,-.12,1.18],["saltpan",1,9,-.12,1.12],["crane",-1,-7,-.81,.95],["cottage",18,-8,.43,.93],["cargo",14,4,-.6,.89]],
+        ["belfry",6,-60,0,1.8],["belfry",-6,-48,.08,.82],["belfry",19,-52,.4,.82],["mill",40,-35,.12,1]],
+      reed:[["cottage",-9,2,-1.29,.83],["market",10,2,.67,.83],["crane",19,-4,.48,.71],["cargo",-7,5,1,.77],["nets",-12,8,-.41,1.02]],
+      salt:[["saltpan",0,3,-.12,1.18],["saltpan",7,3,-.12,1.18],["saltpan",1,9,-.12,1.12],["crane",-1,-7,-.81,.95],["cottage",18,-8,1.83,.93],["cargo",14,4,-.6,.89]],
       sail:[["mill",-4,-1,-.23,1.15],["mill",16,-18,-.34,.91],["cottage",10,-2,.26,1.02],["market",14,11,.80,.78],["cargo",8,2,.9,1]],
       tide:[["orrery",0,-5,-.25,1.02],["crane",-11,0,.7,.76]],
       wood:[["cottage",-14,-4,.72,.83],["logpile",1,7,1.2,1.05],["logpile",-8,-5,.40,.9],["cargo",-10,-5,1,.84],["market",13,13,-.3,.72]],
-      bell:[["belfry",-8,-9,-.19,1.31],["crane",1,-1,.73,1.25],["kiln",-24,7,-.29,.8],["cargo",13,0,1,.92],["minecart",4,1,.65,1.16],["minecart",-21,-2,-1.22,1]],
+      bell:[["belfry",-8,-9,-.19,1.31],["crane",1,-1,.73,1.25],["kiln",-24,7,-.86,.8],["cargo",13,0,1,.92],["minecart",4,1,.65,1.16],["minecart",-21,-2,-1.22,1]],
       kiln:[["kiln",-7,-5,-.24,1.3],["kiln",-16,-4,.32,.82],["crane",10,-4,-.50,1.1],["cargo",7,-1,.46,1],["minecart",9,2,.41,1]],
       star:[["orrery",0,-5,-.30,1.69],["belfry",-19,4,.63,.7],["crystal",10,-5,.7,2.1],["crystal",-8,-9,.2,1.65]]
     };
@@ -303,23 +303,23 @@ function makeCoastArt(){
         return [key,u,v,...rest];
       });
       dressing.port.push(
-        ["mill",-94,-88,.28,1.18],["logpile",-88,-89,.64,1.1],["nets",-63,-125,-.54,1.16],
+        ["mill",-94,-88,.28,1.18],["logpile",-88,-89,-.36,1.1],["nets",-63,-125,-.54,1.16],
         ["belfry",39,-114,.14,1.21],["cottage",46,-110,.19,.97,"chartHouse"],["cargo",51,-106,-.22,.95],
         ["mill",-109,49,-.41,1.13],["cottage",-123,55,.4,1.1,"chartHouse"],
         ["cottage",-128,44,-.16,.9,"chartHouse"],["logpile",-131,47,0,1.1],
-        ["crane",-163,14,.85,1.32],["nets",-156,18,.31,1.14],["cargo",-160,19,.12,1.06],
-        ["market",-39,111,.25,1.23,"sailShop"],["cottage",-55,98,.78,1,"chartHouse"],
+        ["crane",-163,14,2.48,1.32],["nets",-156,18,.31,1.14],["cargo",-160,19,.12,1.06],
+        ["market",-39,111,.25,1.23,"sailShop"],["cottage",-55,98,-.57,1,"chartHouse"],
         ["cottage",-57,61,-.2,.97,"chartHouse"],["cargo",-83,49,0,1.25],
         ["crane",-75,8,.24,1.2],["logpile",-66,7,0,1.47],["minecart",-71,3,.5,1.35],
         ["mill",-48,-31,.16,.86],["market",-28,-23,.54,1.03,"sailShop"],
         ["crane",-133,-63,.11,1.28],["kiln",-123,-67,.22,.98],["minecart",-136,-73,1.05,1.17],
         ["crystal",-115,-66,-1,1.61],["belfry",-119,-90,.63,1.1],
-        ["beacon",150,32,-.21,.98,"tideLight"],["nets",135,22,.43,1.14],
-        ["crane",142,8,-.34,1.19],["cargo",139,12,.7,1.32],["saltpan",127,57,.15,1.7],
+        ["beacon",150,32,-.21,.98,"tideLight"],["nets",135,22,-.14,1.14],
+        ["crane",142,8,1.14,1.19],["cargo",139,12,.7,1.32],["saltpan",127,57,.15,1.7],
         ["cottage",94,61,.19,.93,"chartHouse"],["market",109,42,.28,.9,"sailShop"],
-        ["cottage",64,84,-.55,1.13,"chartHouse"],["cottage",41,93,.16,.92,"chartHouse"],
+        ["cottage",64,84,1.06,1.13,"chartHouse"],["cottage",41,93,.16,.92,"chartHouse"],
         ["mill",39,42,-.13,1.05],["mill",86,-32,0,1.28],
-        ["beacon",129,-84,.39,.92,"tideLight"],["crane",126,-67,.08,1.1],["crystal",125,-60,.51,1.77],
+        ["beacon",129,-84,.39,.92,"tideLight"],["crane",126,-67,.95,1.1],["crystal",125,-60,.51,1.77],
         ["belfry",34,-108,-.57,1.05],["belfry",-17,-106,.59,.9],
         ["mill",-9,-46,.14,.86],["mill",-23,-51,.54,.73],["cargo",21,-69,.74,1.13]);
     }
@@ -333,7 +333,10 @@ function makeCoastArt(){
       const approaches=[...Coast.bridges,...Coast.piers].filter(b=>b.from===i.id||b.to===i.id);
       const nearDeck=(x,z,r)=>approaches.some(b=>x>=b.lowX-r&&x<=b.highX+r&&z>=b.lowZ-r&&z<=b.highZ+r&&
         b.points.slice(1).some((pt,j)=>distanceToSegment(x,z,b.points[j],pt)<b.width*.5+r));
-      const hunts=[...Coast.sites.filter(s=>!s.nearRoute),...Coast.waypoints,...Coast.forges].filter(s=>s.home===i.id), buildings=[];
+      // Keep the seeded scenery fixed when an encounter moves along its lane.
+      const hunts=[...(Coast.scenerySites||Coast.sites.filter(s=>!s.nearRoute)),...Coast.waypoints,...Coast.forges]
+        .filter(s=>s.home===i.id).map(s=>s.sceneryAnchor||s), buildings=[];
+      const harbor=Coast.harborSite?.sceneryAnchor||Coast.harborSite;
       const nearRoad=(x,z,d)=>corridors.some(([a,b])=>distanceToSegment(x,z,a,b)<d);
       const nearSite=(x,z,d)=>hunts.some(s=>(x-s.x)**2+(z-s.z)**2<d*d)||Math.hypot(x-Coast.warps[i.id][0],z-Coast.warps[i.id][1])<d;
       const occupied=(x,z,r)=>buildings.some(p=>(x-p.x)**2+(z-p.z)**2<(r+p.r)**2);
@@ -353,6 +356,11 @@ function makeCoastArt(){
           }
         }
         if(!found)continue;
+        // Reserve the old clearing to keep seeded foliage stable. A low bell
+        // hangs below head height and cannot span a lane like the main tower.
+        if(key==="belfry"&&scale*1.42<2.35&&nearRoad(x,z,scale*1.91+.5)){
+          buildings.push({x,z,r:r+1});continue;
+        }
         let y=Coast.height(i,x,z);
         const base=footings[model]||footings[key];
         if(base){
@@ -380,8 +388,11 @@ function makeCoastArt(){
       }
       const [campX,campZ]=Coast.warps[i.id],exits=approaches.filter(b=>b.style!=="pier");
       for(let k=0;k<40;k++){
-        const a=-1.97+k*2.39996,d=4.2+k*.11,x=campX+d*Math.cos(a),z=campZ+d*Math.sin(a);
-        if(nearRoad(x,z,1.92)||nearDeck(x,z,1.9)||nearSite(x,z,2.0)||occupied(x,z,1.95)||inBasin(x,z,1.4))continue;
+        // Leave the full northbound exit free, including diagonal thumb input.
+        const fork=i.id==="port"&&Coast.scenerySites&&k===0;
+        const a=-1.97+k*2.39996,d=4.2+k*.11;
+        const x=campX+(fork?6.3:d*Math.cos(a)),z=campZ+(fork?-6.6:d*Math.sin(a));
+        if(nearRoad(x,z,1.92)||nearRoad(x-1.48,z,.93)||nearRoad(x+1.48,z,.93)||nearDeck(x,z,1.9)||nearSite(x,z,2.0)||occupied(x,z,1.95)||inBasin(x,z,1.4))continue;
         const y=Coast.height(i,x,z),lines=i.id==="port"?["↖  西湾","↗  东湾"]:exits.map(b=>{
           const end=i.id===b.from?b.a:b.b,angle=Math.atan2(end[1]-z,end[0]-x);
           const arrow=["→","↘","↓","↙","←","↖","↑","↗"][(Math.round(angle/(TAU/8))+8)%8];
@@ -405,7 +416,7 @@ function makeCoastArt(){
             for(const dy of [.32,.87,.946])box(frame,sx,y+dy,z-.065,.234,.053,.247,"#ad8551");
             for(const dy of [1.21,top-.175])pole(frame,[sx,y+dy,z+.073],[sx,y+dy,z+.126],.049,.033,"#edbd6c",8);
             for(let j=0;j<4;j++)stone(frame,sx+side*(.18+.3*j),y-.038,z+Math.sin(j*2.4)*.24,.26-j*.037,.22-j*.037,.22,"#8e8973",3+j);
-          Coast.addObstacle(x+1.39*side,z,.19);
+            Coast.addObstacle(sx,z-.065,.19);
         }
         buildings.push({x,z,r:1.7});break;
       }
@@ -437,8 +448,14 @@ function makeCoastArt(){
       }
       // Lamp pairs frame real entrances. Small stones and sea thrift mark the road verge.
       for(const b of Coast.bridges.filter(b=>b.from===i.id||b.to===i.id)){
-        const t=b.from===i.id?.035:.965,p=Coast.crossing(b,t),offset=b.width*.5+.43;
-        place("lantern",p.x-p.dz*offset,p.z+p.dx*offset,Math.atan2(p.dz,p.dx),.95,p.y-.18);
+        // The deck curves above the banks. Seat the buried lamp foot in the bank itself.
+        const inset=Math.min(.035,1.2/b.length),t=b.from===i.id?inset:1-inset,p=Coast.crossing(b,t);
+        for(const side of [1,-1]){
+          const off=side*(Coast.widthAt(b,t)*.5+.62),x=p.x-p.dz*off,z=p.z+p.dx*off;
+          if(nearRoad(x,z,2.38)||occupied(x,z,.72)||inBasin(x,z)||Coast.norm(i,x,z)>.96)continue;
+          place("lantern",x,z,Math.atan2(p.dz,p.dx)+(side<0?Math.PI:0),.95,Coast.height(i,x,z)+.095);
+          break;
+        }
       }
       const count={port:globalThis.Grande?620:220,wood:87,reed:17,salt:8,tide:18,sail:25,bell:13,kiln:14,star:8}[i.id];
       let trees=0;
@@ -448,7 +465,7 @@ function makeCoastArt(){
         if(trees<count && rng()<.57 && rr<.90){
           const key=i.id==="wood"||rng()<.54?"pine":"grove",s=.65+rng()*.58;
           if(nearSite(x,z-3.5*s,3.25))continue;
-          if(i.id==="port"&&[z,z-3.5*s].some(v=>distanceToSegment(x,v,Coast.warps.port,[Coast.harborSite.x,Coast.harborSite.z])<6))continue;
+          if(i.id==="port"&&[z,z-3.5*s].some(v=>distanceToSegment(x,v,Coast.warps.port,[harbor.x,harbor.z])<6))continue;
           const yaw=rng()*TAU;
           // Keep the playable apron south of the bell open for the three waves.
           if(i.id==="port" && Math.hypot(x-i.x-(globalThis.Grande?8:6),z-i.z+(globalThis.Grande?105:45))<11)continue;

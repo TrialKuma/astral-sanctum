@@ -62,7 +62,9 @@ function makeGuildGuide(plan,clear) {
       for(const n of nodes){
         if(!isFinite(n.cost)||Math.abs(n.x-x)>radius||Math.abs(n.z-z)>radius)continue;
         const d=Math.hypot(n.x-x,n.z-z);
-        if(d<.6||d>radius)continue;
+        // A narrow alley may only come into view at the actual turn. Dropping
+        // the last corner early sends the player back to the preceding node.
+        if(d>radius||d<.6&&(d<.03||!clear(n.x,n.z,u,v)))continue;
         const candidate=d+n.cost-Math.min(d,14)*.08+(d<3?3-d:0);
         if(candidate<score&&clear(x,z,n.x,n.z)){score=candidate;best=n;}
       }

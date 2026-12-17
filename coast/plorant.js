@@ -225,18 +225,28 @@ globalThis.GrandeRegion = (() => {
       for(const {u,v,d} of eyes.slice(0,2))if(d>12)reserved.push(segment(x,z,u,v,.76));
     }
   }
-  function rect(x,z,w,d,yaw=0,pad=.32){
-    return {x,z,w:w/2+pad,d:d/2+pad,c:cos(yaw),s:sin(yaw)};
+  function rect(x,z,w,d,yaw=0,pad=.32,corner=0){
+    return {x,z,w:w/2+pad,d:d/2+pad,c:cos(yaw),s:sin(yaw),corner};
   }
   function cuts(r,x,z,u,v,pad=0){
     const a=(x-r.x)*r.c-(z-r.z)*r.s,b=(x-r.x)*r.s+(z-r.z)*r.c;
     const dx=(u-x)*r.c-(v-z)*r.s,dz=(u-x)*r.s+(v-z)*r.c;
     const w=r.w+pad,d=r.d+pad;
-    return abs(a+dx*.5)<w+abs(dx)*.5&&abs(b+dz*.5)<d+abs(dz)*.5&&
-      abs(a*dz-b*dx)<=w*abs(dz)+d*abs(dx);
+    const midX=a+dx*.5,midZ=b+dz*.5;
+    if(abs(midX)>=w+abs(dx)*.5||abs(midZ)>=d+abs(dz)*.5)return false;
+    // The academy towers and mushroom stems have chamfered bases. Include
+    // both diagonal axes for movement and line of sight at their corners.
+    if(r.corner){
+      const reach=w+d-r.corner;
+      if(abs(midX+midZ)>=reach+abs(dx+dz)*.5||abs(midX-midZ)>=reach+abs(dx-dz)*.5)return false;
+    }
+    return abs(a*dz-b*dx)<=w*abs(dz)+d*abs(dx)-r.corner*min(abs(dx),abs(dz));
   }
-  const obstacles=[];
-  function addWall(b){
+  // Leave space between the canopies when assigning lots, but collide with
+  // the actual feet of a stall, the stem of a fungus or the trunk of a tree.
+  const obstacles=[],envelopes=[];
+  function addWall(lot,b=lot){
+    envelopes.push(lot);
     obstacles.push(b);
     const r=hypot(b.w,b.d);
     for(let i=floor((b.x-r)/16);i<=floor((b.x+r)/16);i++)
@@ -265,7 +275,7 @@ globalThis.GrandeRegion = (() => {
     const {x,z}=b,r=hypot(b.w,b.d)+pad;
     if(outside(abs(x)+r,abs(z)+r)||hypot(x-core[0],z-core[1])<17+r)return false;
     if(safe.some(([u,v])=>hypot(x-u,z-v)<r+3.5))return false;
-    for(const o of obstacles)if(cuts(o,x,z,x,z,r*.88+.35))return false;
+    for(const o of envelopes)if(cuts(o,x,z,x,z,r*.88+.35))return false;
     for(const q of reserved){
       if(abs(q.x-x)>abs(q.dx)+r+q.r||abs(q.z-z)>abs(q.dz)+r+q.r)continue;
       if(cuts(b,q.x,q.z,q.x+q.dx,q.z+q.dz,q.r+pad))return false;
@@ -284,13 +294,18 @@ globalThis.GrandeRegion = (() => {
     }
     return {lo:lo-.11,hi};
   }
-  function building(id,x,z,w,d,h,a,crown){
-    const {lo,hi}=foundation(x,z,w,d,a);
+  function building(id,x,z,w,d,h,a,crown,front=a){
+    // Keep the original scatter envelope so turning a shop to face a new
+    // road cannot re-roll the remainder of the district.
+    const envelope=rect(x,z,w*.95,d*.95,a);
+    const corner=id==="tower" ? .14*min(w,d) : 0;
+    const wall=corner||a!==front ? rect(x,z,w*.95,d*.95,front,.32,corner) : envelope;
+    addWall(envelope,wall);
+    const {lo,hi}=foundation(x,z,w,d,front);
     const level=hi+h;
-    addWall(rect(x,z,w*.95,d*.95,a));
-    lot(id,x,z,w,level-lo,d,a,{y:lo});
+    lot(id,x,z,w,level-lo,d,front,{y:lo});
     const width=w*(id==="tower"?1.14:1.19);
-    lot(id==="tower"?"spire":"roof",x,z,width,crown,d/w*width,a,{y:level-.23});
+    lot(id==="tower"?"spire":"roof",x,z,width,crown,d/w*width,front,{y:level-.23});
   }
 
 
@@ -298,9 +313,13 @@ globalThis.GrandeRegion = (() => {
   function stall(x,z,w,d,a,index) {
     const {lo,hi}=foundation(x,z,w,d,a);
     const variant=index%4;
-    addWall(rect(x,z,w*.91,d*.8,a));
+    const u=sin(a),v=cos(a),cx=x+.26*d*u,cz=z+.26*d*v;
+    const counter=foundation(cx,cz,w*.84,d*.57,a);
+    addWall(rect(x,z,w*.91,d*.8,a),rect(x+.035*d*u,z+.035*d*v,w*.94,d*1.02,a,.24));
     lot("stall",x,z,w,3.56+hi-lo,d,a,{y:lo,variant});
-    lot("counter",x+.26*d*sin(a),z+.26*d*cos(a),w*.84,1.95,d*.57,a,{y:hi-.16,variant});
+    // The downhill edge of the table can be over a metre below the rear
+    // awning posts. Seat it on its own footprint, keeping the top level.
+    lot("counter",cx,cz,w*.84,1.95+.8*(counter.hi-counter.lo-.11),d*.57,a,{y:counter.lo,variant});
     for(const i of [-1,0,1]){
       const u=.61*d*sin(a)+.295*w*i*cos(a),v=.61*d*cos(a)-.295*w*i*sin(a);
       lot("lantern",x+u,z+v,.37,.618,.37,a,{y:hi+2.2+.21*abs(i),variant,motion:.091});
@@ -309,7 +328,9 @@ globalThis.GrandeRegion = (() => {
   function prop(kind,x,z,w,h,d,a=0,motion=0,variant=0) {
     const wall=rect(x,z,w,d,a);
     if(!canPlace(wall))return false;
-    addWall(wall);
+    // The scanned mushroom's cap is much wider than the stem. At foot
+    // height the stem spans 61% by 64% of the normalized mesh.
+    addWall(wall,kind==="pillar"?rect(x,z,w*.62,d*.65,a,.32,.14*min(w,d)):wall);
     lot(kind,x,z,w,h,d,a,{motion,variant,y:foundation(x,z,w,d,a).lo});
     return true;
   }
@@ -344,8 +365,10 @@ globalThis.GrandeRegion = (() => {
     }
   }
   lot("dome",0,square[1],19.8,6.3,19.8,0,{y:arcadeY+4.94});
-  lot("wagon",43.6,96.55,2.29,1.83,1.82,-.66,{y:height(43.6,96.55)-.18});
-  addWall(rect(43.6,96.55,1.89,1.34,-.66,.19));
+  // Park beside the ledger with the wheels parallel to the pit road.
+  const cartX=41.65,cartZ=95.31,cartYaw=atan2(26,19);
+  lot("wagon",cartX,cartZ,2.16,1.49,1.17,cartYaw,{y:foundation(cartX,cartZ,2.16,1.17,cartYaw).lo});
+  addWall(rect(cartX,cartZ,2.16,1.17,cartYaw,.18));
   // Reserve the lanes and all target pairs before placing any scenery.
   // Street frontages are tangent to each lane, facing the pedestrian.
   const rows=[];
@@ -397,13 +420,31 @@ globalThis.GrandeRegion = (() => {
     if(!canPlace(rect(x,z,w,w,a),1.56))continue;
     if(mine)prop("pillar",x,z,w,1.84*w,w,a,0,i%2);
     else if(uni&&random()<.58)building("tower",x,z,w,w,12+random()*7,a,w*1.1);
-    else building("house",x,z,w,w*.72,w*.51,a,w*.66);
+    else{
+      // The guild approach is appended by the world registry after the
+      // survey. Face both doorways toward the [155,-89] → [178,-88] lane.
+      const shop=globalThis.GrandeWorld&&x>155&&x<178&&abs(z+88)<11;
+      const front=shop?atan2(-1,23)+(z>-88?PI:0):a;
+      building("house",x,z,w,w*.72,w*.51,a,w*.66,front);
+    }
   }
   for(let i=0;i<118;i++){
-    const a=tau*i/118,x=sin(a)*(rx+3),z=cos(a)*(rz+3),h=depth(x,z);
-    const w=13+random()*11,H=w*(1.17+random());
-    if(globalThis.GrandeWorld&&(i===39||i===40))continue;
-    lot(h>.17?"pillar":"cluster",x,z,w,H,w*.92,a,{y:height(x,z)-2.6,variant:i%3});
+    const a=tau*i/118,u=sin(a),v=cos(a),h=depth(u*(rx+3),v*(rz+3));
+    const size=13+random()*11,aspect=1.17+random();
+    // The viaduct enters from [318,-110] toward [178,-88]. Keep the
+    // roadside clear and step down the skyline on both sides of the deck.
+    const gap=globalThis.GrandeWorld&&u*rx>159?
+      abs(v*rz+88+22*(u*rx-178)/140)-size*.5:Infinity;
+    if(gap<6.8)continue;
+    const w=size*(.48+.52*smooth(6.8,31,gap));
+    // These silhouettes have no collision. Seat them in the same falling
+    // terrain used in the scene with every stem outside walkable land.
+    const offset=w*(h>.17 ? .33 : .49)+.6,x=u*(rx+offset),z=v*(rz+offset);
+    const drop=32*smooth(1.011,1.17,hypot(x/rx,z/rz));
+    // On the near bank a tall crystal can still hide the deck from the
+    // game camera even when its rock base is far outside the railing.
+    const H=z>-88 ? min(w*aspect,1.3+gap*.85) : w*aspect;
+    lot(h>.17?"pillar":"cluster",x,z,w,H,w*.92,a,{y:height(x,z)-max(2.6,drop+.95),variant:i%3});
   }
   // Compose the arrival street, both public courtyards and the outer altar.
   // The inner 17 m around the giant remain open for dodge and shard patterns.
@@ -441,14 +482,16 @@ globalThis.GrandeRegion = (() => {
   const blossoms=[];
   for(const {x,z,a,k} of rows){
     if(terrace(x,z)<.62||k>.87)continue;
-    const w=4.76+2.65*k,h=.87*w,dx=(4.9+2*k)*sin(a),dz=(4.9+2*k)*cos(a);
+    const w=4.76+2.65*k,h=max(6.75,1.10*w),dx=(4.9+2*k)*sin(a),dz=(4.9+2*k)*cos(a);
     const X=x-dx,Z=z-dz;
     if(blossoms.some(([u,v])=>hypot(u-X,v-Z)<8.1))continue;
     const root=rect(X,Z,w*.23,w*.21,a);
     if(!canPlace(root,.28))continue;
-    if(obstacles.some(q=>cuts(q,X,Z,X,Z,w*.37)))continue;
-    addWall(root);blossoms.push([X,Z]);
-    lot("jacaranda",X,Z,w,h,w*.88,tau*k,{y:height(X,Z)-.18,variant:k<.37?3:0});
+    if(envelopes.some(q=>cuts(q,X,Z,X,Z,w*.37)))continue;
+    // Turn the low fork along the walk rather than into the player's head.
+    const yaw=a+PI/2+.25-k;
+    addWall(root,rect(X,Z,w*.23,w*.21,yaw));blossoms.push([X,Z]);
+    lot("jacaranda",X,Z,w,h,w*.88,yaw,{y:height(X,Z)-.18,variant:k<.37?3:0});
   }
   // A local visibility graph only runs when line of sight is lost. The token
   // avoids recomputing a chase route for every frame behind the same facade.

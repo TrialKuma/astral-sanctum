@@ -222,40 +222,30 @@ function makeShoreHUD(view){
     fill(pin.echo,fraction);
     pin.lastHp=fraction;
   }
-  // When a point has been harvested or the player walks beyond a bend,
-  // keep bearings to two distinct live sites without drawing duplicate packs.
-  const bearings=[];
-  function neighbours(game,seen,w,h){
-    const need=window.Grande&&w<h?Math.max(0,2-seen.size):0;
-    const candidates=[];
-    if(need){
-      const {player:p,mobs}=game.state,area=game.zone();
-      const used=new Set([...seen].map(m=>m.site.id));
-      for(const m of mobs){
-        if(m.site.home!==area||used.has(m.site.id)||!game.available(m))continue;
-        const dx=m.x-p.x,dz=m.z-p.z,d=dx*dx+dz*dz;
-        if(d<1||candidates.length===need&&d>=candidates[need-1].d)continue;
-        used.add(m.site.id);
-        candidates.push({dx,dz,d,m});
-        candidates.sort((a,b)=>a.d-b.d);
-        if(candidates.length>need)candidates.pop();
-      }
+  // One optional bearing on a quiet road. An active quest or visible
+  // encounter already tells the player where to go.
+  let nearby;
+  function nextStop(game,seen,w,h){
+    if(nearby)nearby.hidden=true;
+    const {player:p,mobs,tracked,guide,aim,fallenAt}=game.state;
+    if(!window.Grande||w>=h||seen.size||tracked||guide||aim||fallenAt!=null||game.inCombat())return;
+    const area=game.zone();
+    let best,range=Infinity;
+    for(const m of mobs){
+      if(m.site.home!==area||m.dead)continue;
+      const d=(m.x-p.x)**2+(m.z-p.z)**2;
+      if(d<1||d>=range||!game.available(m))continue;
+      best=m;range=d;
     }
-    for(let j=0;j<Math.max(candidates.length,bearings.length);j++){
-      let tag=bearings[j];
-      if(!tag){
-        tag=document.createElement("span");tag.className="nearby-site";
-        tag.innerHTML="<i>➤</i><b></b>";
-        tag.style.bottom=(17+j*28)+"px";
-        layer.append(tag);bearings.push(tag);
-      }
-      tag.hidden=!candidates[j];
-      if(tag.hidden)continue;
-      const {dx,dz,d,m}=candidates[j],a=m.site;
-      const name=a.leader||a.isBoss?a.name.split("·").pop().trim():status[a.loot]||Coast.resources[a.loot].name;
-      tag.firstElementChild.style.transform="rotate("+view.bearing(dx,dz)+"rad)";
-      put(tag.lastElementChild,name+" "+Math.ceil(Math.sqrt(d))+" m");
+    if(!best)return;
+    if(!nearby){
+      nearby=document.createElement("span");nearby.className="nearby-site";
+      nearby.innerHTML="<i>➤</i><b></b>";nearby.style.bottom="17px";layer.append(nearby);
     }
+    const a=best.site,name=a.leader||a.isBoss?a.name.split("·").pop().trim():status[a.loot]||Coast.resources[a.loot].name;
+    nearby.hidden=false;
+    nearby.firstElementChild.style.transform="rotate("+view.bearing(best.x-p.x,best.z-p.z)+"rad)";
+    put(nearby.lastElementChild,name+" "+Math.ceil(Math.sqrt(range))+" m");
   }
   function pinHeight(a){
     const fixed=a.resource&&a.home==="guild";
@@ -439,7 +429,7 @@ function makeShoreHUD(view){
     }
     for(const [m,t] of pins)if(!seen.has(m)){t.node.remove();pins.delete(m);}
     drawClocks(clocks,rectangles,body,w,h,top);
-    neighbours(game,seen,w,h);
+    nextStop(game,seen,w,h);
     // Pack floating numbers last. Retain the last collision-free lane while
     // a single number rises, so repeated strikes do not flicker across an HP bar.
     for(const n of by("numbers").children){

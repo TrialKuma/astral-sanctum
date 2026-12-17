@@ -457,8 +457,15 @@ function makeGuildLand(T,world,plan,api){
   // Neighbouring patches use identical height samples, including one guard
   // row for normals. Streets and the three stair landings meet on whole metres.
   const college=globalThis.GrandeWorld?.get("plorant");
+  const north=globalThis.GrandeWorld?.get("north-ebisdo");
+  const chartData=typeof Coast!=="undefined"?Coast:null;
+  const port=chartData?.byId?.get("port");
+  const pass=college&&chartData?.bridges?.find(b=>b.to===college.id);
+  function blend(t){const f=max(0,min(1,t));return f*f*(3-2*f);}
   function surface(x0,z0,cols,rows,step,atlas=false){
     const g=new T.BufferGeometry(),width=cols+1,total=width*(rows+1);
+    // Cover coarse atlas triangles whose corners lie outside the rail.
+    const apron=atlas?step:0;
     const pos=new Float32Array(total*3),normal=new Float32Array(total*3);
     const idx=new Uint16Array(cols*rows*6),stride=width+2;
     const y=new Float32Array((rows+3)*stride);
@@ -471,8 +478,29 @@ function makeGuildLand(T,world,plan,api){
         // sunken mine. Only the non-walkable fringe of the valley overlaps.
         const dx=x+Grande.guildX-college.x,dz=z-college.z;
         const d=Math.hypot(dx/college.rx,dz/college.rz);
-        const cut=max(0,min(1,(1.16-d)/.14));
-        level-=(level+4)*cut*cut*(3-2*cut);
+        level-=(level+4)*blend((1.16-d)/.14);
+      }
+      // The northern quay has square shoulders. Match the rounded inlet
+      // used by the frontier survey, beyond the playable guild hills.
+      if(north&&x>350&&z< -104){
+        const d=((x+Grande.guildX-north.x)/north.rx)**4+((z-north.z)/north.rz)**4;
+        level-=(level+5)*blend((2.15-d)/.55);
+      }
+      if(port&&x>403&&z>35){
+        // Keep the headland behind the causeway; slope the far shore away
+        // from the south island instead of raising a wall along its beach.
+        const d=chartData.norm(port,x+Grande.guildX,z);
+        const edge=202-46*blend((x-445)/22);
+        const bay=blend((x-403)/(46+6*sin(z*.06)+3*cos(z*.22)))*blend((z-edge)/26);
+        level-=(level+5)*max(bay,blend((1.13-d)/.075));
+      }
+      // The western road crosses a side slope. Cut only the high bank
+      // under the stone deck, interpolating its surveyed grade at each post.
+      if(pass&&x+Grande.guildX>pass.lowX-apron&&x+Grande.guildX<pass.highX+apron&&z>pass.lowZ-apron&&z<pass.highZ+apron){
+        const u=x+Grande.guildX-pass.a[0],v=z-pass.a[1],dx=pass.b[0]-pass.a[0],dz=pass.b[1]-pass.a[1];
+        const t=max(0,min(1,(u*dx+v*dz)/(dx*dx+dz*dz)));
+        const shoulder=Math.hypot(u-dx*t,v-dz*t)-pass.width*.5;
+        level-=max(0,level-chartData.deckHeight(pass,t)+.18+.03*apron)*blend((2.1+apron-shoulder)/1.8);
       }
       // Let the outer headlands dip below the tide before the mesh ends.
       if(atlas&&college&&(abs(z)>330||x< -846)){

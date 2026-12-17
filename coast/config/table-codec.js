@@ -230,6 +230,44 @@ function makeCoastTables(){
     }
     return Object.fromEntries(ids.map(k=>[k,result[k]]));
   }
+  // Each playable stop has a stable journal ID. Survey vertices also guide
+  // buildings and terrain, so removing a stop must never reroll a district.
+  // Each record holds the local anchor, offsets in metres and a single shared reward.
+  function positionSites(sites,layout,origins){
+    if(!layout)return sites;
+    const pair=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite);
+    const selected=[];
+    for(const a of sites){
+      const entry=layout[a.id];
+      if(!entry)continue;
+      const {at,party,reward,materialSets,materialIndex}=entry;
+      if(!pair(at))throw Error("地图落点无效 · "+a.id);
+      const origin=origins?.get(a.home);
+      a.x=(origin?.x||0)+at[0];a.z=(origin?.z||0)+at[1];
+      if(party!==undefined){
+        if(a.resource||!Array.isArray(party)||!party.every(pair))throw Error("队伍站位无效 · "+a.id);
+        a.stands=party.flat();
+      }
+      if(reward!==undefined){
+        if(a.elite||a.isBoss||a.leader||!Array.isArray(reward)||reward.length!==2||
+          !["salt","bud","mana","focus","dew","guard","keen","dodge","swift","resist"].includes(reward[0])||
+          !Number.isSafeInteger(reward[1])||reward[1]<1)throw Error("点位收益配置无效 · "+a.id);
+        [a.loot,a.amount]=reward;
+      }
+      if(materialSets!==undefined){
+        if(!a.elite||!Number.isSafeInteger(materialSets)||materialSets<1||materialSets>100)
+          throw Error("精英材料份数无效 · "+a.id);
+        a.materialSets=materialSets;
+      }
+      if(materialIndex!==undefined){
+        if(!a.elite||![0,1,2].includes(materialIndex))throw Error("备用源质核无效 · "+a.id);
+        a.materialIndex=materialIndex;
+      }
+      selected.push(a);
+    }
+    if(selected.length!==Object.keys(layout).length)throw Error("地图点位与配置不符");
+    return selected;
+  }
   // Store only the immutable layout traits for maps that are not loaded.
   // This lets F3 reject a broken boss on the other shore without fetching
   // its scenery, character, or AI bundle. Bits: special attack, elite.
@@ -326,6 +364,6 @@ function makeCoastTables(){
       return true;
     }catch{return false;}
   }
-  return {keys,specs,compile,stringify,infer,skill,weapon,rating,prefs,catalogue,checkMonsters};
+  return {keys,specs,compile,stringify,infer,skill,weapon,rating,prefs,catalogue,checkMonsters,positionSites};
 }
 globalThis.CoastTables=makeCoastTables();

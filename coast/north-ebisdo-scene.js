@@ -137,6 +137,8 @@
         normal=normalize((abs(area)+.000001)*normal-gradient*.078*(1.-neMap));
       `);
     };
+    // The mainland connection is registered after the local terrain grid.
+    const landing=r.trails.find(path=>path.length===2&&path[0]===r.camp);
     const n=full?32:22,tiles=[];
     for(let z=-176;z<176;z+=32)for(let x=-224;x<224;x+=32){
       let land=false;
@@ -144,7 +146,13 @@
       if(!land)continue;
       const g=grid(T,32,32,n,n,(u,v)=>{
         const i=x+u,j=z+v,h=coast(i,j);
-        return [relief(i,j,h),roadDistance(i,j),h];
+        let road=roadDistance(i,j);
+        if(landing&&j>r.camp[1]-5){
+          const [[a,b],[u,v]]=landing,dx=u-a,dz=v-b;
+          const t=max(0,min(1,((i-a)*dx+(j-b)*dz)/(dx*dx+dz*dz)));
+          road=min(road,hypot(i-a-t*dx,j-b-t*dz));
+        }
+        return [relief(i,j,h),road,h];
       });
       const normals=[],p=new T.Vector3();
       for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
@@ -665,7 +673,7 @@
     uniform float neTime;
     varying vec3 nePlank;
     varying float neTop;
-    uniform sampler2D neDriftwood;
+    uniform sampler2D neDriftwood,neLane;
     vec3 deckLight(){
       vec3 light=vec3(0.);
       for(int i=0;i<10;i++){
@@ -680,7 +688,7 @@
   `;
   // Material variations all preserve the original baked colour layers. Only
   // bright amber window interiors and turquoise jelly lamps emit light.
-  function cityPaint(o,kind,lamps,targets,{clock,atlas}){
+  function cityPaint(o,kind,lamps,targets,{clock,atlas},lane,overhang){
     const mat=o.material.clone();
     const deck=kind==="pier";
     const lantern=["gate","bay","warehouse","stall","wagon","steps"].includes(kind);
@@ -688,7 +696,7 @@
     if(kind==="riser"||kind==="rail")mat.color.set("#9eb5c3");
     if(kind==="wagon")mat.color.set("#bed2d8");
     if(kind==="bay")mat.color.set("#faece6");
-    const veil=!deck&&kind!=="rail"&&kind!=="sloop";
+    const veil=(!deck||overhang)&&kind!=="rail"&&kind!=="sloop";
     mat.emissive.setRGB(.046,.081,.084);mat.emissiveMap=mat.map;
     if(deck){
       mat.color.set("#aab2ba");mat.roughness=.43;
@@ -707,6 +715,7 @@
         `);
       }
       if(deck){
+        shader.uniforms.neLane={value:lane};
         shader.uniforms.neDriftwood={value:r.tileTextures.weathered};
         shader.vertexShader="varying vec3 nePlank; varying float neTop;\n"+shader.vertexShader.replace("#include <project_vertex>",`
           #include <project_vertex>
@@ -728,6 +737,11 @@
           float glaze=.5+.5*cos(dot(nePlank.xz,vec2(.53,.31))+1.4*sin(nePlank.x*.77+nePlank.z*.59));
           float edge=exp(-.35*abs(nePlank.x-(${r.x+canals[2][0]})))*(1.-smoothstep(6.,11.,abs(nePlank.z-(${r.z+canals[2][1]}))));
           worn*=mix(vec3(.68,.78,.82),vec3(1.09,1.15,1.12),glaze);
+          vec2 uvLane=(nePlank.xz-vec2(${r.x-196},${r.z-64}))/vec2(144.,128.);
+          float span=8.*texture2D(neLane,uvLane).r+.35*(fibre.g-.5);
+          float lane=(1.-smoothstep(2.15,3.94,span))*(1.-smoothstep(.06,.43,abs(nePlank.y-5.25)));
+          worn*=mix(vec3(.93,.94,.97),vec3(1.24,1.14,1.03),lane);
+          worn+=vec3(.023,.014,.004)*lane;
           worn+=edge*vec3(.008,.19,.23)*(.6+.4*sin(neTime*2.+nePlank.z));
           diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.66,.86,.95),worn,smoothstep(.969,.995,neTop));
         `);
@@ -757,6 +771,12 @@
     const {T,world}=env,lampData=[],batches=new Map();
     const lamps={value:Array.from({length:10},()=>new T.Vector4(0,0,0,0))};
     const targets={value:Array.from({length:8},()=>new T.Vector4(0,0,0,0))};
+    // Bare wood shows through the weathering on the busy quay. Bake the
+    // same path distance field as the stone road once, in local metres.
+    const wear=new Uint8Array(144*128);
+    for(let j=0;j<128;j++)for(let i=0;i<144;i++)wear[j*144+i]=Math.round(255*min(1,roadDistance(i-195.5,j-63.5)/8));
+    const lane=new T.DataTexture(wear,144,128,T.RedFormat);
+    lane.minFilter=lane.magFilter=T.LinearFilter;lane.needsUpdate=true;
     const all=decor.map(item=>({...item}));
     // Place the foot of the asymmetric derrick on its collision rectangle.
     // The hook line is narrower than the baked mesh's simplification tolerance.
@@ -776,7 +796,7 @@
     for(const [x,z] of decks)all.push({kind:"pier",x,z,y:tideLevel-floorHeight,scale:1,yaw:PI*.5*floor(4*dice(x+103*z))});
     for(const a of all){
       const {kind,x,z,y,scale,yaw}=a;
-      const key=kind+(a.mirror?"-left":a.side!=null?"-"+a.side:"");
+      const key=kind+(kind==="pier"&&a.cargoBridge?"-upper":a.mirror?"-left":a.side!=null?"-"+a.side:"");
       if(!batches.has(key))batches.set(key,{kind,items:[]});
       const batch=batches.get(key);
       a.sway=kind==="wheel"||kind==="sloop";a.model=new T.Matrix4();
@@ -790,7 +810,7 @@
     const turn=new T.Object3D(),centre=new T.Matrix4(),view=new T.Vector3();
     function transform(item,base,t){
       const {kind,x,y,z,yaw,scale}=item;
-      turn.position.set(x,y,z);turn.rotation.set(0,yaw,0,"YXZ");
+      turn.position.set(x,y,z);turn.rotation.set(item.pitch||0,yaw,item.roll||0,"YXZ");
       turn.scale.copy(base.scale).multiplyScalar(scale);
       if(item.stretch)turn.scale.multiply(new T.Vector3(...item.stretch));
       if(kind==="wheel"){
@@ -812,6 +832,15 @@
       const {kind,items}=batch;
       const o=batch.original=r.templates.get(kind);
       let geometry=o.geometry;
+      if(kind==="gate"){
+        // Shorten the hanging chain without moving the two stone piers.
+        geometry=o.geometry.clone();
+        const point=geometry.attributes.position;
+        for(let j=0;j<point.count;j++){
+          if(abs(point.getX(j))<.24&&point.getY(j)<.58)
+            point.setY(j,.58+(point.getY(j)-.58)*.62);
+        }
+      }
       if(kind==="riser"&&items[0].side!=null){
         // Preserve the end posts and ropes on the outside of the joined
         // flights. The handrail inside the apron would obstruct walkers.
@@ -837,7 +866,7 @@
         const a=geometry.index.array;
         for(let i=0;i<a.length;i+=3)[a[i],a[i+1]]=[a[i+1],a[i]];
       }
-      const m=batch.mesh=new T.InstancedMesh(geometry,cityPaint(o,kind,lamps,targets,env),batch.items.length);
+      const m=batch.mesh=new T.InstancedMesh(geometry,cityPaint(o,kind,lamps,targets,env,lane,items[0].cargoBridge),batch.items.length);
       m.name="北埃比斯度 · "+kind;
       m.castShadow=kind!=="pier"&&kind!=="sloop";m.receiveShadow=true;
       m.frustumCulled=false;m.instanceMatrix.setUsage(T.DynamicDrawUsage);world.add(m);
