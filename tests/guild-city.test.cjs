@@ -247,7 +247,7 @@ test("雷克从酒馆出发，沿路拾取、共鸣、升级并靠普攻与翻�
       assert.equal(pickups().length,0,id);
       if(target.site.unlockSkill!=null)assert.ok(g.resonate(target.site.unlockSkill),id);
       // Invest only the actual loot from this route. No GM flags or seeded inventory.
-      for(const i of [4,3,1])while(g.upgradeCard(i))assert.ok(g.cardInfo(i).level<=8);
+      for(const i of [4,3,1])while(g.upgradeCard(i))assert.ok(g.cardInfo(i).level<=10);
     }
     const returnStops=path.filter((id,index)=>path.indexOf(id)!==index);
     assert.ok(returnStops.filter(id=>s.defeated[id]>=2).length>=13);

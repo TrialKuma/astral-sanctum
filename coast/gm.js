@@ -1,6 +1,8 @@
 "use strict";
 
 function createCoastGM({ current, resume, leave, restart, invalidate }) {
+  const events=new AbortController();
+  const listen=(node,event,handler)=>node.addEventListener(event,handler,{signal:events.signal});
   const by = id => document.getElementById(id);
   const dialog = by("gm-dialog"), form = by("gm-profile"), feedback = by("gm-feedback");
   const panes = ["profile","tools","inspect"];
@@ -22,7 +24,8 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       `<details><summary>${g.name}</summary>${fields}</details>`;
   }).join("");
   const zones = Coast.islands.map(i=>`<option value="${i.id}">${i.name}</option>`).join("");
-  document.getElementById("gm-orb-tools").insertAdjacentHTML("afterbegin",Rift.palette.map(k=>
+  by("gm-orb-tools").querySelectorAll("[data-orb]:not([data-orb=prism])").forEach(button=>button.remove());
+  by("gm-orb-tools").insertAdjacentHTML("afterbegin",Rift.palette.map(k=>
     `<button type="button" data-orb="${k}">${Rift.elements[k]}珠 +1</button>`).join(""));
   const skills = Rift.order.map(i=>
     `<label class="gm-check"><input type="checkbox" name="gm-skill" value="${i}">${Rift.skills[i].name}</label>`).join("");
@@ -63,12 +66,12 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       field.focus();
     }
   }
-  form.addEventListener("input", e => {
+  listen(form,"input", e => {
     e.target.removeAttribute("aria-invalid");
     by("gm-draft").textContent = "修改待应用";
     announce("");
   });
-  form.addEventListener("submit", e => {
+  listen(form,"submit", e => {
     e.preventDefault();
     try {
       const profile = readProfile();
@@ -148,7 +151,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     by("gm-zone").value=zone;
     by("gm-enemy").value=target.site.id;
   }
-  tools.addEventListener("change",e=>{
+  listen(tools,"change",e=>{
     const g=current();
     if (e.target.dataset.flag) g.gm.setFlag(e.target.dataset.flag,e.target.checked);
     if (e.target.id==="gm-speed") g.gm.setSpeed(Number(e.target.value));
@@ -159,7 +162,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     resetDay:"每日次数已恢复，保留背包、养成和拾取物。",grantMaterials:"已补充升级、锻造和改造材料。",
     fillOrbs:"珠槽已补满。",emptyOrbs:"珠槽已清空。"
   };
-  tools.addEventListener("click",e=>{
+  listen(tools,"click",e=>{
     const btn=e.target.closest("button");
     if (!btn) return;
     const g=current(), gm=g.gm, {orb,enemy,step,gm:cmd}=btn.dataset;
@@ -194,7 +197,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
   };
   by("gm-close").onclick=by("gm-resume").onclick=resume;
   by("gm-leave").onclick=leave;
-  dialog.addEventListener("cancel",e=>{e.preventDefault(); resume();});
+  listen(dialog,"cancel",e=>{e.preventDefault(); resume();});
 
   function metrics(container, entries) {
     const list=by(container);
@@ -204,8 +207,9 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
         return [dt,document.createElement("dd")];
       }));
     }
-    entries.forEach(([,value],i)=>{
-      const dd=list.children[i*2+1];
+    entries.forEach(([label,value],i)=>{
+      const dt=list.children[i*2],dd=list.children[i*2+1];
+      if(dt.textContent!==label)dt.textContent=label;
       if (dd.textContent!==String(value)) dd.textContent=value;
     });
   }
@@ -237,6 +241,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       ["有效普攻间隔",fixed(st.attackInterval)+" 秒"],["移动速度",fixed(st.moveSpeed)+" 米/秒"],
       ["暴击率 / 条件超暴击率",pct(st.critRate)+" / "+pct(st.sCritRate)],["普攻产珠率",pct(st.orbChance)],
       [Rift.palette.map(k=>Rift.elements[k]).join(" / ")+" / 虹珠",[...Rift.palette,"prism"].map(k=>stock[k]||0).join(" / ")+"（"+s.orbs.length+"/"+s.orbCapacity+"）"],
+      ["产珠时各色概率",g.orbOdds().map(({color,chance})=>Rift.elements[color]+" "+pct(chance)).join("　")],
       ["普攻单击 / 秒伤",st.basicDamage+" / "+st.basicDps],
       ["弱点伤害 / 击溃伤害",pct(st.weakMult)+" / "+pct(st.breakMult)],["暴击伤害",pct(st.critMult)],
       ["弱点增伤 / 击溃增伤",pct(st.weakBonus)+" / "+pct(st.breakBonus)],["击溃力强化",pct(st.poiseBonus)],
@@ -246,10 +251,12 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     metrics("gm-hit",hit?[
       ["基础攻击力",hit.base],["固定加值",fixed(hit.flat)],[hit.tags.includes("basic")?"武器攻击系数":"魔力与分段系数",fixed(hit.skill)+"×"],["全局伤害",fixed(hit.outgoing)+"×"],["防御后保留",pct(hit.defenseFactor)],["属性强化",pct(hit.percent)],["独立倍率",fixed(hit.more)+"×"],
       ["伤害标签",hit.tags.map(k=>Rift.tagNames[k]).join(" · ")],["元素判定",fixed(hit.elementFactor)+"×"],
-      ["击溃伤害",hit.isBrk?pct(hit.broken):"未击溃"],["取整前伤害",fixed(hit.raw)],["暴击 / 超暴追加",fixed(hit.critFactor)+"× / "+fixed(hit.superFactor)+"×"],[hit.tags.includes("basic")?"本次削槽":"本次染色",fixed(hit.poise)]
+      ["击溃伤害",hit.isBrk?pct(hit.broken):"未击溃"],["取整前伤害",fixed(hit.raw)],["暴击 / 超暴追加",fixed(hit.critFactor)+"× / "+fixed(hit.superFactor)+"×"],
+      ["元素对击溃力的倍率",fixed(hit.poiseFactor)+"×"],[hit.tags.includes("basic")||hit.shock?"本次削槽":"本次染色",fixed(hit.poise)]
     ]:[]);
   }
   return {
+    dispose(){events.abort();},
     get isOpen(){return dialog.open;},
     open(profile, { startTab, resetForm=false, resetTarget=false, message="" } = {}) {
       if (!populated || resetForm) writeProfile(profile);

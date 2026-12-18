@@ -38,10 +38,20 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inl
       include(harbor).then(()=>HarborGLB)];
     return Promise.all(packets.map(async data=>new CoastGLTFLoader().parseAsync(decode(await data).buffer,"")));
   }
+  const runners=new Map();
+  function loadRunner(id){
+    if(!runners.has(id)){
+      const loader=id==="haart"?(window.HaartArt||Grande.region).loadRunner:id==="ric"?loadRic:loadKnibbs;
+      runners.set(id,loader(decode,autumn&&!full).catch(error=>{
+        runners.delete(id);throw error;
+      }));
+    }
+    return runners.get(id);
+  }
   const [terrain,libraries,runner]=await Promise.all([
     autumn ? [] : include("shore_tex.js").then(()=>Promise.all(["grass","gravel"].map(stoneAndGrass))),
     inland?[]:loadIslands(),
-    withRunner ? (window.Grande?.haart?(window.HaartArt||Grande.region).loadRunner:window.Grande?.ric?loadRic:loadKnibbs)(decode,autumn&&!full) : null
+    withRunner?loadRunner(window.Grande?.hero):null
   ]);
   const templates = new Map(), poses = new WeakMap();
   let brushwork;
@@ -130,5 +140,5 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inl
     return group;
   }
   const [grass,gravel]=terrain;
-  return {figure, pose, instances, get brushwork(){return brushwork;}, preloadIslands:inland&&(globalThis.GrandeWorld||!window.Grande?.region)?preloadIslands:null, grass, gravel, runner, autumn,detail};
+  return {figure, pose, instances, get brushwork(){return brushwork;}, preloadIslands:inland&&(globalThis.GrandeWorld||!window.Grande?.region)?preloadIslands:null, grass, gravel, runner, loadRunner, autumn,detail};
 }

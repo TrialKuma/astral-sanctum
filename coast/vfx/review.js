@@ -143,7 +143,7 @@
   const dt=1/120,lead=35,lengths=[272,201,228,198,324,195,474,307,345,345];
   for(const [i,sk] of Rift.skills.entries()){
     const travel=(sk.delay||0)+(sk.speed?sk.range/sk.speed:0);
-    const linger=sk.hits?(sk.hits-1)*(sk.interval||0):sk.barrier?0:sk.duration||0;
+    const linger=Math.max(((sk.hits||1)-1)*(sk.interval||0),sk.barrier?0:sk.duration||0);
     lengths[i]=Math.max(lengths[i],lead+Math.ceil((travel+linger+.2)/dt));
   }
   let game,s,p,targets,idx=0,running=true,loop=true,speed=.5,show=true;
@@ -275,10 +275,10 @@
     idx=id;
     const basic=isBasic(id),sk=Rift.skills[id],weapon=Grande.weapons[weaponFor(id)];
     by("code").textContent=basic?"普攻":sk.id;
-    by("name").textContent=basic?weapon[0]:sk.name;
+    by("name").textContent=basic?weapon[0]:Rift.elements[sk.elements[0]]+" · "+sk.name;
     document.documentElement.style.setProperty("--active",basic?"#ffdf9c":sk.tint);
     by("details").textContent=basic?(weaponFor(id)==="blade"?"近战":"远程")+"　/　"+weapon[5]+" m　·　"+weapon[2]+"% 攻击":
-      sk.cost.map(e=>Rift.elements[e]).join("")+" · "+Rift.types[sk.type]+
+      "耗珠 "+sk.cost.map(e=>Rift.elements[e]).join("")+" · "+Rift.types[sk.type]+
       (sk.range?"　/　"+sk.range+" m":"　/　自身")+
       (sk.radius?"　半径 "+sk.radius+" m":sk.width?"　宽度 "+sk.width+" m":sk.angle?"　"+sk.angle+"°":"" );
     by("tap").hidden=basic;

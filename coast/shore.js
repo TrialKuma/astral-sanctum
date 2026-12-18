@@ -17,15 +17,7 @@ function keepVitals(m,nearest){
   return m===nearest||!!m.warn||m.aggressive||m.hp<m.maxHp||m.red>0||m.broken>0;
 }
 
-// A projected head can be above the viewport while the body is still visible.
-// Use both ends of the body and never run a protected pin through clutter culling.
-function visibleBody(head,foot,w,h,pad){
-  return Math.max(head.x,foot.x)>=-pad&&Math.min(head.x,foot.x)<=w+pad&&
-    Math.max(head.y,foot.y)>=0&&Math.min(head.y,foot.y)<=h;
-}
-
-// Find the first free space above a pin in this column. At the top of the
-// screen keep the bars just below the fixed controls instead of clipping them.
+// Only interactive NPC labels look for a free slot. Health always follows the model.
 function clearPin(x,end,half,above,below,boxes,ceiling,bottom){
   let y=Math.min(bottom-below,end);
   const blocked=(b,y)=>Math.abs(x-b[0])<half+b[2]&&y+below>b[1]-b[3]&&y-above<b[1]+b[3];
@@ -244,26 +236,26 @@ function makeShoreHUD(view){
     const s=game.state,p=s.player,w=layer.clientWidth,h=layer.clientHeight;
     if(!w||!h)return;
     const tiny=h<295,spell=s.aim&&!s.aim.cancel?Rift.skills[s.aim.i]:null;
-    const anchor=project(p,0),stat=game.stats();
-    const hp=s.fallenAt!=null?0:Math.max(1,Math.floor(p.hp+1e-6));
+    const foot=project(p,0),anchor=project(p,2.65),stat=game.stats();
+    anchor.y-=7;
+    const hp=p.hp<=0?0:Math.max(1,Math.floor(p.hp+1e-6));
     put(hero.count,hp+" / "+Math.max(1,Math.floor(stat.maxHp+1e-6)));
     hero.node.classList.toggle("low",p.hp/stat.maxHp<.31);
     health(hero,p.hp/stat.maxHp);
-    hero.prize.hidden=hero.extra.hidden=hero.label.hidden=true;
+    hero.prize.hidden=hero.extra.hidden=true;
+    hero.label.hidden=s.recoverUntil==null;
+    if(!hero.label.hidden)put(hero.label,"营地恢复中");
     hero.node.classList.toggle("barrier",p.barrierTime>0);
-    // The 4.2 m forward shot crosses an overhead player bar. Reserve a
-    // fixed strip below the feet so aiming never moves the health readout.
-    const feet=anchor.y,headY=project(p,2.65).y-7;
-    anchor.y=feet+36;
     track(hero.node,anchor.x,anchor.y);
     const nearest=nearestOpponent(game,p),target=game.target(),list=[],seen=new Set();
-    const top=tiny?29:h<500?41:56,now=performance.now()*.001;
-    const height=Math.max(18,feet-project(p,2.78).y);
-    const px=view.screenPoint(p.x+1,view.ground(p.x,p.z),p.z).x-anchor.x;
+    const line=spell?.shape==="line"?{...Rift.aim(spell,p,s.aim.x,s.aim.z),x:p.x,z:p.z}:null;
+    const top=tiny?29:h<500?41:56;
+    const height=Math.max(18,foot.y-project(p,2.78).y);
+    const px=view.screenPoint(p.x+1,view.ground(p.x,p.z),p.z).x-foot.x;
     const dock=dockBounds(w,h).slice();
     dock.push([anchor.x,anchor.y-12,50,16]);
-    landmarks(game,top,dock,{x:anchor.x,y:headY},w);
-    const body=[anchor.x,feet-height/2,Math.max(19,px*.86),height/2+6];
+    landmarks(game,top,dock,anchor,w);
+    const body=[foot.x,foot.y-height/2,Math.max(19,px*.86),height/2+6];
     const rectangles=[...dock,body];
     const clocks=new Map();
     for(const m of s.mobs){
@@ -279,12 +271,11 @@ function makeShoreHUD(view){
       const combat=(globalThis.GrandeWorld?GrandeWorld.get(a.home):window.GrandeRegion)?.combat;
       const vitals=combat?.vitals?.(m);
       const pt=project(m,vitals?.labelHeight??pinHeight(a));
-      if(priority){
-        if(!visibleBody(pt,project(m,0),w,h,Math.max(4,px*a.size*.6)))continue;
-      }else{
+      if(pt.x<0||pt.x>w||pt.y<3||pt.y>h)continue;
+      if(a.resource&&!priority){
         if(w<960&&pt.y<top+(s.guide?104:74))continue;
         if(pt.x<20||pt.x>w-20||pt.y<top+16||pt.y>h-(tiny?42:h<500?65:105))continue;
-        if(dock.some(([x,y,b,c])=>Math.abs(x-pt.x)<b+(a.resource?34:58)&&Math.abs(y-(pt.y-22))<c+21))continue;
+        if(dock.some(([x,y,b,c])=>Math.abs(x-pt.x)<b+34&&Math.abs(y-(pt.y-22))<c+21))continue;
       }
       // Keep the order stable across weapon swaps and target changes.
       list.push({m,a,pt,vitals,combat,priority,order:priority?(m.group?-1:-2):dist2});
@@ -316,7 +307,7 @@ function makeShoreHUD(view){
         }
       }
       const {qty}=game.reward(m),skill=!s.unlockedSkills[a.unlockSkill]&&Rift.skills[a.unlockSkill];
-      const key=[s.worldTier,a.loot,qty,skill?.id,a.eliteReward,a.loot==="silk"?s.bag.silk:""].join("-");
+      const key=[game.hero,s.worldTier,a.loot,qty,skill?.id,a.eliteReward,a.loot==="silk"?s.bag.silk:""].join("-");
       if(el.dataset.reward!==key||t.rules!==CoastBalance.live){
         t.rules=CoastBalance.live;
         const gains=qty?game.gainStats(a.loot,qty):[];
@@ -339,14 +330,15 @@ function makeShoreHUD(view){
       }
       const phase=m.broken?"break":m.red>0?"heat":"normal";
       if(el.dataset.phase!==phase)el.dataset.phase=phase;
-      el.classList.toggle("focused",m===target);
+      el.classList.toggle("focused",line?Rift.contains(spell,line,m):m===target);
       // A detached core switches from body HP to hit counts, then back again.
       const pool=vitals?.maxHp??m.maxHp;
-      if(t.pool!==pool){t.pool=pool;t.lastHp=undefined;t.lift=null;}
+      if(t.pool!==pool){t.pool=pool;t.lastHp=undefined;}
       put(t.count,String(m.hp));health(t,m.hp/pool);
       t.extra.hidden=!m.maxSt;
       if(m.maxSt){
-        fill(t.extra.firstChild,vitals?.remaining??(m.broken?m.broken/(m.breakDuration||CoastBalance.live.combat.breakTime):m.st/m.maxSt));
+        const recovery=m.broken?1-(vitals?.remaining??m.broken/(m.breakDuration||CoastBalance.live.combat.breakTime)):0;
+        fill(t.extra.firstChild,m.broken?recovery:m.st/m.maxSt);
         if(m.red>0&&m.st>0)t.extra.style.setProperty("--clean",(100*(1-m.red/m.st)).toFixed(2)+"%");
         el.classList.toggle("defended",!m.broken&&stat.enemyDefense>0);
       }
@@ -354,62 +346,19 @@ function makeShoreHUD(view){
         (combat?.status?.(m)||(m.broken&&(!pack||m===target)?"BREAK "+m.broken.toFixed(1):""));
       t.label.hidden=!info;put(t.label,info);
       el.classList.toggle("danger",!!m.warn);
-      if(pack){
-        // Compact rails may shift sideways by half a body before we have to
-        // stack them. Never smooth a displaced bar through its neighbour.
-        const half=info?Math.max(31,Math.min(w*.43,info.length*4.9)):27;
-        const below=info?16:2,above=22,end=pt.y-3;
-        const x0=pt.x-6,minX=half+2,maxX=w-minX;
-        let x,y,score=Infinity;
-        for(const offset of [0,-10,10,-20,20,-30,30]){
-          const u=Math.max(minX,Math.min(maxX,x0+offset));
-          const v=clearPin(u,end,half,above,below,rectangles,top,h-3);
-          const cost=Math.abs(v-end)+Math.abs(u-x0)*1.16;
-          if(cost<score){x=u;y=v;score=cost;}
-          if(cost<1)break;
-        }
-        const prize=showReward&&!m.aggressive&&!m.broken&&y>=top+above+17&&
-          !rectangles.some(([u,v,b,c])=>Math.abs(u-x)<half+b&&y+below>v-c&&y-above-17<v+c);
-        const high=above+(prize?17:0);
-        el.classList.toggle("compact",!prize);
-        el.classList.toggle("protected",true);
-        const dx=pt.x-x-6,dy=pt.y-y,length=Math.hypot(dx,dy);
-        el.classList.toggle("offset",length>19);
-        if(length>19){
-          el.style.setProperty("--tether",Math.max(0,length-5).toFixed(1)+"px");
-          el.style.setProperty("--tilt",Math.atan2(-dx,dy).toFixed(3)+"rad");
-        }
-        track(el,x+6,y);
-        rectangles.push([x,y+(below-high)*.5,half,(high+below)*.5]);
-        seen.add(m);
-        continue;
-      }
-      const half=Math.max(a.isBoss?48:a.resource?34:42,skill?62:0,Math.min(w*.45,info.length*5.5));
-      const x=Math.min(w-half-3,Math.max(t.crest?Math.max(half,tiny?51:a.isBoss?71:62):half+3,pt.x));
-      const end=pt.y-3,left=t.crest?11:0,below=info?20:4;
-      const rail=a.isBoss?38:m.maxSt?34:25,fullHeight=rail+(t.split?16:0);
+      // The bottom edge of the rails is the head anchor. Crowding can hide
+      // a payout or an idle prop, never move the target under a different bar.
+      const half=Math.max(pack?23:a.isBoss?48:a.resource?34:42,skill?62:0,Math.min(w*.45,info.length*5.5));
+      const x=pt.x,end=pt.y-3,left=pack?6:t.crest?11:0,below=info?20:4;
+      const rail=pack?22:a.isBoss?38:m.maxSt?34:25,fullHeight=rail+(t.split?16:0);
       const cramped=rectangles.some(([u,v,b,c])=>Math.abs(u-x+left)<b+half+left&&end+below>v-c&&end-fullHeight<v+c);
-      const overHero=Math.abs(x-anchor.x)<half+46&&end>anchor.y-(info?41:24)&&end<anchor.y+38;
-      if(!priority&&overHero)continue;
-      const compact=cramped||end<top+fullHeight;
+      if(a.resource&&!priority&&cramped)continue;
+      const compact=cramped||end<top+fullHeight||!showReward||pack&&(m.aggressive||m.broken>0);
       const above=compact?rail:fullHeight;
-      const wanted=priority||cramped?clearPin(x-left,end,half+left,above,below,rectangles,top,h-3):end;
-      // Keep reward and health attached to their model. If dropping the
-      // reward alone cannot fit an idle prop, let the combat rail win.
-      // Never cull a current, injured, marked or nearest opponent.
-      if(!priority&&cramped&&Math.abs(end-wanted)>(a.resource?10:28))continue;
-      // Ease only avoidance, not movement of the projected point. The hard
-      // bounds keep a fast dodge at the edge of the viewport readable.
-      const step=Math.max(0,now-(t.tick??now));
-      const lift=end-wanted;
-      t.lift=t.lift==null?lift:t.lift+(lift-t.lift)*(1-Math.exp(-step*27));
-      t.tick=now;
-      const settled=priority?Math.min(h-3-below,Math.max(top+above,end-t.lift)):wanted;
-      el.classList.toggle("compact",!!compact);
-      el.classList.toggle("crowded",!!(cramped&&!priority));
+      el.classList.toggle("compact",compact);
       el.classList.toggle("protected",!!priority);
-      track(el,x,settled);
-      rectangles.push([x-left,settled+(below-above)*.5,half+left,(above+below)*.5]);seen.add(m);
+      track(el,x,end);
+      rectangles.push([x-left,end+(below-above)*.5,half+left,(above+below)*.5]);seen.add(m);
       if(m===target){
         // Reserve the target silhouette and impact point before laying out
         // neighbouring loot. In close view a crystal can otherwise obscure

@@ -61,7 +61,7 @@ test("四表的 BOM、字段、编译哈希、导出回读和标准检查命令�
       assert.deepEqual(C.compile({[k]:exported},v),v,hero+" "+k);
     }
     assert.equal(Object.keys(v.skills).length,17);assert.deepEqual(Object.keys(v.weapons),["NW1","RW1","HW1"]);
-    assert.equal(v.skills.N01.maxLevel,8);
+    assert.equal(v.skills.N01.maxLevel,10);
     assert.equal(v.skills.R04.hero,"ric");
     for(const id of Object.keys(v.skills)){
       const bytes=fs.readFileSync(path.join(root,"coast/assets/cards",id+".webp"));
@@ -80,7 +80,8 @@ test("缺列、重复、错单位、坏数值、非法被动或配方整批退�
   fail("skills",v=>v.N02.duration=.002);
   fail("skills",v=>v.N01.effect2=v.N01.effect1);
   fail("skills",v=>v.N01.name="<img>");
-  fail("skills",v=>v.N03.amount=.3);
+  fail("skills",v=>v.N03.bonusCount=.3);
+  fail("skills",v=>v.N03.bonus="none");
   fail("skills",v=>delete v.R05);
   fail("weapons",v=>v.RW1.crit=20);
   fail("weapons",v=>v.HW1.slot="blade");
@@ -128,7 +129,7 @@ test("同页热重载同时影响下一次实际出手、消耗、伤害、掉�
   stock(g,"fire","fire","fire");
   const old=g.preview(g.activeSkill(0),{defense:.5});
   cast(g,0,m);
-  const next=json(d);Object.assign(next.skills.N01,{name:"测试火花",baseDamage:215,cost:"fire+fire+fire+fire",atkGrowth:7});
+  const next=json(d);Object.assign(next.skills.N01,{name:"测试火花",baseDamage:215,cost:"fire+fire+fire+fire"});
   Object.assign(next.weapons.NW1,{mult:180,range:7.13,interval:1.42,boltSpeed:35,crit:2,magic:50});
   next.formulas.gatherDaily=4;next.formulas.weaponCrit=3;
   const raw=Object.fromEntries(names.map(k=>[k,C.stringify(k,next[k])]));
@@ -190,13 +191,13 @@ test("实际受击先判闪避、再判格挡，抗性与障壁独立相乘且�
   assert.equal(shot([.95,.95]),Math.round(41*.67*(1-st.resist)));
   assert.equal(s.lastIncoming.block,false);
 });
-test("卡片可升至 8 级，升级和保存只记录投资，等阶不足、次数不足或战斗未结束均不会觉醒",()=>{
+test("卡片升到 10 级为一级的三倍，觉醒仍需对应等级、实战次数和脱战",()=>{
   const w=world(),g=w.trial(),s=g.state,m=station(g);
   assert.equal(g.upgradeCard(0),false);
   g.gm.grantMaterials();
   assert.equal(g.upgradeCard(2),false);
   assert.ok(g.upgradeCard(0));
-  assert.deepEqual([g.cardInfo(0).level,g.activeSkill(0).baseDamage,g.activeSkill(0).breakPower],[2,61,69]);
+  assert.deepEqual([g.cardInfo(0).level,g.activeSkill(0).baseDamage,g.activeSkill(0).breakPower],[2,60.5,71.5]);
   const rec=s.cards.N01;
   stock(g,"fire","fire","fire");cast(g,0,{x:s.player.x,z:s.player.z+11});advance(g,.36);
   assert.equal(rec.casts.return,0);
@@ -211,24 +212,30 @@ test("卡片可升至 8 级，升级和保存只记录投资，等阶不足、�
   m.aggressive=false;advance(g,5.35);assert.equal(rec.lit.return,false);
   advance(g,.8);assert.equal(rec.lit.return,true);assert.equal(s.awakenings.length,1);
   stock(g,"fire","fire","fire");cast(g,0,m);assert.deepEqual(json(s.orbs),["fire"]);
-  for(let j=3;j<=8;j++)assert.ok(g.upgradeCard(0));
-  assert.equal(s.materials.scroll,22);assert.equal(s.materials.fire,43);
-  assert.equal(g.upgradeCard(0),false);assert.equal(g.cardInfo(0).level,8);assert.equal(s.materials.scroll,22);
-  assert.equal(g.activeSkill(0).baseDamage,97);assert.equal(g.activeSkill(0).breakPower,93);
+  for(const percent of [120,130,150,170,190,220,260,300]){
+    const next=g.upgradePreview(0).next;
+    assert.ok(g.upgradeCard(0));
+    assert.equal(next.attack,55*percent/100);assert.equal(g.activeSkill(0).baseDamage,next.attack);
+    assert.equal(g.activeSkill(0).breakPower,65*percent/100);
+  }
+  assert.equal(s.materials.scroll,5);assert.equal(s.materials.fire,41);
+  assert.equal(g.upgradeCard(0),false);assert.equal(g.cardInfo(0).level,10);assert.equal(s.materials.scroll,5);
+  assert.equal(g.upgradePreview(0),null);
 });
 test("多段命中只计一次，取消或免耗不计入觉醒，持久进度跟随卡片 ID",()=>{
   const w=world({hero:"ric",kit:"full"}),g=w.play(),s=g.state,m=mob(g,"alley"),p=s.player;
-  const i=w.Rift.index("R01"),sk=w.Rift.skills[i],k=sk.extras[0].id;
-  s.materials.scroll=6;s.materials.dark=6;assert.ok(g.upgradeCard(i));
+  const i=w.Rift.index("R03"),sk=w.Rift.skills[i],k=sk.extras[0].id;
+  s.materials.scroll=6;s.materials.fire=6;assert.ok(g.upgradeCard(i));
   near(p,m,2);p.shotCd=100;p.inv=99;m.hp=m.maxHp=1e6;
-  stock(g,"dark","dark","dark");assert.ok(g.begin(i));s.aim=null;
-  assert.equal(s.cards.R01.casts[k],0);cast(g,i,m);advance(g,2.5);
-  assert.ok(m.hp<1e6-15);assert.equal(s.cards.R01.casts[k],1);
-  g.save();const follow=w.play();assert.equal(follow.state.cards.R01.casts[k],1);
-  assert.equal(follow.cardInfo(i).level,2);assert.equal(follow.state.materials.dark,5);
-  const t=w.trial(),dummy=station(t,"alley");tagged(t,"R01");
+  stock(g,...sk.cost);assert.ok(g.begin(i));s.aim=null;
+  assert.equal(s.cards.R03.casts[k],0);cast(g,i,m);advance(g,2.5);
+  assert.ok(m.hp<1e6-15);assert.equal(s.cards.R03.casts[k],1);
+  g.save();const follow=w.play();assert.equal(follow.state.cards.R03.casts[k],1);
+  assert.equal(follow.cardInfo(i).level,2);assert.equal(follow.state.materials.fire,5);
+  const t=w.trial(),dummy=station(t,"alley");tagged(t,"R03");
+  t.gm.unlockCards();
   t.gm.setFlag("freeCast",true);t.state.dangerUntil=10;cast(t,i,dummy);
-  advance(t,2.6);assert.equal(t.state.cards.R01.casts[k],0);
+  advance(t,2.6);assert.equal(t.state.cards.R03.casts[k],0);
 });
 
 test("五类额外技能仅强化自身，弱点和击溃各自判定，额外暴击依然受总上限约束",()=>{
@@ -275,7 +282,25 @@ test("开局、离营与进区补足战备充能，空槽才补，不触发满�
   assert.deepEqual(json(s.orbs),Array(10).fill("wind"));
   assert.equal(s.player.x,a[0]);
 });
-test("出战牵引按权重做两轮完整洗牌，不丢 0.5 颗的余数，未装备即恢复",()=>{
+test("纯元素卡首槽显式配置同色牵引，本源崩碎改为暗珠牵引，离营不再发火珠",()=>{
+  const w=world({hero:"ric"}),g=w.play(),s=g.state;
+  for(const row of Object.values(w.ctx.GrandeData.skills)){
+    assert.ok(!row.elements.includes("+"));
+    if(new Set(row.cost.split("+")).size>1)continue;
+    assert.deepEqual([row.passive,row.color,row.amount],["draw",row.elements,50],row.id);
+  }
+  const index=w.Rift.index("R06");
+  s.unlockedSkills[index]=true;s.slots=2;
+  assert.ok(g.equip(index,1));
+  const card=g.cardInfo(index);
+  assert.deepEqual([card.passive.id,card.passive.color,card.passive.amount],["draw","dark",50]);
+  assert.deepEqual([card.attack,card.breakPower,g.activeSkill(index).radius],[150,55,8]);
+  assert.equal(g.upgradePreview(index).next.attack,165);
+  assert.deepEqual(json(g.orbOdds()),[{color:"dark",chance:.5},{color:"ice",chance:.25},{color:"fire",chance:.25}]);
+  assert.ok(g.warpToZone("guild"));
+  assert.deepEqual([...s.orbs],["dark","dark"]);
+});
+test("首槽元素牵引按当前出战卡独立随机，换卡即时生效，同色能连续出现",()=>{
   const w=world(),g=w.trial({orbChance:100}),s=g.state;
   const m=mob(g,"harvest-0");near(s.player,m,2);m.hp=m.maxHp=1e7;g.gm.setFlag("freezeFoes",true);
   s.unlockedSkills[2]=true;s.slots=2;assert.ok(g.equip(2,1));
@@ -288,8 +313,14 @@ test("出战牵引按权重做两轮完整洗牌，不丢 0.5 颗的余数，未
     }
     return stock;
   };
-  assert.deepEqual(draws(15),{fire:6,wind:9});
-  assert.ok(g.unequip(1));assert.deepEqual(draws(12),{fire:6,wind:6});
+  const odds=()=>Object.fromEntries(g.orbOdds().map(v=>[v.color,v.chance]));
+  assert.deepEqual(odds(),{fire:.5,wind:.5});
+  w.random.random=()=>.55;
+  assert.deepEqual(draws(10),{fire:0,wind:10});
+  assert.ok(g.unequip(1));assert.deepEqual(odds(),{fire:.6,wind:.4});
+  assert.deepEqual(draws(10),{fire:10,wind:0});
+  assert.ok(g.equip(2,0));assert.deepEqual(odds(),{fire:.4,wind:.6});
+  assert.deepEqual(draws(10),{fire:0,wind:10});
 });
 test("真实击溃在破槽瞬间奖励虹珠并触发涌珠被动，普通伤害与维持 BREAK 不重复触发",()=>{
   const {trial}=world(),g=trial({orbChance:0}),m=station(g),s=g.state;
@@ -493,7 +524,7 @@ test("尼布斯新档沿南湾、双湾、北崖和风车高坡实走，拾取�
       const a=drops()[0];approach(a.kind,a,()=>!drops().includes(a),1.35);
     }
     if(m.site.unlockSkill!=null)assert.ok(g.resonate(m.site.unlockSkill),id);
-    for(const i of [0,2,3])while(g.upgradeCard(i))assert.ok(g.cardInfo(i).level<=8);
+    for(const i of [0,2,3])while(g.upgradeCard(i))assert.ok(g.cardInfo(i).level<=10);
   }
   function route(...stops){
     for(const id of stops){
@@ -521,7 +552,7 @@ test("尼布斯新档沿南湾、双湾、北崖和风车高坡实走，拾取�
   assert.equal(g.ownsWeapon("blade"),false);
   assert.ok(g.modifyWeapon("wand","crit"));
   assert.equal(g.state.weapon,"wand");
-  route([16,104],[16,89],"vein-cantor","sand-pack","harvest-13","harbor-bellcrab","harvest-14","north-snail","cliff-otter",
+  route([16,104],[16,89],"vein-cantor","sand-pack","harvest-13","harbor-bellcrab","harvest-14","north-snail",[17,-60],"cliff-otter",
     [4,-74],[22,-77],[10,-77],"harvest-16","cliff-scout","cliff-gate",":outpost",">quay",[16,104]);
   // One short repeat of the starter loop before the final approach.
   route("harvest-0","harvest-3","harvest-4",[46,93],"dock-salt","harvest-1",[29,107],[24,106],[15,104],[6,99],"harvest-2","dock-stag","harvest-5",">quay");

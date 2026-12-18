@@ -35,7 +35,7 @@ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-5,a+" != "+b);
 test("尼布斯 · 直感左轮 100% 攻 / 90% 击溃 / 0% 魔力，聚爆弹取一级卡值 55",()=>{
   const {g,Rift}=newRun(),st=g.stats(),n=g.activeSkill(0),defense=st.enemyDefense;
   assert.equal(g.gm,null);assert.equal(st.baseAtk,10);assert.equal(n.baseDamage,55);
-  assert.equal(n.atkGrowth,6);assert.equal(n.breakPower,65);
+  assert.equal(n.levelPercent,100);assert.equal(n.breakPower,65);
   assert.equal(st.weapon.mult,1);assert.equal(st.weapon.breakScale,.9);assert.equal(st.skillMult,1);
   close(st.critRate,.04);
   const bullet=Rift.resolveDamage(st,st.weapon,{defense}),fire=Rift.resolveDamage(st,n,{defense});
@@ -126,7 +126,7 @@ for(const [hero,reg,site,id] of [["knibbs","","west-line-0","N01"],["ric","","pa
         assert.equal(t.broken,0);assert.equal(t.st,t.maxSt);assert.ok(!t.reaction?.shatter);
       }
     }
-    assert.ok(hits>=(id==="N01"?1:2),id+" hits="+hits);
+    assert.equal(hits,R.ticks(g.activeSkill(i)),id+" hits="+hits);
     assert.ok(!s.litBuckets.brk&&!p.swing);
   });
 }

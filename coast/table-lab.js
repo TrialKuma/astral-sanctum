@@ -116,7 +116,7 @@ const GrandeTablesLab=(()=>{
     }
     function open(){
       if(dialog.open)return;
-      ++serial;render();say("当前角色 · "+(Grande.ric?"雷克老板":"尼布斯拉姆")+"　技能 13 张　武器 4 件");
+      ++serial;render();say("当前角色 · "+Grande.title+"　技能 "+Rift.order.length+" 张　武器 "+Object.keys(Grande.weapons).length+" 件");
       dialog.showModal();by("section").scrollTop=0;
     }
     for(const host of [document.getElementById("gm-dialog"),document.getElementById("spell-editor"),dialog]){

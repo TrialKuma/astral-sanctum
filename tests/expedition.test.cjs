@@ -783,7 +783,8 @@ test("普攻与技能分账，命中时仅怪物扣防，击溃与穿甲不会�
   fire(g,1,m.x,m.z);tickFor(g,.35);
   assert.equal(m.red,0);assert.equal(g.gm.lastHit.defenseFactor,.5);
   const hp=m.hp;
-  fire(g,3,m.x,m.z);assert.equal(m.hp,hp);assert.equal(m.red,14);assert.equal(m.st,500);
+  fire(g,3,m.x,m.z);assert.equal(m.hp,hp);assert.equal(m.red,7);assert.equal(m.st,500);
+  assert.equal(g.gm.lastHit.affinity,"resist");
   assert.equal(g.state.player.barrierTime,6);
 });
 test("实战切换，法杖离手后仍按 150% 伤害染色，短刀完成击溃，切回法杖在无防窗口输出",()=>{

@@ -238,6 +238,11 @@ test("audio generation has bounded finite samples and distinct contact cues",()=
   const audio=vm.runInContext(read("coast/vfx/sound.js").toString()+"\nBattleSound;",context);
   const names=[-1,0,1,2].map(i=>audio.cue({kind:"contact",i})[0]);
   assert.equal(new Set(names).size,4);
+  const shot=audio.cue({kind:"element-flight",i:6,sk:{id:"N06"},hero:"knibbs"});
+  assert.equal(shot[0],"round");
+  for(const cue of [shot,audio.cue({kind:"element-flight",i:6})]){
+    assert.ok(cue[2]>0&&Number.isFinite(cue[2]));
+  }
   for(const name of [...names,"pulse","vortex","fall","break","ward","chime"]){
     const pcm=audio.synth(name);
     assert.ok(pcm.length>2100);

@@ -1,7 +1,6 @@
 "use strict";
 
-// Standalone galleries load the selected survey. The main game registers both
-// surveys statically, but only needs Haart's spells when he is the runner.
+// The main game can switch party members without loading another page.
 (()=>{
   const params=new URLSearchParams(location.search);
   const studio=!!globalThis.document?.body?.hasAttribute?.("data-atelier");
@@ -9,11 +8,8 @@
   const key=studio&&params.get("compare")==="1"||(studio||review)&&params.get("hero")==="haart"&&!params.get("region")?"plorant":params.get("region");
   const gallery=!!globalThis.document?.body?.hasAttribute?.("data-bestiary");
   if(globalThis.GrandeWorld){
-    const savedHero=!params.has("hero")&&!key?GrandeWorld.currentHero(params.get("run")||"",params.get("kit")||""):"";
-    if(params.get("hero")==="haart"||savedHero==="haart"||key==="plorant"&&!params.has("hero")){
-      document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
-      document.write('<script src="./coast/vfx/haart.js"><\/script>');
-    }
+    document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
+    document.write('<script src="./coast/vfx/haart.js"><\/script>');
     return;
   }
   if(gallery&&(key==="plorant"||key==="north-ebisdo")){
@@ -43,6 +39,12 @@
 
 // A survey is in local metres. Convert once at the boundary. Keep the module's
 // lists immutable so artisans can preview their scene independently of a save.
+function regionalSkill(id,siteId,hero){
+  const bosses=id==="plorant"?["pl-haze","pl-scales","pl-orbit","pl-giant"]:
+    ["ne-reefkeeper","ne-lantern","ne-warden","ne-leviathan"];
+  const rank=bosses.indexOf(siteId);
+  if(rank>=0)return hero.order[rank+1];
+}
 function buildExpeditionChart(r,base,resources,monsterDefense){
   const {id,x,z,rx,rz}=r;
   const world=a=>({...a,x:a.x+x,z:a.z+z,home:id,zone:id});
@@ -69,14 +71,8 @@ function buildExpeditionChart(r,base,resources,monsterDefense){
       s.special??=s.pattern||null;
       if(s.isBoss||s.leader)s.firstOnly=true;
     }
-    if(id==="plorant"&&!Grande.haart){
-      const rank=["pl-haze","pl-scales","pl-orbit","pl-giant"].indexOf(s.id);
-      if(rank>=0)s.unlockSkill=Grande.order[rank+1];
-    }
-    if(id==="north-ebisdo"){
-      const rank=["ne-reefkeeper","ne-lantern","ne-warden","ne-leviathan"].indexOf(s.id);
-      if(rank>=0&&Grande.order[rank+1]!==undefined)s.unlockSkill=Grande.order[rank+1];
-    }
+    const skill=regionalSkill(id,s.id,Grande);
+    if(skill!=null)s.unlockSkill=skill;
     return s;
   });
   Grande.applyMonsters(sites);
@@ -100,6 +96,7 @@ function sampleHaartSockets(s,runner){
     pose.gatherPoint=runner.palm(pose.ux,pose.uz);
   }
   for(const e of s.effects){
+    if(e.hero&&e.hero!=="haart")continue;
     if(e.kind!=="pulse"&&e.kind!=="wandArc"&&e.kind!=="element-flight"&&e.kind!=="blade")continue;
     const winding=e.t<(e.launchDelay||0);
     // Include the first released pose. The final wind-up sample can be a

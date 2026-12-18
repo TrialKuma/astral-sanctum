@@ -1,7 +1,7 @@
 "use strict";
 
 // The form and the simulation share units, bounds and original game defaults.
-const CoastTuning = (() => {
+function makeCoastTuning(){
   function field(key, label, unit, value, min, max, step = 1) {
     return { key, label, unit, value, min, max, step };
   }
@@ -141,7 +141,8 @@ const CoastTuning = (() => {
     magic:{loot:"dew",add:.01},blunt:{loot:"bronze",add:.01}};
   if(window.Grande)for(const key of ["slash","pierce","magic"])tagGrowth[key].add=0;
   return {groups,tagGrowth,tier,elements,resourceMax,resourceStep,resourceValid,resourceRange,legacyUnits,defaults,validate,load,save,encode,decode,startingOrbs};
-})();
+}
+let CoastTuning=makeCoastTuning();
 
 
 
@@ -174,7 +175,7 @@ const CoastUnits=(()=>{
 
 // All mutable combat rules are numeric or whitelisted choices. Identity, map
 // coordinates, unlocks and art stay on the original site and item definitions.
-const CoastBalance = (() => {
+function makeCoastBalance(){
   const storeKey=window.Grande?Grande.storage+"balance":"astral-coast-balance-v1";
   const sections={},defs=Object.create(null);
   const number=(key,label,unit,value,min=0,max=10000,step=0)=>({key,label,unit,value,min,max,step});
@@ -457,7 +458,8 @@ const CoastBalance = (() => {
     live=next;return patch;
   }
   return {sections,ids,defaults,read,reload,configure,overrides,expand,validate,profile,weapon,weapons,siteKey,site,get live(){return live;}};
-})();
+}
+let CoastBalance=makeCoastBalance();
 
 /* The panel and Expedition read values from the same ledger. Sources are
    named before aggregation so that a tooltip never has to reverse a total. */
@@ -547,8 +549,8 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
     const bonus=row(key+"Bonus",group,name+"增伤","%",profile[key+"Extra"]/100,{flat});
     row(key+"Mult",group,name+"伤害","%",profile[key+"Mult"],{flat:[{name:name+"增伤",value:bonus}],note});
   }
-  conditional("weak","元素与击溃","弱点","fault",g.fault,"冰火相互克制。多属性技能取最有利的一档。");
-  st.resistMult=1-row("resistBonus","元素与击溃","同属性减伤","%",1-profile.resistMult,{note:"同属性伤害受到抵抗。无属性目标只受正常伤害。"});
+  conditional("weak","元素与击溃","弱点","fault",g.fault,"冰火、风土互克，暗克光。按技能名前的伤害属性判定。");
+  st.resistMult=1-row("resistBonus","元素与击溃","同属性减伤","%",1-profile.resistMult,{note:"同属性命中受到抵抗，技能染红量减半。"});
   conditional("break","元素与击溃","击溃","echo",g.echo,"打空击溃槽后，接下来 "+combat.breakTime+" 秒所有攻击共用。");
   st.critCap=Math.max(cfg?cfg.critCap:extra.critCap,profile.critChance)/100;
   chance("critRate","暴击","暴击率",profile.critChance,"pearl",g.pearl/100,st.critCap,formula.critStage);

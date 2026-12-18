@@ -11,7 +11,7 @@ function createCombatTable(){
     enemyDefense:"未击溃时减免伤害，击溃后归零",breakMult:"击溃后全武器和技能共用，200% 即 ×2",
     echo:"每枚断钟片增加的击溃增伤",breakTime:"击溃后保持无防御的时间",poiseEff:"同时强化普攻和技能的击溃力",
     redRate:"普攻每点击溃力可消耗的红槽比例",goldRate:"普攻剩余击溃力直接削减黄槽的比例",
-    weakMult:"命中弱点时的基础伤害，200% 即 ×2",resistMult:"命中同属性目标时扣减的伤害",
+    weakMult:"命中弱点时的基础伤害，200% 即 ×2",resistMult:"同属性命中时的伤害减免。技能染红量固定减半",
     critChance:"暴击发生的概率",critMult:"暴击时额外增加，50% 即总伤害 ×1.5",superChance:"已暴击时再判定一次",superMult:"超暴击时在暴击之上追加",
     breakExtra:"加到击溃伤害上，20% 使 200% 变为 220%",weakExtra:"加到弱点伤害上，只对克制生效",critExtra:"加到基础暴伤上，只对暴击生效",
     critStage:"进入该猎区阶段后启用暴击",superStage:"进入该猎区阶段后启用超暴击",
@@ -202,7 +202,7 @@ function createFormulaEditor({table,game,nav,params,output,read}){
           ${select("bag","精华",[["owned","当前背包"],["empty","无精华"]],state.bag)}
         </div><div class="calc-result"></div><div class="calc-sheet"></div>`;
         form=group("普攻 · 全武器共用",["hero","orbChance"],["growth","orb"],["extra","orbCap"])+
-          `<p class="tune-hint">每次普攻命中最多获得一颗珠子。贯穿多个目标只判一次，远程在弹道命中时判定。只抽取已习得技能消耗的颜色。每色每袋基础 ${GrandeData.formulas.bagCopies} 颗，元素牵引的不足一颗部分顺延到下一袋。</p>
+          `<p class="tune-hint">每次普攻命中只判定一次产珠。成功时从已习得技能消耗的颜色中独立随机抽取。出战卡首槽的元素牵引改变对应颜色的相对权重，元素狂热可追加虹珠。</p>
            <details><summary>旧驱策 · 仅 GM</summary>${group("滤球与障壁",["formula","wardBase wardExtra suppressTime suppressWeight"])}</details>`;
     }
     params.innerHTML=tabs+form;
@@ -256,8 +256,8 @@ function createFormulaEditor({table,game,nav,params,output,read}){
         <div class="calc-eq"><small>实际产珠率</small><strong><em>${pct(rate)}</em>　不产珠 ${pct(1-rate)}</strong></div>`;
       result.innerHTML=`<div class="calc-totals"><div><small>产珠率</small><b>${pct(rate)}</b></div>
         <div><small>平均每 10 击</small><b>${n(rate*10)} 颗</b></div><div><small>普攻间隔</small><b>${n(+st.attackInterval.toFixed(3))} 秒</b></div></div>`;
-      lines.innerHTML=`<h3>珠槽 <small>按获得时间替换</small></h3>`+label("显示顺序",[...Rift.palette.map(k=>Rift.elements[k]),"虹"].join(" → "))+
-        label("容量",hero.orbCapacity+" 颗")+label("满槽时","移出最早获得的一颗");
+      lines.innerHTML=`<h3>珠槽</h3>`+label("显示顺序",[...Rift.palette.map(k=>Rift.elements[k]),"虹"].join(" → "))+
+        label("容量",hero.orbCapacity+" 颗")+label("满槽时","有卡可放时停止产珠，全卡缺色时替换多余的珠子");
       return;
     }
     const basic=state.attack==="basic",i=Rift.index(state.attack);
@@ -283,7 +283,7 @@ function createFormulaEditor({table,game,nav,params,output,read}){
         label("武器攻击力",`${n(r.base)} × ${n(r.mult)} ＝ ${n(r.base*r.mult)}`);
     }else{
       const magic=st.rows.find(row=>row.key==="magic");
-      ledger+=label("卡片 Lv."+action.level+" 攻击力",`${n(draft[action.id].baseDamage)} ＋ ${action.level-1} × ${n(action.atkGrowth)} ＝ ${n(action.baseDamage)}`)+
+      ledger+=label("卡片 Lv."+action.level+" 每段攻击力",`${n(draft[action.id].baseDamage)} × ${action.levelPercent}% ＝ ${n(action.baseDamage)}`)+
         label("魔力 "+pct(st.magic),["角色 "+pct(magic.base),...magic.flat.map(x=>x.name+" "+pct(x.value))].join(" ＋ "))+
         label("技能暴击 / 觉醒加成",n(action.critChanceBonus-(action.extra.sunder||0)||0)+"% / "+n(action.extra.sunder||0)+"%");
     }
@@ -320,7 +320,7 @@ function createFormulaEditor({table,game,nav,params,output,read}){
       equation("实际前摇 · 秒",n(Math.min(st.weapon.windup,st.attackInterval*data.formula.windupCap/100)));
     if(state.group==="poise")calc=equation("普攻 · 击溃力 × 强化后的系数",`${n(st.breakPower)} × ${n(st.poiseEff)} ＝ ${n(st.breakPower*st.poiseEff)}`)+
       (basic?equation("红槽 / 黄槽效率",`${pct(st.redRate)} / ${pct(st.goldRate)}`):
-        equation(action.shock?"震荡 · 首段削韧预算":"技能 · 首段染色",`${n(r.bp)} × ${n(st.skillMult)} × ${n(st.skillBreakMult)} × ${n(st.poiseEff)} × ${n(closed.hit.elementFactor*(closed.hit.affinity==="weak"?1+(action.extra.weakBreak||0)/100:1))} → ${n(closed.hit.budget)}`));
+        equation(action.shock?"震荡 · 首段削韧预算":"技能 · 首段染色",`${n(r.bp)} × ${n(st.skillMult)} × ${n(st.skillBreakMult)} × ${n(st.poiseEff)} × ${n(closed.hit.poiseFactor)} → ${n(closed.hit.budget)}`));
     lines.innerHTML=`<h3>属性来源 <small>${action.name}</small></h3>`+ledger+`<button data-expand-math>${lines.classList.contains("expanded")?"收起明细":"展开全部明细"}</button>`;
     output.innerHTML=calc;
   }

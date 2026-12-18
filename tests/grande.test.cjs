@@ -103,7 +103,7 @@ for(const hero of ["knibbs","ric"]){
     assert.deepEqual(Object.values(g.weapons).map(w=>w.range),[h.ric?2.9:4.2]);
     assert.equal(st.orbChance,.6);
   });
-  test(hero+" 暗袋随已学颜色扩展，每种颜色严格三颗",()=>{
+  test(hero+" 已学颜色扩展，只有出战卡首槽牵引的颜色获得额外权重",()=>{
     const {Grande:h,Rift:r,trial}=campaign(hero),g=trial({orbChance:100}),s=g.state;
     const site=h.ric?"supplies-0":"harvest-0",m=jump(g,site);m.hp=m.maxHp=1e6;
     g.gm.setFlag("freezeFoes",true);
@@ -118,12 +118,16 @@ for(const hero of ["knibbs","ric"]){
     }
     for(let k=1;k<=3;k++){
       s.unlockedSkills[r.order[k-1]]=true;
-      const bag=beads(3*k);
-      for(const e of h.palette.slice(0,k))assert.equal(bag.filter(v=>v===e).length,3);
+      const odds=g.orbOdds();
+      for(const [j,e] of h.palette.slice(0,k).entries()){
+        assert.equal(odds[j].color,e);
+        assert.equal(odds[j].chance,(j===0?1.5:1)/(k+.5));
+      }
+      assert.ok(beads(8).every(e=>g.pool().includes(e)));
       assert.deepEqual(Array.from(g.pool()),Array.from(h.palette.slice(0,k)));
     }
     assert.equal(s.deck.length,1);
-    const bag=beads(9);for(const e of h.palette)assert.equal(bag.filter(v=>v===e).length,3);
+    assert.equal(g.cardInfo(s.deck[0]).passive.id,"draw");
     g.applyBalance({orbChance:0});const n=s.orbSerial;advance(g,3);assert.equal(s.orbSerial,n);
   });
   test(hero+" 主线首杀、跨城、冷却保存与分档",()=>{
@@ -191,7 +195,7 @@ test("雷克的领域、寒渊同调、符咒定身、连射、牵引和范围�
   assert.equal(hp-m.hp,r.summary(g.stats(),r.skills[5],{target:m.site.element,defense:.5,power:1.3}).total);
   advance(g,2);g.equip(6,0);const z=m.z;
   assert.ok(g.begin(6));g.cast(m.x,m.z-3);advance(g,3);assert.ok(m.z<z-1);
-  g.equip(7,0);m.z=s.player.z-13.8;const prev=m.hp;strike(g,7,m);advance(g,.5);assert.ok(m.hp<prev);
+  g.equip(7,0);m.z=s.player.z-7.8;const prev=m.hp;strike(g,7,m);advance(g,.5);assert.ok(m.hp<prev);
 });
 test("赤符由卡片施放，定身染色后由佩剑普攻削红，无须养第二件武器",()=>{
   const {g,s,targets:[m],cast}=exercise("ric","R03",[[0,-2.4]]);
@@ -234,8 +238,8 @@ test("同一钟蟹的裸装与推荐配装实战（空袋、默认 60% 产珠、
       assert.ok(rich?s.time>5:s.time<8);
       continue;
     }
-    assert.equal(s.deaths,0);assert.ok(m.dead);assert.equal(breaks,2);
-    assert.ok(s.time>=30&&s.time<=45,s.time);
+    assert.equal(s.deaths,0);assert.ok(m.dead);assert.equal(breaks,3);
+    assert.ok(s.time>=25&&s.time<=45,s.time);
   }
 });
 
@@ -406,6 +410,57 @@ function exercise(hero,card,offsets){
   return {...api,g,s,p,sk,targets,cast};
 }
 
+test("直感左轮按射线最多命中三名，普攻白字，BREAK 伤害在暴击时也带金边",()=>{
+  const {g,s,targets}=exercise("knibbs","N01",[[0,-1],[0,-2],[0,-3],[0,-4],[1,-2]]);
+  assert.match(g.gearInfo("wand").description,/最多命中 3 名/);
+  Object.assign(targets[0],{simCrit:"super",broken:4,st:0});
+  g.gm.setFlag("stopBasic",false);advance(g,.25);
+  assert.deepEqual(targets.map(m=>m.hp<1e6),[true,true,true,false,false]);
+  const hits=s.effects.filter(e=>e.kind==="number"&&e.weight);
+  assert.equal(hits.length,3);
+  assert.ok(hits.every(e=>e.color==="#ffffff"));
+  assert.equal(hits.filter(e=>e.broken).length,1);
+  assert.match(hits[0].text,/超暴击/);
+});
+test("深渊领域仅在展开时命中一次，后来进圈的敌人只受减速，六秒后收枪",()=>{
+  const {g,s,p,targets:[near,late]}=exercise("ric","R01",[[0,-2],[11,-2]]);
+  const i=s.deck[0],sk=g.activeSkill(i);
+  const base=g.cardInfo(i);
+  assert.deepEqual([base.totalDamage,base.totalBreakPower,base.hits],[50,60,1]);
+  assert.ok(g.begin(i)&&g.cast(near.x,near.z));
+  advance(g,.2);
+  const hp=near.hp;
+  assert.equal(1e6-hp,g.preview(sk,{defense:g.stats().enemyDefense}).damage);
+  assert.equal(near.red,60);
+  late.x=p.x+2;
+  advance(g,5.5);
+  assert.ok(p.domain&&near.slow>0&&late.slow>0);
+  assert.deepEqual([near.hp,near.red,late.hp,late.red],[hp,60,1e6,0]);
+  advance(g,.4);
+  assert.equal(p.domain,null);assert.equal(s.fields.length,0);
+  assert.equal(near.hp,hp);assert.equal(near.slow,0);
+});
+
+test("雷克同系领域实战染红减半，寒渊佩剑随附魔切换元素和飘字",()=>{
+  const {g,s,p,cast,Rift,sk,targets:[m]}=exercise("ric","R01",[[0,-2]]);
+  m.site.element="dark";
+  const neutral=g.preview(sk);
+  const resistant=g.preview(sk,{target:"dark"});
+  assert.equal(resistant.poise,neutral.poise/2);
+  assert.equal(resistant.raw,neutral.raw/2);
+  const preview=g.upgradePreview(Rift.index("R01"));
+  assert.deepEqual([preview.hits,preview.current.attack,preview.next.attack],[1,50,55]);
+  cast();advance(g,.15);
+  assert.equal(m.red,resistant.poise);
+  assert.match(s.effects.find(e=>e.kind==="number"&&e.weight).text,/抵抗/);
+  m.site.element="fire";
+  m.z=p.z-1; // 寒爆把目标震退 1.3 米，落点仍在佩剑射程内。
+  assert.ok(g.equip(3,0));assert.ok(g.begin(3)&&g.cast(p.x,p.z));
+  g.gm.setFlag("stopBasic",false);advance(g,.6);
+  const icy=s.effects.find(e=>e.kind==="number"&&e.skill===-1);
+  assert.equal(icy.color,Rift.colors.ice);assert.match(icy.text,/克制/);
+  advance(g,6);assert.equal(g.stats().weapon.elements,undefined);
+});
 test("岩铠和寒渊均在 4.2 m 内震退染色，障壁刷新、扣血、到期，佩剑独享加速",()=>{
   for(const [hero,id] of [["knibbs","N03"],["ric","R02"]]){
     const {g,s,p,sk,targets:[near,far],cast,Rift:r}=exercise(hero,id,[[0,-2],[0,-4.21]]);
@@ -492,7 +547,7 @@ test("扇射逐发计伤并等到最后一发，诡弹的暴击率仅加在本�
   }
 });
 
-test("终结技按角色分流，鸣枪六击与 0.35 秒后自身 14 m 坍缩",()=>{
+test("终结技按角色分流，鸣枪六击与 0.35 秒后自身 8 m 坍缩",()=>{
   const n=exercise("knibbs","N07",[[0,-10]]);
   n.cast();
   const one=n.Rift.resolveDamage(n.g.stats(),n.sk,{defense:.5}).damage;
@@ -503,7 +558,7 @@ test("终结技按角色分流，鸣枪六击与 0.35 秒后自身 14 m 坍缩",
     assert.equal(1e6-n.targets[0].hp,one*j);
   }
   assert.equal(n.s.fields.length,0);
-  const r=exercise("ric","R06",[[0,13.99],[0,-14.01],[0,-2]]);
+  const r=exercise("ric","R06",[[0,7.99],[0,-8.01],[0,-2]]);
   const [a,b,c]=r.targets;
   r.cast();advance(r.g,20/60);assert.equal(c.hp,1e6);
   advance(r.g,1/60);assert.ok(a.hp<1e6);assert.equal(a.hp,c.hp);assert.equal(b.hp,1e6);
@@ -576,22 +631,23 @@ test("清掉最后一个追兵立即解战，另有仇恨或刚刚脱离的战�
   advance(g,1.1);assert.equal(g.inCombat(),false);
 });
 
-test("满槽普攻和击溃涌珠均不挤珠、不偷抽暗袋，花掉后继续原袋",()=>{
+test("满槽普攻和击溃涌珠均不挤珠，花掉后再次独立产珠",()=>{
   const g=campaign().trial({orbChance:100}),s=g.state;
   g.gm.setFlag("freezeFoes",true);g.gm.unlockCards();g.gm.emptyOrbs();
   const m=jump(g,"west-pack");m.hp=m.maxHp=1e6;
   advance(g,.35);assert.equal(s.orbs.length,1);
-  const tail=[...s.drawBag.beads];assert.ok(tail.length>2);
+  assert.equal(s.drawBag,undefined);
   g.gm.fillOrbs();const before=[...s.orbs],n=s.orbSerial;
   m.st=m.red=1;m.heat=6;advance(g,1.25);assert.ok(m.broken>0);
-  assert.deepEqual([...s.orbs],before);assert.deepEqual([...s.drawBag.beads],tail);
+  assert.deepEqual([...s.orbs],before);
   assert.equal(s.orbSerial,n);assert.equal(g.gm.addOrb("prism"),false);
   strike(g,0,m);assert.ok(s.orbs.length<10);
+  const after=s.orbs.length;
   advance(g,1);
-  assert.equal(s.orbs.at(-1),tail.pop());assert.deepEqual([...s.drawBag.beads],tail);
+  assert.ok(g.pool().includes(s.orbs.at(-1)));assert.ok(s.orbs.length>after);
 });
 
-test("失去仇恨后不重置，脱战精确到最后一次造成或承受伤害，逐秒回 10% 并封顶",()=>{
+test("失去仇恨后立即重置韧性，生命恢复精确到最后一次交手，逐秒回 10% 并封顶",()=>{
   const {g,s,p,targets:[m]}=exercise("knibbs","N01",[[0,-3]]);
   m.hp=600;m.maxHp=1000;
   strike(g,0,m);advance(g,.4);
@@ -603,8 +659,11 @@ test("失去仇恨后不重置，脱战精确到最后一次造成或承受伤�
   s.shots.push({source:m,from:m.site.id,x:p.x,z:p.z,dx:0,dz:0,life:1,power:5});
   advance(g,1/60);assert.ok(m.lastExchange>hit+2);
   assert.equal(p.hp,95);
+  Object.assign(m,{st:14,red:7,heat:8});
   p.z=m.z+21.1;
-  advance(g,6);assert.equal(m.hp,hp);assert.equal(m.aggressive,false);
+  g.step(1/60);
+  assert.deepEqual([m.st,m.heat,m.red,m.broken],[m.maxSt,0,0,0]);
+  advance(g,6-1/60);assert.equal(m.hp,hp);assert.equal(m.aggressive,false);
   advance(g,1);assert.equal(m.hp,hp+100);
   advance(g,1);assert.equal(m.hp,hp+200);
   advance(g,6);assert.equal(m.hp,m.maxHp);

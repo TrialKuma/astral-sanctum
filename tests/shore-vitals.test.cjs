@@ -65,19 +65,22 @@ test("佩剑 2.9m 拉至 3–14m 再收近时血条和韧性条使用同一节�
     assert.equal(pin.children[2].hidden,false);
   }
 });
-test("交战、受伤、染色、击溃和预警分别保护血条，屏幕边缘保留，击杀后销毁",()=>{
+test("交战、受伤、染色、击溃和预警时血条固定跟随头顶，出屏即隐藏",()=>{
   for(const flags of [{aggressive:true},{hp:86},{red:5},{broken:2},{warn:{}}]){
     const {run,m}=field(),pin=run();Object.assign(m,flags,{z:18});
-    for(const [x,y] of [[195,361],[38,67],[270,-19],[386,105],[357,625],[0,699]]){
+    for(const [x,y] of [[195,361],[38,67],[270,19],[386,105],[357,625],[0,699]]){
       assert.equal(run({x,y}),pin,JSON.stringify([flags,x,y]));
       assert.ok(pin.classes.has("protected"));assert.equal(pin.children[2].hidden,false);
       const [,u,v]=pin.style.transform.match(/translate\((\d+)px,(\d+)px/);
-      assert.ok(+u>=42&&+u<350&&+v>=56&&+v<700);
+      assert.deepEqual([+u,+v],[x,y-3]);
     }
-    m.dead=true;assert.equal(run(),undefined);assert.ok(pin.removed);
+    for(const [x,y] of [[270,-19],[391,120],[-1,380],[110,701]])assert.equal(run({x,y}),undefined);
+    assert.ok(pin.removed);
+    const returned=run({x:195,y:361});
+    m.dead=true;assert.equal(run(),undefined);assert.ok(returned.removed);
   }
 });
-test("防遮挡先向上找空位，头顶越过上沿时留在工具条下方",()=>{
+test("可交互的 NPC 标签依然为周围控件留出空间",()=>{
   const {c}=field();
   const boxes=[[301,594,60,50],[290,506,50,24],[302,80,50,20]];
   assert.equal(c.clearPin(300,619,42,31,5,boxes,48,690),477);
@@ -92,7 +95,7 @@ test("暴露的核心按有效命中结算，换回本体时无血条残影",()=
   m.broken=1.6;m.hp=6;m.exposed=true;
   assert.equal(run(),el);
   assert.equal(el.refs["div i"].style.transform,"scaleX(1)");
-  assert.equal(el.children[2].firstChild.style.transform,"scaleX(0.25)");
+  assert.equal(el.children[2].firstChild.style.transform,"scaleX(0.75)");
   m.hp=3;run();
   assert.equal(el.refs["div i"].style.transform,"scaleX(0.5)");
   assert.equal(el.refs[".echo"].style.transitionDuration,"250ms");
@@ -110,18 +113,32 @@ test("路标转向街角，距离仍指向目标，不把第一段长度标为�
   c.GrandeRegion.waypoint=()=>({x:6,z:3,distance:84.2});
   run();assert.equal(bearing.lastElementChild.textContent,"沧渊 85 m");
 });
-test("主角血条固定在脚下，正面射击时不压在目标上，切换距离不会跳位",()=>{
+test("主角固定头顶，群怪重叠也不让位，BREAK 从空向满恢复",()=>{
   const {run,m,layer,game}=field();
   const position=pin=>pin.style.transform.match(/translate\((\d+)px,(\d+)px/).slice(1).map(Number);
   for(const z of [4.2,2.9,1.1,8,14,2.5]){
     m.z=z;
     const enemy=run({x:195,y:378});
     const pilot=layer.children.find(v=>v.className==="vessel pilot");
-    assert.deepEqual(position(pilot),[195,464]);
-    assert.ok(position(enemy)[1]<378);
+    assert.deepEqual(position(pilot),[195,363]);
+    assert.deepEqual(position(enemy),[195,375]);
     game.state.player.barrierTime=3;
   }
   delete game.state.player.barrierTime;
+  const other={...m,member:1,x:2};
+  m.group=other.group=[m,other];game.state.mobs.push(other);
+  m.breakDuration=4;
+  for(const left of [4,3,2,1]){
+    m.broken=left;
+    const pin=run({x:195,y:366});
+    assert.equal(pin.children[2].firstChild.style.transform,"scaleX("+(1-left/4)+")");
+    const pair=layer.children.filter(n=>n.dataset.mob==="stag"&&!n.removed);
+    assert.equal(pair.length,2);
+    for(const v of pair){
+      assert.deepEqual(position(v),[195,363]);
+      assert.ok(!v.classes.has("offset"));
+    }
+  }
 });
 test("奖励和血条与交战血条重合时，优先留下交战目标",()=>{
   const {run,m,layer,game}=field();

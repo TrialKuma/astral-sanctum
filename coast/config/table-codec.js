@@ -5,6 +5,7 @@ function makeCoastTables(){
   const palettes={knibbs:["fire","wind","earth"],ric:["dark","ice","fire"],haart:["dark","earth","wind"]};
   const names={skills:"技能",weapons:"武器",formulas:"公式",monsters:"怪物"};
   const fixedSkills=["N01","N02","N03","N04","N05","N06","N07","R01","R02","R03","R04","R05","R06","H01","H02","H03","H04"];
+  const skillScale=[100,110,120,130,150,170,190,220,260,300];
   const fixedWeapons={NW1:["knibbs","wand"],RW1:["ric","blade"],HW1:["haart","wand"]};
   const extras=["return","exploit","weakBreak","sunder","quick"];
   const passives=["starter","draw","prism","burst"];
@@ -16,15 +17,14 @@ function makeCoastTables(){
   const owner=col("hero","所属角色",pick(...Object.keys(heroes)));
   const detail=col("description","玩家端一句话简述",word(90));
   const skills=[
-    col("id","技能ID",pick(...fixedSkills)),owner,col("name","技能名称",word(18)),col("maxLevel","最高等级",int(1,99)),
+    col("id","技能ID",pick(...fixedSkills)),owner,col("name","技能名称",word(18)),col("maxLevel","最高等级",int(1,skillScale.length)),
     col("cost","耗珠配方",word(48)),col("elements","伤害元素",word(48)),col("type","物理标签",pick("blunt","pierce","slash")),
     col("shape","指示器形状",pick("circle","line","fan","self")),col("range","射程(m)",num(0,35)),
     col("radius","半径(m)",num(0,35)),col("width","宽度(m)",num(0,20)),col("angle","扇角(°)",num(0,179)),
     col("speed","飞行弹速(m/s)",num(0,200)),col("delay","前摇延迟(s)",num(.03,10)),col("hits","段数(hits)",int(1,121)),
     col("interval","段间隔(s)",num(0,10)),col("duration","持续时长(s)",num(0,60)),
     col("recovery","施法后摇(s)",num(0,5)),col("heat","染色持续(s)",num(.1,60)),
-    col("baseDamage","Lv1攻击力",num(0,1e6)),col("atkGrowth","每级攻击成长",num(0,1e5)),
-    col("breakPower","Lv1击溃力",num(0,1e5)),col("breakGrowth","每级击溃成长",num(0,1e4)),
+    col("baseDamage","Lv1攻击力",num(0,1e6)),col("breakPower","Lv1击溃力",num(0,1e5)),
     col("stars","自带暴击星(★)",int(0,10)),col("ignoreDefense","无视防御",int(0,1)),col("shock","震荡破韧",int(0,1)),
     col("push","击退(m)",num(0,15)),col("pull","牵引(m/s)",num(0,35)),
     col("status","附加状态",pick("none","barrier","slow","root")),col("statusTime","状态时长(s)",num(0,60)),
@@ -33,7 +33,8 @@ function makeCoastTables(){
     ...[1,2,3].flatMap(i=>[col("effect"+i,"觉醒"+i+"效果",pick(...extras)),col("value"+i,"觉醒"+i+"参数",num(0,1000)),
       col("level"+i,"觉醒"+i+"解锁等级",int(1,99)),col("casts"+i,"觉醒"+i+"施放次数",int(1,99999))]),
     col("passive","常驻珠子被动",pick("none",...passives)),col("color","被动颜色",pick("none","fire","wind","earth","ice","dark")),
-    col("amount","被动参数",num(0,1000)),detail
+    col("amount","被动参数",num(0,1000)),
+    col("bonus","首槽附带效果",pick("none","starter","burst")),col("bonusCount","附带珠数",int(0,10)),detail
   ];
   const weapons=[
     col("id","武器ID",pick(...Object.keys(fixedWeapons))),owner,col("name","武器名称",word(18)),
@@ -89,13 +90,13 @@ function makeCoastTables(){
     ["eliteScroll","精英残卷","份",int(1,100)],["eliteMetal","武器强化精英锻材","份",int(1,100)],
     ["lordScroll","首领残卷","份",int(1,100)],
     ["coreDrop","精英及首领同系核心","枚",int(1,100)],["metalDrop","领主锻材","份",int(1,100)],
-    ["bagCopies","洗牌袋每色基础珠数","颗",int(1,50)],["heroInterval","角色基准攻击间隔","秒",num(.1,5)]
+    ["heroInterval","角色基准攻击间隔","秒",num(.1,5)]
   ])rule(key,name,unit,check);
   const formulas=[col("id","参数ID",pick(...Object.keys(specs))),col("name","策划名称",word(40)),col("value","数值",num(-100,1e12)),col("unit","单位",word(16))];
   const monsters=[
     col("id","怪物ID",word(56)),col("area","区域",word(24)),col("ring","圈层",word(32)),col("name","名称",word(30)),
     col("hp","生命值",int(1,1e10)),col("poise","韧性",int(1,1e7)),col("power","单次伤害",int(0,1e7)),
-    col("heavyMult","重击倍率",num(0,1000)),col("element","元素属性",pick("fire","wind","ice","earth","dark","none")),
+    col("heavyMult","重击倍率",num(0,1000)),col("element","元素属性",pick("fire","wind","ice","earth","dark","light","none")),
     col("interval","普攻间隔(s)",num(.05,60)),
     col("formation","编组模式",pick("swarm","retinue","solo")),col("count","同点怪数",int(1,6))
   ];
@@ -137,11 +138,9 @@ function makeCoastTables(){
   }
   function checkSkill(r){
     if(r.id[0]!==heroes[r.hero])throw Error("所属角色与技能 ID 不符");
-    for(const k of ["cost","elements"]){
-      const colors=r[k].split("+");
-      if(colors.length>4||colors.some(c=>!palettes[r.hero].includes(c))||k==="elements"&&new Set(colors).size!==colors.length)
-        throw Error(k==="cost"?"配方须为角色可用的 1–4 颗珠，用 + 连接":"伤害元素必须有效且不重复");
-    }
+    const cost=r.cost.split("+");
+    if(cost.length>4||cost.some(c=>!palettes[r.hero].includes(c)))throw Error("配方须为角色可用的 1–4 颗珠，用 + 连接");
+    if(!palettes[r.hero].includes(r.elements))throw Error("每张技能卡须指定一种伤害属性");
     if(r.shape==="self"?r.range!==0:r.range<.5&&!(r.id==="R06"&&r.shape==="circle"&&r.range===0))throw Error("检查自身技和定向技的射程");
     if((r.shape==="circle"||r.shape==="self")&&r.radius<.1||r.shape==="line"&&(r.width<.1||r.speed<1)||r.shape==="fan"&&r.angle<1)throw Error("请填写指示范围及直线弹速");
     for(const [key,min] of [["interval",.05],["duration",.05],["radius",.1],["width",.1],["speed",1],["angle",1]]){
@@ -164,6 +163,7 @@ function makeCoastTables(){
     }
     if(["starter","draw"].includes(r.passive)?!palettes[r.hero].includes(r.color):r.color!=="none")throw Error("被动颜色与角色或被动类型不匹配");
     if(["starter","burst"].includes(r.passive)&&(!Number.isInteger(r.amount)||r.amount<1||r.amount>10)||r.passive==="prism"&&r.amount>100||r.passive==="none"&&r.amount!==0)throw Error("被动参数不合法");
+    if(r.bonus==="none"?r.bonusCount!==0:r.passive!=="draw"||!r.bonusCount)throw Error("请检查元素牵引的附带效果与珠数");
   }
   function checkWeapon(r){
     const [hero,slot]=fixedWeapons[r.id];
@@ -179,15 +179,41 @@ function makeCoastTables(){
       seen.add(id);
     }
   }
+  // Older exports used multiple affinity tags. Keep the designated damage
+  // element if present, otherwise respect the first valid tag of a custom card.
+  function legacyElement(id,choices){
+    const preferred={N05:"earth",R05:"ice"}[id];
+    return preferred&&choices.includes(preferred)?preferred:choices[0];
+  }
   function read(kind,source,previous){
     const rows=csv(source),header=rows.shift(),cols=schema[kind],result={};
     if(!header||!cols)throw Error("未识别表头");
+    if(kind==="skills"&&!header.includes("首槽附带效果")&&!header.includes("附带珠数")){
+      header.push("首槽附带效果","附带珠数");
+      for(const row of rows)row.push("none","0");
+    }
+    if(kind==="skills"&&header.includes("每级攻击成长")&&header.includes("每级击溃成长")){
+      for(const label of ["每级攻击成长","每级击溃成长"]){
+        const index=header.indexOf(label);
+        header.splice(index,1);
+        for(const row of rows)row.splice(index,1);
+      }
+      const element=header.indexOf("伤害元素"),level=header.indexOf("最高等级");
+      for(const row of rows){
+        const choices=row[element]?.split("+")||[];
+        if(choices.length>1&&choices.every(e=>palettes[row[header.indexOf("所属角色")]]?.includes(e))){
+          row[element]=legacyElement(row[header.indexOf("技能ID")],choices);
+        }
+        if(row[level]==="8")row[level]=String(skillScale.length);
+      }
+    }
     let legacyMagic=false;
     const map=cols.map(({label})=>header.indexOf(label));
     if(map.includes(-1))throw Error("缺列 "+cols[map.indexOf(-1)].label);
     if(header.length!==cols.length)throw Error("发现重复列或未识别列");
     for(let i=0;i<rows.length;i++){
       const row=rows[i],id=row[map[0]];
+      if(kind==="formulas"&&id==="bagCopies")continue; // Removed in the independent-draw rules.
       try{
         if(row.length!==cols.length)throw Error("列数应为 "+cols.length+"，含半角逗号的文本须用英文双引号包裹");
         if(kind==="monsters"&&!/^[a-z][a-z0-9-]*$/.test(id))throw Error("无效的怪物 ID");
@@ -334,6 +360,9 @@ function makeCoastTables(){
     const result={...r,cost:r.cost.split("+"),elements:r.elements.split("+"),ignoreDefense:!!r.ignoreDefense,shock:!!r.shock,
       critChanceBonus:r.stars*f.skillCrit,extras:[1,2,3].map(j=>({id:r["effect"+j],value:r["value"+j],level:r["level"+j],required:r["casts"+j]})),
       passive:r.passive==="none"?null:{id:r.passive,color:r.color,amount:r.amount},role:r.name};
+    if(result.passive?.id==="draw"&&r.bonusCount){
+      result.passive.bonus={id:r.bonus,color:r.color,amount:r.bonusCount};
+    }
     if(r.status==="barrier"){result.barrier=true;result.duration=r.statusTime;}
     if(r.status==="slow"||r.status==="root")result.slow=r.statusTime;
     if(r.status!=="slow"&&r.status!=="root")delete result.slowSpeed;
@@ -362,6 +391,6 @@ function makeCoastTables(){
       return true;
     }catch{return false;}
   }
-  return {keys,specs,compile,stringify,infer,skill,weapon,rating,prefs,catalogue,checkMonsters,positionSites};
+  return {keys,specs,compile,stringify,infer,skill,weapon,rating,prefs,catalogue,checkMonsters,positionSites,skillScale,legacyElement};
 }
 globalThis.CoastTables=makeCoastTables();

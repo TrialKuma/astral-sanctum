@@ -108,6 +108,13 @@ globalThis.GrandeWorld=(()=>{
     ric:{alley:"R02",stairs:"R03",rift:"R04","east-pack":"R05",chime:"R06"},
     haart:{"pl-haze":"H02","pl-scales":"H03","pl-orbit":"H04"}
   };
+  function convertOrbs(orbs,from,to){
+    const order=["fire","ice","wind","earth","light","dark"];
+    const outgoing=order.filter(c=>from.includes(c)&&!to.includes(c));
+    const incoming=order.filter(c=>to.includes(c)&&!from.includes(c));
+    const map=new Map(outgoing.map((color,i)=>[color,incoming[i]]));
+    return orbs.map(color=>map.get(color)??color);
+  }
 
   function canReachZone(id,story={},defeated={},stage=1,opened=false,currentZone="port",zoneRank=5){
     if(id===currentZone)return true;
@@ -157,7 +164,7 @@ globalThis.GrandeWorld=(()=>{
         origin:hero==="haart"?"plorant":hero==="ric"?"guild":"port",
         learned:rec.learned||[],imprints:rec.imprints||{},cards:rec.cards||{},
         forge:rec.forge||{},materials:rec.materials||{},deck:rec.deck,
-        orbs:rec.orbs,drawBag:rec.drawBag,suppressed:rec.suppressed,weapon:rec.weapon
+        orbs:rec.orbs,prismSources:rec.prismSources,suppressed:rec.suppressed,weapon:rec.weapon
       };
     }
 
@@ -215,7 +222,7 @@ globalThis.GrandeWorld=(()=>{
     const heroes={...(prev.heroes||{}),[hero]:{
       learned:heroPayload.learned,imprints:heroPayload.imprints,cards:heroPayload.cards,
       forge:heroPayload.forge,materials:heroPayload.materials,deck:heroPayload.deck,
-      orbs:heroPayload.orbs,drawBag:heroPayload.drawBag,suppressed:heroPayload.suppressed,
+      orbs:heroPayload.orbs,prismSources:heroPayload.prismSources,suppressed:heroPayload.suppressed,
       weapon:heroPayload.weapon,camp:heroPayload.camp
     }};
     const heroBags={...(prev.heroBags||{}),...(sharedPayload.heroBags||{}),[hero]:heroPayload.bag};
@@ -242,5 +249,5 @@ globalThis.GrandeWorld=(()=>{
     const bank=id=>id==="north-ebisdo"?"port":id==="plorant"?"guild":id;
     return bank(id)===bank(origin)||bank(id)===(hero==="knibbs"?"port":"guild");
   }
-  return {get,at,register,regions,origins,islands,connect,scenery,resume,write,worldSlot,currentHero,partyState,canReachZone,heroSkillUnlocks,connected};
+  return {get,at,register,regions,origins,islands,connect,scenery,resume,write,worldSlot,currentHero,partyState,canReachZone,heroSkillUnlocks,convertOrbs,connected};
 })();

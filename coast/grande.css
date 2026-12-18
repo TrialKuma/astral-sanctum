@@ -1,7 +1,7 @@
 /* Keep the four centres stationary while the book grows. Arc chord = .518r. */
 #play-hud .action-dock{
-  --key:clamp(46px,min(14.6cqw,13.2cqh),66px);
-  --arc:calc(var(--key)*2.32);--core:calc(var(--key)*1.48);
+  --key:clamp(48px,min(17cqw,16.5cqh),80px);
+  --arc:calc(var(--key)*2.48);--core:calc(var(--key)*1.48);
   display:block;left:auto;right:clamp(14px,3.8cqw,42px);bottom:max(var(--base),3.7cqh);
   transform:none;width:var(--core);height:var(--core);pointer-events:none;
 }
@@ -41,12 +41,14 @@
 #skill-peek{position:absolute;right:max(var(--edge),4cqw);bottom:55%;width:min(296px,92cqw);
  padding:12px 15px;border:1px solid #b19c6e;border-radius:8px;background:#0b202bf7;color:#f3eee0;z-index:12;
  box-shadow:0 5px 14px #03121f66;pointer-events:none;font:500 14px/1.55 system-ui,sans-serif;text-align:left}
-#skill-peek header,#skill-peek footer,#skill-peek header span{display:flex;align-items:center;gap:6px}
+#skill-peek header,#skill-peek footer,#skill-peek header>span{display:flex;align-items:center;gap:6px}
 #skill-peek header b{font-size:16px;color:#ffdf99;overflow-wrap:anywhere}
 #skill-peek small{flex:none}
 #skill-peek footer span{display:flex;align-items:center;gap:4px;white-space:nowrap}
 #skill-peek small,#skill-peek footer{font-size:12px;color:#b7cdcf}
-#skill-peek header span{margin-left:auto;gap:3px}
+#skill-peek header>span{margin-left:auto;gap:3px}
+#skill-peek footer{flex-wrap:wrap}
+#skill-peek header b .sigil,#skillbar .sk-name .sigil{width:1.1em;vertical-align:-.14em;margin-right:3px}
 #skill-peek .pip{width:16px;box-shadow:none}
 #skill-peek p{margin:6px 0 8px}
 #skill-peek footer{padding-top:7px;border-top:1px solid #e4ca873a;gap:4px}
@@ -57,7 +59,7 @@
 @container sea (max-width:299px) or (max-height:420px){
   #skill-peek{padding:7px 9px;font-size:12px;line-height:1.35;border-radius:6px}
   #skill-peek header b{font-size:13px}
-  #skill-peek header,#skill-peek header span{gap:3px}
+  #skill-peek header,#skill-peek header>span{gap:3px}
   #skill-peek .pip{width:12px}
   #skill-peek p{margin:4px 0}
   #skill-peek footer{justify-content:space-between;padding-top:4px}
@@ -131,7 +133,7 @@
 }
 @container sea (max-height:540px){
   #play-hud #quest{left:5px;font-size:10px;line-height:19px;top:calc(var(--inset) + 39px)}
-  #play-hud .action-dock{right:4cqw;bottom:4cqh;--key:clamp(39px,12.4cqh,54px)}
+  #play-hud .action-dock{right:4cqw;bottom:4cqh;--key:clamp(44px,min(17cqw,16.5cqh),82px)}
   #play-hud #cancel-cast{width:52px;font-size:9px}
   .aiming #show-map{visibility:hidden}
   #speak{right:4%;bottom:56%}

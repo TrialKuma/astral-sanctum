@@ -206,7 +206,7 @@ test("三主角五阶段分合流：单人章独立记账、十字集市双人�
   assert.equal(g.canTravel("wood"),true,"第四幕通关后开放外海群岛");
 });
 
-test("特定地点切换限制：仅脱战且在营地或已点亮引路信标 5.5m 内可切换，支持原地接力与调试豁免",()=>{
+test("同行角色在野外交战中接力，保留现场与同色珠，异色珠按优先级转换",()=>{
   const storage=new Map();
   let w=boot({hero:"ric",storage});
   let g=w.Expedition.create();
@@ -214,44 +214,78 @@ test("特定地点切换限制：仅脱战且在营地或已点亮引路信标 5
   g.state.story["end-market"]=true; // 双人已汇合
 
   const p=g.state.player;
-  // 1. 远离营地与未点亮信标的半路野外 -> 禁止切换，提示精确文案
-  p.x=w.Grande.guildX-20;p.z=45;
-  let check=g.switchHeroCheck("knibbs");
-  assert.equal(check.ok,false);
-  assert.equal(check.reason,"需在营地或已点亮的引路信标旁切换同行角色");
-  assert.equal(g.requestSwitchHero("knibbs").ok,false);
-
-  // 2. 站在尚未点亮的信标旁 -> 仍不可切换；点亮信标且在 5.5m 内 -> 允许切换！
-  const arcade=w.Coast.waypoints.find(b=>b.id==="arcade");
-  p.x=arcade.x+3.2;p.z=arcade.z+2.1; // 距离约 3.83m <= 5.5m
-  assert.equal(Boolean(g.state.beacons.arcade),false);
-  assert.equal(g.switchHeroCheck("knibbs").ok,false);
-
-  g.state.beacons.arcade=true;
-  assert.equal(g.switchHeroCheck("knibbs").ok,true);
-
-  // 3. 交战状态中 -> 即使在信标旁也禁止切换
+  const mob=g.state.mobs.find(m=>m.site.id==="patrol-0");
+  p.x=mob.x;p.z=mob.z+1;p.hp=g.stats().maxHp*.12;
+  Object.assign(mob,{hp:47,red:16,st:22,aggressive:true});
+  const shot={x:mob.x,z:mob.z,source:mob,life:2};
+  g.state.shots.push(shot);
+  const before=["fire","dark","ice","prism","dark"];
+  g.state.orbs=before.slice();g.state.prismSources=["break"];
   g.state.dangerUntil=g.state.time+4;
-  assert.equal(g.switchHeroCheck("knibbs").ok,false);
-  assert.match(g.switchHeroCheck("knibbs").reason,/脱战后/);
-  g.state.dangerUntil=0;
-
-  // 4. 脱战站在信标 5.5m 内执行切换 -> 切换到 knibbs 后精确落在同一信标旁坐标！
-  const res=g.requestSwitchHero("knibbs");
-  assert.equal(res.ok,true);
+  const priorPosition=[p.x,p.z];
+  assert.equal(g.switchHeroCheck("knibbs").ok,true);
+  assert.ok(g.requestSwitchHero("knibbs").ok);
+  assert.equal(g.hero,"knibbs");assert.equal(w.navigated.length,0);
+  assert.deepEqual([p.x,p.z],priorPosition);
+  assert.equal(g.state.shots[0],shot);
+  assert.deepEqual([mob.hp,mob.red,mob.st,mob.aggressive],[47,16,22,true]);
+  assert.equal(p.hp/g.stats().maxHp,.12);
+  assert.deepEqual([...g.state.orbs],["fire","earth","wind","prism","earth"]);
+  assert.deepEqual([...g.state.prismSources],["break"]);
+  assert.ok(g.requestSwitchHero("ric").ok);
+  assert.deepEqual([...g.state.orbs],before);
+  assert.ok(g.requestSwitchHero("knibbs").ok);
   w=boot({hero:"knibbs",storage});
   g=w.Expedition.create();
-  assert.ok(Math.hypot(g.state.player.x-p.x,g.state.player.z-p.z)<1e-6,"无缝在原信标位置接力");
-
-  // 5. 带 ?run= 调试参数或自由试玩直开不受地点限制
+  assert.ok(Math.hypot(g.state.player.x-p.x,g.state.player.z-p.z)<1e-6);
+  assert.deepEqual([...g.state.orbs],["fire","earth","wind","prism","earth"]);
+  assert.deepEqual([...g.state.prismSources],["break"]);
   const debugRun=boot({hero:"knibbs",run:"devtest"}).Expedition.create();
   debugRun.state.player.x=debugRun.state.player.x+40;
   assert.equal(debugRun.switchHeroCheck("haart").ok,true);
 
-  p.x=w.Grande.guildX-20;p.z=45;
-  g.state.player.x=p.x;g.state.player.z=p.z;
   assert.equal(g.switchHeroCheck("haart").ok,false);
   assert.equal(g.requestSwitchHero("haart",{freePlay:true}).ok,true);
+  assert.deepEqual([...g.state.orbs],["dark","earth","wind","prism","earth"]);
+  assert.ok(g.requestSwitchHero("ric").ok);
+  assert.deepEqual([...g.state.orbs],["dark","ice","fire","prism","ice"]);
+  g.state.recoverUntil=3;
+  assert.equal(g.requestSwitchHero("haart").ok,false);
+});
+
+test("风刃按身体边界命中，切人后的飞行段仍按发射时等级结算且每个目标只命中一次",()=>{
+  const w=boot({hero:"knibbs"});
+  const g=w.Expedition.create({trialProfile:w.CoastTuning.defaults()}),s=g.state,p=s.player;
+  g.gm.unlockCards();g.gm.emptyOrbs();
+  for(const flag of ["freezeFoes","stopBasic","stopRegen"])g.gm.setFlag(flag,true);
+  const m=s.mobs.find(t=>t.site.id==="west-pack");
+  s.mobs.splice(0,s.mobs.length,m);
+  Object.assign(p,{x:m.x-11.4,z:m.z});
+  Object.assign(m,{hp:1000,maxHp:1000,simCrit:"normal"});
+  m.site={...m.site,element:"earth",size:1};
+  const i=w.Rift.index("N02"),skill=g.activeSkill(i),line={x:p.x,z:p.z,ux:1,uz:0};
+  const inArea=(along,side)=>w.Rift.contains(skill,line,{x:p.x+along,z:p.z+side,site:m.site});
+  assert.ok(inArea(11.4,0)&&inArea(7,2.09));
+  assert.ok(!inArea(11.51,0)&&!inArea(11.4,2)&&!inArea(7,2.11));
+  for(const color of skill.cost)g.gm.addOrb(color);
+  g.gm.grantMaterials();
+  const preview=g.upgradePreview(i);
+  assert.ok(g.upgradeCard(i));
+  const upgraded=g.activeSkill(i);
+  assert.equal(upgraded.baseDamage,preview.next.attack);
+  const expected=g.preview(upgraded,{target:"earth",defense:g.stats().enemyDefense});
+  assert.equal(g.preview(upgraded,{defense:g.stats().enemyDefense}).damage,preview.next.normal);
+  assert.equal(g.preview(upgraded,{broken:true}).damage,preview.next.broken);
+  assert.ok(g.begin(i)&&g.cast(m.x,m.z));
+  advance(g,.16);assert.equal(m.hp,1000);
+  assert.ok(g.requestSwitchHero("ric").ok);
+  advance(g,.5);
+  assert.equal(m.hp,1000-expected.damage);
+  const number=s.effects.find(e=>e.kind==="number"&&e.weight);
+  assert.equal(number.color,w.Rift.colors.wind);assert.match(number.text,/^克制 /);
+  assert.ok(g.requestSwitchHero("knibbs").ok);
+  assert.equal(g.cardInfo(i).level,2);assert.equal(g.cardInfo(i).extras[0].progress,1);
+  assert.equal(s.orbs.length,0);
 });
 
 test("4 处城邦风物奇遇将珠槽上限从 10 扩至 14、全队共享，且 14 格满槽防死锁正常工作",()=>{
@@ -307,8 +341,10 @@ test("4 处城邦风物奇遇将珠槽上限从 10 扩至 14、全队共享，�
   assert.equal(reloaded.state.orbs.length,14);
 
   reloaded.requestSwitchHero("ric");
+  assert.equal(reloaded.hero,"ric");
   const ricGame=boot({hero:"ric",storage}).Expedition.create();
   assert.equal(ricGame.state.orbCapacity,14,"雷克共享 14 格珠槽上限");
+  assert.ok(reloaded.requestSwitchHero("knibbs").ok);
 
   // 验证 14 格满槽下的防死锁阀门
   for(const i of w.Rift.order)reloaded.state.unlockedSkills[i]=true;

@@ -135,10 +135,11 @@ function createCombatFinish(T,scene,camera,streams){
 // Body-space cloth inlay shares the skinning pass. Hide it on faces and
 // props, and preserve all character-specific material callbacks and keys.
 function createBarrierWeave(T){
-  const phase={value:new T.Vector3()},amber=window.Grande?.hero==="knibbs"||window.Grande?.haart;
+  const phase={value:new T.Vector3()};
   const wrapped=new Map();
   function bind(actor){
     if(!actor)return;
+    const amber=window.Grande?.hero==="knibbs"||window.Grande?.haart;
     const materials=new Set(actor.userData.bodyMaterials||[]);
     if(!materials.size)actor.traverse(n=>{
       if(n.isSkinnedMesh)materials.add(n.material);
@@ -147,7 +148,7 @@ function createBarrierWeave(T){
       if(!mat?.isMeshStandardMaterial||/portrait|face/i.test(mat.name)||wrapped.has(mat))continue;
       const hook=mat.onBeforeCompile,cache=mat.customProgramCacheKey,key=cache.call(mat);
       wrapped.set(mat,{hook,cache});
-      mat.customProgramCacheKey=()=>key+":barrier-weave";
+      mat.customProgramCacheKey=()=>key+":barrier-weave:"+amber;
       mat.onBeforeCompile=function(shader,...args){
         hook.call(this,shader,...args);
         shader.uniforms.barrierClock=phase;

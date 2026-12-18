@@ -16,8 +16,8 @@ function book(hero,kit="full"){
       click(dataset){events.click({target:{closest:()=>({dataset})}});}
     };
   }
-  const body=panel(),dialog=panel(),children=[];
-  dialog.querySelector=s=>s==="#build-body"?body:{};
+  const body=panel(),dialog=panel(),editButton=panel(),children=[];
+  dialog.querySelector=s=>s==="#build-body"?body:s.includes("edit-deck")?editButton:{};
   dialog.append=(...els)=>children.push(...els);
   const env={URLSearchParams,location:{search:"?hero="+hero+"&kit="+kit},
     localStorage:{getItem(){},setItem(){},removeItem(){}},document:{write(){},createElement:panel},clearTimeout(){},setTimeout(){}};
@@ -33,7 +33,7 @@ function book(hero,kit="full"){
   const ui=env.createBuildPanel({dialog,getGame:()=>game,show(){},close(){},
     orbPips:colors=>colors.map(c=>`<i class="pip ${c}"></i>`).join("")});
   ui.open("deck");
-  return {ui,env,game,body,order,skills:env.Rift.skills,click:dialog.click,detail:children[0],popup:children[1]};
+  return {ui,env,game,body,order,editButton,skills:env.Rift.skills,click:dialog.click,detail:children[0],popup:children[1]};
 }
 const pips=markup=>Array.from(markup.matchAll(/<i class="pip ([a-z]+)"><\/i>/g),m=>m[1]);
 
@@ -75,7 +75,7 @@ for(const hero of ["knibbs","ric"]){
       assert.match(rows[index],/Lv\.1/);
       click({card:String(i)});
       assert.equal(detail.open,true);
-      assert.deepEqual(pips(detail.innerHTML),[...recipe,...recipe]);
+      assert.deepEqual(pips(detail.innerHTML),recipe);
       assert.equal((detail.innerHTML.match(/data-extra=/g)||[]).length,3);
       assert.equal((detail.innerHTML.match(/<dt>/g)||[]).length,4);
       assert.doesNotMatch(detail.innerHTML,/bp-cost/);
@@ -102,6 +102,26 @@ for(const hero of ["knibbs","ric"]){
   });
 }
 
+test("编辑卡组可直接上下阵、交换、满编替换，操作不会打开详情或重复装卡",()=>{
+  const {game,order,editButton,click,body,detail}=book("knibbs");
+  const [a,b,c,d,e]=order;
+  const deck=()=>Array.from(game.state.deck);
+  click({act:"edit-deck"});
+  assert.equal(editButton.textContent,"完成编辑");
+  assert.doesNotMatch(body.innerHTML,/data-quick=|aria-haspopup="dialog"/);
+  click({deckSlot:"1"});
+  assert.match(body.innerHTML,/data-deck-slot="1"[^>]*aria-pressed="true"/);
+  assert.match(body.innerHTML,/data-deck-slot="2"[^>]*data-candidate="true"/);
+  click({deckSlot:"2"});assert.deepEqual(deck(),[a,c,b,d]);
+  click({card:String(c)});assert.deepEqual(deck(),[a,b,d]);
+  click({card:String(e)});assert.deepEqual(deck(),[a,b,d,e]);
+  click({card:String(c)});assert.deepEqual(deck(),[a,b,d,e]);
+  click({deckSlot:"0"});assert.deepEqual(deck(),[c,b,d,e]);
+  click({deckSlot:"2"});click({card:String(a)});assert.deepEqual(deck(),[c,b,a,e]);
+  assert.equal(detail.open,false);
+  click({act:"edit-deck"});click({card:String(c)});assert.equal(detail.open,true);
+});
+
 test("新档锁定卡可预览，HUD 共鸣与升级保留二级卡片",()=>{
   const {game,order,ui,detail,click,popup,body}=book("knibbs","");
   assert.equal((body.innerHTML.match(/class="bp-seal"/g)||[]).length,order.length-1);
@@ -117,6 +137,10 @@ test("新档锁定卡可预览，HUD 共鸣与升级保留二级卡片",()=>{
   assert.match(detail.innerHTML,/data-act="resonate"/);
   click({act:"resonate"});assert.deepEqual(Array.from(game.state.deck),[a,b]);
   click({act:"upgrade"});assert.equal(popup.open,true);
+  assert.match(popup.innerHTML,/总基础伤害.*?50.*?55/s);
+  assert.match(popup.innerHTML,/总击溃力.*?70.*?77/s);
+  assert.match(popup.innerHTML,/弱点破甲/);
+  assert.doesNotMatch(popup.innerHTML,/等级倍率|每段|常态伤害|击溃伤害|满级|估算|实战施放/);
   click({act:"level-up"});assert.equal(popup.open,false);
   assert.equal(detail.open,true);assert.equal(game.cardInfo(b).level,2);
   assert.match(detail.innerHTML,/Lv\.2/);
@@ -184,9 +208,9 @@ test("哈特蒙斯角色面板近览链接与无 region 独立预览页均识别
   assert.match(labels(ric.popup),/<div><dt>角色成长<\/dt><dd>0%<\/dd><\/div><div><dt>章节起点<\/dt><dd>12%<\/dd><\/div>/);
 });
 
-test("技能详情按「标题 ➔ 描述 ➔ 四项数值 ➔ 4格被动槽 ➔ 按钮」排版，首格常驻被动点亮，震荡卡显示震荡系数%",()=>{
-  for(const [hero,normalId,shockId,coeff] of [["knibbs","N01","N04","35%"],["ric","R01","R05","25%"],["haart","H01","H02","140%"]]){
-    const {env,detail,popup,click}=book(hero);
+test("技能详情和升级预览只展示全中总值，震荡卡按角色基础击溃力折算",()=>{
+  for(const [hero,normalId,shockId] of [["knibbs","N01","N04"],["ric","R01","R05"],["haart","H01","H02"]]){
+    const {env,detail,popup,click,game}=book(hero);
     const ni=env.Rift.index(normalId),si=env.Rift.index(shockId);
     click({card:String(ni)});
     assert.equal(detail.open,true);
@@ -201,7 +225,8 @@ test("技能详情按「标题 ➔ 描述 ➔ 四项数值 ➔ 4格被动槽 ➔
     const squares=html.match(/<button class="bp-awake"[\s\S]*?<\/button>/g)||[];
     assert.equal(squares.length,4,hero+" 4 square passive slots");
     assert.match(squares[0],/data-act="passive"\s+data-state="active"/);
-    assert.match(html,/击溃力<\/dt><dd>/);
+    assert.match(html,/总击溃力<\/dt><dd>/);
+    assert.match(html,/总基础伤害<\/dt><dd>/);
     click({act:"passive"});
     assert.equal(popup.open,true);
     assert.match(popup.innerHTML,/常驻被动/);
@@ -211,8 +236,16 @@ test("技能详情按「标题 ➔ 描述 ➔ 四项数值 ➔ 4格被动槽 ➔
 
     click({card:String(si)});
     assert.equal(detail.open,true);
-    assert.match(detail.innerHTML,new RegExp('data-stat="poise"[^>]*><\\/span>震荡系数<\\/dt><dd>'+coeff));
+    const sk=game.activeSkill(si);
+    const expected=+(game.stats().baseBreakPower*sk.breakPower/100*sk.hits).toFixed(2);
+    assert.ok(detail.innerHTML.includes("总击溃力</dt><dd>"+expected+"</dd>"));
+    assert.ok(detail.innerHTML.includes("总基础伤害</dt><dd>"+sk.baseDamage*sk.hits+"</dd>"));
+    assert.doesNotMatch(detail.innerHTML,/每段|震荡系数|等级倍率/);
     assert.match(detail.innerHTML,/【震荡】/);
+    click({act:"upgrade"});
+    assert.match(popup.innerHTML,/总基础伤害.*总击溃力/s);
+    assert.doesNotMatch(popup.innerHTML,/每段|震荡系数|等级倍率|估算|常态伤害|击溃伤害|满级/);
+    click({act:"dismiss"});
     click({act:"back"});
   }
 });

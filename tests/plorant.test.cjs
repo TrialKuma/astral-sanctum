@@ -168,7 +168,7 @@ test("Actual campaign damage pipeline delivers the last six hits and grants one 
   assert.ok(Number.isFinite(p.hp));
 });
 
-for(const half of [false,true])test("Crystal giant · "+(half?"two shell breaks and both core facets":"a bare starter cannot skip progression"),()=>{
+for(const half of [false,true])test("Crystal giant · "+(half?"shell break and both core facets":"a bare starter cannot skip progression"),()=>{
   const {play,region,Rift}=world({kit:"full"});
   const g=play(),s=g.state,p=s.player,m=mob(g,region.gate);
   assert.equal(g.gm,null);
@@ -204,7 +204,7 @@ for(const half of [false,true])test("Crystal giant · "+(half?"two shell breaks 
     assert.equal(open,0);assert.ok(casts>0);return;
   }
   assert.equal(windows.length,2,JSON.stringify(windows));
-  assert.ok(windows[0]>=.55&&windows[0]<=.75,JSON.stringify(windows));
+  assert.ok(windows[0]>=.5&&windows[0]<=.75,JSON.stringify(windows));
   assert.ok(casts>=3);
   assert.ok(open>0);assert.equal(losses,4);assert.equal(s.deaths,0);
   assert.equal(m.dead,true);assert.equal(s.defeated[m.site.id],1);

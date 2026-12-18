@@ -600,9 +600,11 @@ const ElementVFX=(()=>{
       flare(o,.36*pulse,c,r,sec*3);
     }
     const frame={};
-    const combat=makeCombatArt({models,floor,mist,glow,solid,shine,groundAt,plane,sprite,strip,thread,streak,
+    const art={models,floor,mist,glow,solid,shine,groundAt,plane,sprite,strip,thread,streak,
       light,flare,crystal,leaf,spray,decal,bounce,add,sub,mul,blend,cross,unit,
-      radial,up,side,heading,rng,smooth,out,sat,fade,frame});
+      radial,up,side,heading,rng,smooth,out,sat,fade,frame};
+    let combat=makeCombatArt(art);
+    const styles=new Map([[globalThis.Grande?.hero,combat]]);
     function draw(events,state=null){
       const a=camera.matrixWorld.elements;
       right=[a[0],a[1],a[2]];top=[a[4],a[5],a[6]];eye=[a[8],a[9],a[10]];
@@ -616,22 +618,23 @@ const ElementVFX=(()=>{
       if(state)combat.field(state);
       for(const e of events){
         if(e.t<0||e.t>=e.life)continue;
+        const style=styles.get(e.hero)||combat;
         if(e.kind!=="residue"&&e.kind!=="number"&&e.kind!=="bead"&&e.kind!=="gain")active=true;
-        if(combat.intercept?.(e))continue;
+        if(style.intercept?.(e))continue;
         if(e.kind==="element-flight"){
-          if(e.i===1&&combat.ric)combat.charm(e);
-          else if(e.sk?.id==="N01")combat.compression(e);
-          else if(e.sk?.id==="N06")combat.heavyShot(e);
+          if(e.i===1&&style.ric)style.charm(e);
+          else if(e.sk?.id==="N01")style.compression(e);
+          else if(e.sk?.id==="N06")style.heavyShot(e);
           else if(e.i===0)emberFlight(e);
           else if(e.i===1)iceFlight(e);
           else windFlight(e);
         }else if(e.kind==="element-hit"){
-          if(e.i===1&&combat.ric)combat.seal(e);
-          else if(e.sk?.id==="N06")combat.heavyImpact(e);
+          if(e.i===1&&style.ric)style.seal(e);
+          else if(e.sk?.id==="N06")style.heavyImpact(e);
           else if(e.i===0)eruption(e);
           else if(e.i===1)pierce(e);
           else cut(e);
-        }else combat.draw(e);
+        }else style.draw(e);
       }
       models?.finish();
       finish?.prepare(active,frame.darkness);
@@ -657,7 +660,12 @@ const ElementVFX=(()=>{
           },()=>{});
         }
       },
-      bind(actor){weave?.bind(actor);},
+      bind(actor){
+        const id=globalThis.Grande?.hero;
+        if(!styles.has(id))styles.set(id,makeCombatArt(art));
+        combat=styles.get(id);
+        weave?.bind(actor);
+      },
       render(renderer){if(finish)finish.render(renderer);else renderer.render(scene,camera);},
       stats(){
         const extra=models?.stats();

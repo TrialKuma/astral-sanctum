@@ -3,6 +3,7 @@
 // Enamel crests stay legible at 16px. Keep the directional cue outside the disc.
 window.GrandeInsignia=(()=>{
   const emblems={
+    light:["光","#fff4b2","#906229",'<path fill="#fff8c2" d="M12 0l2.2 6.5L20 4l-2.5 5.8L24 12l-6.5 2.2L20 20l-5.8-2.5L12 24l-2.2-6.5L4 20l2.5-5.8L0 12l6.5-2.2L4 4l5.8 2.5Z"/><circle cx="12" cy="12" r="4.2" fill="#ffc34c" stroke="#fff" stroke-width="1.3"/>'],
     fire:["火","#ff8b4f","#98252a",'<path fill="#ff7835" d="M12 1C15 8 6 9 9 14L5 10C1 19 10 24 16 22S24 13 18 7L17 12Q17 5 12 1Z"/><path fill="#fff1a8" d="M12 22C7 19 13 15 13 10Q21 20 12 22Z"/>'],
     ice:["冰","#86e5ff","#145594",'<g stroke="#c3f5ff" fill="none" stroke-linejoin="round" stroke-width="2.1">'+[0,60,120].map(a=>`<path transform="rotate(${a} 12 12)" d="M12 2V22M8.7 4L12 7l3.3-3M8.7 20L12 17l3.3 3"/>`).join("")+'</g><path fill="white" d="m12 7 4 5-4 5-4-5z"/>'],
     wind:["风","#7cf3bd","#116556",'<path fill="none" stroke="#b0ffdc" stroke-width="2.6" stroke-linecap="round" d="M4 9h9a2.65 2.65 0 1 0-2.5-3.7M3 13h15a2.5 2.5 0 1 0-.5-5M6 17h7a2.1 2.1 0 1 1-2 2.5"/>'],
@@ -44,7 +45,7 @@ window.GrandeInsignia=(()=>{
     "dodge","defense","block","reduction","resist","speed",
     "range","interval","haste","recovery","focus","resource"];
   const names={
-    血量:"hp",生命:"hp",攻击力:"attack",攻击系数:"attack",击溃力:"poise",击溃系数:"poise",震荡系数:"poise",
+    血量:"hp",生命:"hp",总基础伤害:"attack",总击溃力:"poise",攻击力:"attack",攻击系数:"attack",击溃力:"poise",击溃系数:"poise",震荡系数:"poise",
     魔力:"magic",魔力加成:"magic",生命回复:"regen",暴击:"crit",暴击率:"crit",暴击伤害:"critDamage",
     超暴击率:"superCrit",超暴击伤害:"superDamage",击溃伤害:"breakDamage",弱点伤害:"weakDamage",
     击溃力强化:"focus",普攻产珠率:"orb",耗珠:"orb",闪避率:"dodge",防御:"defense",格挡率:"block",

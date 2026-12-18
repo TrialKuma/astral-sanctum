@@ -2,7 +2,8 @@
 function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   const T=window.RiftFileThree;
   const world=globalThis.GrandeWorld;
-  const {runner,autumn}=library,region=world?null:window.Grande?.region;
+  let runner=library.runner;
+  const {autumn}=library,region=world?null:window.Grande?.region;
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:"high-performance"});
   renderer.setPixelRatio(Math.min(devicePixelRatio,library.detail==="full"?2:autumn?1.25:1.65));
   renderer.outputColorSpace=T.SRGBColorSpace;
@@ -93,7 +94,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   }
   const tiles=new Map(),landmarks=[],guides=[],frontProps=[];
   const surfaceAt=region?Coast.floor:makePortSurface(landscape.groups);
-  const playDeath=runner&&makeDeathMotion(runner.actor,surfaceAt);
+  let playDeath=runner&&makeDeathMotion(runner.actor,surfaceAt);
   if(autumn&&!region)CoastFinish.surfaces(T,[portGrass,portPath,ground,trail],landscape,water,foam,tideClock);
   const flora=autumn&&!region?CoastFinish.flora(T,scene,landscape,tideClock):null;
   const contacts=autumn?CoastFinish.contacts(T,scene,surfaceAt):null;
@@ -397,6 +398,21 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   const spellView=makeSpellView(T,scene,surfaceAt,material,camera);
   spellView.bind(runner?.actor);
   spellView.preload(renderer);
+  const deathMotions=new Map([[runner,playDeath]]);
+  function switchRunner(next){
+    if(next===runner)return;
+    runner.actor.removeFromParent();
+    runner=next;
+    if(!deathMotions.has(next)){
+      next.actor.traverse(useRigBounds);
+      if(autumn)next.actor.traverse(prepareShadow);
+      deathMotions.set(next,makeDeathMotion(next.actor,surfaceAt));
+    }
+    playDeath=deathMotions.get(next);
+    scene.add(next.actor);
+    spellView.bind(next.actor);
+    dirty=true;
+  }
   const warnings=new Map(),tells=new WeakMap();
   function warning(m){
     if(tells.has(m))return tells.get(m);
@@ -551,7 +567,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     return groundVector(x*gain,z*gain/groundRatio);
   }
   let shakeEnabled=true;
-  return {resize:size,worldPoint,zoomRun,zoomChart,dragChart,
+  return {resize:size,worldPoint,zoomRun,zoomChart,dragChart,switchRunner,loadRunner:library.loadRunner,get runner(){return runner;},
     waiting:p=>stream?.blocked(p),
     setShake(enabled){shakeEnabled=enabled;},
     groundVector,moveVector,groundScale:()=>groundRatio,
@@ -832,16 +848,21 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
         n=document.createElement("span");
         if(bead){
           n.className="travelling-bead";
-          n.style.setProperty("--ink",Rift.colors[e.bead]);
         }else{
           n.textContent=e.text;n.style.color=e.color;
           n.className=e.weight?"damage":"notice";
+          if(e.broken)n.classList.add("break-hit");
           if(e.size)n.style.fontSize=(e.size+(e.weight?2.1*e.weight:0))+"px";
         }
         numberLayer.append(n);textFx.set(e,n);
       }
       const k=e.t/e.life;
       if(bead){
+        if(n.dataset.element!==e.bead){
+          n.dataset.element=e.bead;
+          n.style.setProperty("--ink",Rift.colors[e.bead]||"#ffdf99");
+          n.classList.toggle("prism",e.bead==="prism");
+        }
         const dst=document.querySelector('#beads [data-queue="'+e.slot+'"]');
         if(!dst||!dst.offsetWidth||s.orbs[e.slot]!==e.bead){n.hidden=true;continue;}
         n.hidden=false;

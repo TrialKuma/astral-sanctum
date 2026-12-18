@@ -41,45 +41,24 @@
     heroOptions.replaceChildren();
     heroFreeOptions?.replaceChildren();
     const isTrial=!!game.gm;
-    const party=ordinaryGame.partyInfo?.()||{activeParty:[Grande.hero],unlocked:[Grande.hero]};
-    const atAnchor=isTrial||!!Grande.run||!!ordinaryGame.state.story?.freePlay||!!ordinaryGame.nearSwitchAnchor?.();
     let hasLocked=false;
-    if(heroNote){
-      if(!isTrial&&!Grande.run&&!ordinaryGame.state.story?.freePlay&&party.activeParty.length>1&&!atAnchor){
-        heroNote.textContent="需在营地或已点亮的引路信标旁切换同行角色";
-        heroNote.hidden=false;
-      }else{
-        heroNote.textContent="";
-        heroNote.hidden=true;
-      }
-    }
+    heroNote.hidden=true;
     for(const {id,name,portrait} of Grande.roster){
       const button=document.createElement("button"),active=id===Grande.hero;
-      const check=isTrial?{ok:!active,active}:ordinaryGame.switchHeroCheck?.(id)||{ok:!active};
+      const check=game.switchHeroCheck(id);
       button.type="button";button.dataset.pickHero=id;
       button.disabled=active||!!check.locked;
       if(!active&&!check.ok)hasLocked=true;
-      const tag=active?"已出战":check.ok?"切换 ›":(check.locked?check.reason:"需回营地/信标");
+      const tag=active?"已出战":check.ok?"切换 ›":check.reason;
       button.innerHTML=`<img src="${portrait}" alt=""><div><strong>${name}</strong>${!active&&!check.ok?`<small>${tag}</small>`:""}</div>`+
         `<span>${active?"已出战":check.ok?"›":"🔒"}</span>`;
-      button.onclick=()=>{
-        if(isTrial){
-          ordinaryGame.save();
-          Grande.select(id,true);
-          return;
-        }
-        const res=ordinaryGame.requestSwitchHero(id);
-        if(!res?.ok&&heroNote){
-          heroNote.textContent=res?.reason||"暂不可切换角色";
-          heroNote.hidden=false;
-        }
-      };
+      button.onclick=()=>selectHero(id);
       heroOptions.append(button);
       if(!active&&heroFreeOptions){
         const freeBtn=document.createElement("button");
         freeBtn.type="button";
         freeBtn.textContent="直开试玩 · "+name;
-        freeBtn.onclick=()=>ordinaryGame.requestSwitchHero(id,{freePlay:true});
+        freeBtn.onclick=()=>selectHero(id,true);
         heroFreeOptions.append(freeBtn);
       }
     }
@@ -192,21 +171,20 @@
   // the collapse. Cover the camera jump, then fade back in at camp.
   let fallen=false;
   function updateDefeat(){
-    const next=s.fallenAt!=null;
+    const next=s.fallenAt!=null||s.recoverUntil!=null;
     if(fallen!==next){
       fallen=next;
       clearInput();
       stage.inert=fallen;
-      stage.classList.toggle("fallen",fallen);
-      if(!fallen)stage.style.removeProperty("--return-fade");
       uiAt=0;
     }
-    if(fallen){
+    stage.classList.toggle("fallen",s.fallenAt!=null);
+    if(s.fallenAt!=null){
       const u=Math.min(1,Math.max(0,1-(s.respawnAt-s.time-.07)/.47));
       stage.style.setProperty("--return-fade",String(u*u*(3-2*u)));
-    }
+    }else if(s.recoverUntil!=null)stage.style.removeProperty("--return-fade");
   }
-  window.addEventListener("pagehide",()=>ordinaryGame.save());
+  window.addEventListener("pagehide",()=>{if(game===ordinaryGame)ordinaryGame.save();});
   // A discarded journal must never be written back by another tab or by Back.
   function restoreJournal(){
     ordinaryGame.abandonSave();
@@ -361,15 +339,22 @@
   };
 
   const orbPips = list => list.map(k => `<i class="pip ${k}"></i>`).join("");
-  // Cards stay mounted during a gesture, including a kill that opens another slot.
-  for(const i of Rift.order){
-    const sk=Rift.skills[i];
-    const btn=document.createElement("button");
-    btn.className="skill";btn.hidden=true;btn.dataset.skill=i;btn.style.setProperty("--skill-color",sk.tint);
-    btn.innerHTML=`${TideMarks.portrait(i)}
-      <span class="sk-cost" data-cost="${sk.cost.length}">${orbPips(sk.cost)}</span><b class="sk-name">${sk.name}</b>`;
-    by("skillbar").append(btn);
+  function skillTitle(node,sk){
+    node.innerHTML=TideMarks.crest(sk.elements[0]);
+    node.append(sk.name);
   }
+  // Cards stay mounted during a gesture, including a kill that opens another slot.
+  function mountCards(){
+    by("skillbar").replaceChildren(...Rift.order.map(i=>{
+      const sk=Rift.skills[i],btn=document.createElement("button");
+      btn.className="skill";btn.hidden=true;btn.dataset.skill=i;btn.style.setProperty("--skill-color",sk.tint);
+      btn.innerHTML=`${TideMarks.portrait(i)}
+        <span class="sk-cost" data-cost="${sk.cost.length}">${orbPips(sk.cost)}</span><b class="sk-name"></b>`;
+      skillTitle(btn.querySelector(".sk-name"),sk);
+      return btn;
+    }));
+  }
+  mountCards();
   const buildView=by("build-view");
   const build=createBuildPanel({dialog:buildView,chooseHero,getGame:()=>game,edit:i=>lab.open(i),orbPips,
     show(){
@@ -381,15 +366,13 @@
     }
   });
   let wasRunning=false;
-  const lab=createSpellEditor({
+  const makeEditor=()=>createSpellEditor({
     dialog:by("spell-editor"),game:()=>game,
     pause(){wasRunning=s.running;clearInput();s.running=false;},
     resume(){s.running=wasRunning;},
     apply(stored,practice,patch){
       // Patch only changed base fields. Never restart a run or replace inventory.
-      ordinaryGame.applyBalance(patch);
-      trialGame?.applyBalance(patch);
-      if(game!==ordinaryGame&&game!==trialGame)game.applyBalance(patch);
+      for(const run of new Set([ordinaryGame,trialGame,game]))if(run?.hero===game.hero)run.applyBalance(patch);
       if(Object.keys(patch).length){
         gmUI?.syncBase(patch,initialProfile);
         Object.assign(initialProfile,patch);
@@ -397,6 +380,7 @@
       }
       for(const el of bar.querySelectorAll("[data-skill]")){
         const sk=Rift.skills[+el.dataset.skill],row=el.querySelector(".sk-cost");
+        skillTitle(el.querySelector(".sk-name"),sk);
         row.dataset.cost=sk.cost.length;row.innerHTML=orbPips(sk.cost);
       }
       lastInventory=null;
@@ -419,6 +403,7 @@
       game.news(!stored?"本次已应用，浏览器未能保存":practice?(practice.weapon&&practice.index==null?"GM 试打 · "+game.stats().weapon.name+" · F3 继续调校":"GM 试打 · 首槽免耗 · F3 继续调校"):"战斗配置已保存");
     }
   });
+  let lab=makeEditor();
   by("gm-spells").onclick=()=>lab.open();
   by("build-open").onclick=()=>build.open();
 
@@ -519,12 +504,12 @@
     if(a!==cardPointer||a.moved||!s.running||atlas||!s.deck.includes(a.i))return;
     const sk=game.activeSkill(a.i),c=game.cardInfo(a.i);
     const head=peek.querySelector("header");
-    head.querySelector("b").textContent=sk.name;
+    skillTitle(head.querySelector("b"),sk);
     head.querySelector("small").textContent="Lv."+c.level;
-    head.querySelector("span").innerHTML=orbPips(sk.cost);
+    head.querySelector(":scope > span").innerHTML=orbPips(sk.cost);
     peek.querySelector("p").textContent=c.description;
     const stat=(key,value,unit="")=>"<span>"+TideMarks.attribute(key)+key+" <b>"+Number(value.toFixed(2))+unit+"</b></span>";
-    peek.querySelector("footer").innerHTML=stat("攻击力",c.attack)+stat(c.shock?"震荡系数":"击溃力",c.breakPower,c.shock?"%":"");
+    peek.querySelector("footer").innerHTML=stat("总基础伤害",c.totalDamage)+stat("总击溃力",c.totalBreakPower);
     a.peek=true;
     peek.hidden=false;
     a.button.setAttribute("aria-describedby","skill-peek");
@@ -541,13 +526,9 @@
     if(button.hasPointerCapture(id))button.releasePointerCapture(id);
   }
   function quick(i){
+    if(i==null)return;
+    if(game.missingOrbs(i).length){game.news("元素不足");return;}
     if(game.begin(i))game.cast(s.aim.x,s.aim.z);
-  }
-  function missingLabel(missing){
-    return [...new Set(missing)].map(e=>{
-      const n=missing.filter(c=>c===e).length;
-      return (n>1?n:"")+Rift.elements[e];
-    }).join("、")+"珠";
   }
   bar.addEventListener("contextmenu",e=>e.preventDefault());
   bar.addEventListener("pointerdown",e=>{
@@ -568,7 +549,10 @@
       if(d<=CoastBalance.live.motion.aimStart)return;
       if(a.peek&&d<a.button.offsetWidth*.55)return;
       hideSkill(a);
-      if(!a.ready||!game.begin(a.i)){cancelAim();return;}
+      if(!a.ready||!game.begin(a.i)){
+        if(game.missingOrbs(a.i).length)game.news("元素不足");
+        cancelAim();return;
+      }
       a.moved=true;
       pad.hidden=cancel.hidden=false;
       const surface=canvas.getBoundingClientRect();
@@ -605,9 +589,8 @@
     if(moved){
       if(s.aim&&!s.aim.cancel)game.cast(s.aim.x,s.aim.z);
     }else if(!inspected&&e.timeStamp-at<holdMs){
-      const missing=game.missingOrbs(i);
-      if(missing.length)game.news("还缺 "+missingLabel(missing));
-      else if(ready)quick(i);
+      if(ready)quick(i);
+      else if(game.missingOrbs(i).length)game.news("元素不足");
     }
     cancelAim(e);
   });
@@ -618,8 +601,24 @@
     if(el&&e.detail===0&&!e.pointerType&&!atlas&&!cardPointer)quick(+el.dataset.skill);
   });
   let lastInventory="",orbSerial=-1;
+  const orbInfo=by("orb-info"),rack=by("beads");
+  const sourceNames={break:"击溃敌人",refund:"虹珠回响",altar:"激活祭坛",frenzy:"元素狂热",adventure:"城邦奇遇",gm:"GM 发放"};
+  function toggleOrbInfo(open){
+    orbInfo.hidden=!open;
+    rack.setAttribute("aria-expanded",String(open));
+    if(open)renderOrbOdds();
+  }
+  function renderOrbOdds(){
+    const odds=game.orbOdds().map(({color,chance})=>Rift.elements[color]+" "+Number((chance*100).toFixed(1))+"%");
+    by("orb-odds").textContent=odds.length?"产珠时各色概率 · "+odds.join("　"):"当前没有产珠颜色";
+  }
+  rack.onclick=()=>toggleOrbInfo(orbInfo.hidden);
+  document.addEventListener("pointerdown",e=>{
+    if(!orbInfo.hidden&&!rack.contains(e.target))toggleOrbInfo(false);
+  });
   function renderDeck(){
-    const inventory=[s.orbSerial,s.orbs.join(","),s.deck.join(","),s.orbCapacity,s.slots,game.gm?.flags.freeCast].join("|");
+    const inventory=[s.orbSerial,s.orbs.join(","),s.deck.join(","),s.orbCapacity,s.slots,game.gm?.flags.freeCast,
+      !!s.travel,s.recoverUntil!=null,s.fallenAt!=null,p.stunUntil>s.time,p.silenceUntil>s.time].join("|");
     if(lastInventory===inventory)return;
     lastInventory=inventory;
     const stock=game.counts();
@@ -629,7 +628,15 @@
     const beads=by("beads"),slots=game.orbSlots(),ordered=slots.map(i=>s.orbs[i]);
     const gained=orbSerial>=0&&s.orbSerial>orbSerial;
     beads.innerHTML=orbPips(ordered.concat(Array(s.orbCapacity-slots.length).fill("empty")));
-    beads.setAttribute("aria-label",ordered.map(e=>e==="prism"?"虹":Rift.elements[e]).join(" ")+" "+slots.length+"/"+s.orbCapacity);
+    beads.setAttribute("aria-label",ordered.map(e=>e==="prism"?"虹":Rift.elements[e]).join(" ")+" "+slots.length+"/"+s.orbCapacity+" · 查看虹珠来源");
+    const sources=new Map();
+    for(const id of s.prismSources){
+      const name=Object.hasOwn(sourceNames,id)?sourceNames[id]:"旧存档 · 来源未记录";
+      sources.set(name,(sources.get(name)||0)+1);
+    }
+    orbInfo.querySelector("p").textContent=sources.size?
+      [...sources].map(([name,n])=>name+" × "+n).join("　"):
+      "当前没有虹珠。击溃敌人、城邦奇遇、祭坛和「虹珠回响」可获得。";
     slots.forEach((queueIndex,position)=>{
       const pip=beads.children[position];
       pip.dataset.queue=queueIndex;
@@ -640,9 +647,9 @@
       const i=+el.dataset.skill,slot=s.deck.indexOf(i);
       el.hidden=slot<0;if(el.hidden)continue;
       el.dataset.slot=slot;
-      const sk=Rift.skills[i],missing=game.missingOrbs(i,stock),ready=game.canCast(i);
+      const sk=Rift.skills[i],ready=game.canCast(i);
       el.classList.toggle("locked",!ready);el.setAttribute("aria-disabled",!ready);
-      const hint=ready?sk.role:"缺 "+missingLabel(missing);
+      const hint=ready?sk.role:game.missingOrbs(i,stock).length?"元素不足":"暂不可用";
       const left={...stock};
       el.querySelectorAll(".sk-cost i").forEach((pip,j)=>{
         const e=sk.cost[j],match=left[e]>0,usePrism=!match&&left.prism>0;
@@ -650,10 +657,12 @@
         pip.classList.toggle("filled",ready||match||usePrism);
         pip.classList.toggle("wild",usePrism);
       });
-      el.setAttribute("aria-label",(slot+1)+" "+sk.name+" "+hint);
+      el.setAttribute("aria-label",(slot+1)+" "+Rift.elements[sk.elements[0]]+"属性 "+sk.name+" "+hint);
     }
   }
   function hud(now) {
+    renderParty();
+    if(!orbInfo.hidden)renderOrbOdds();
     renderDeck();
     updateRoll();
     const badge=by("field-law"),law=game.stats().law;
@@ -696,6 +705,78 @@
 
   }
   const sessionKey=Grande.storage+"gm-active";
+  const partyBar=by("field-party"),readyModels=new Map([[game.hero,view.runner]]);
+  let lastParty="",switching=false;
+  const prepareHero=async id=>{
+    const model=await view.loadRunner(id);
+    readyModels.set(id,model);
+    return model;
+  };
+  function renderParty(){
+    const members=Grande.roster.filter(r=>r.id===game.hero||game.switchHeroCheck(r.id).ok);
+    const key=game.hero+"/"+members.map(r=>r.id).join(",");
+    if(key===lastParty)return;
+    lastParty=key;
+    partyBar.hidden=false;
+    partyBar.replaceChildren(...members.map(({id,portrait,name})=>{
+      const button=document.createElement("button");
+      const active=id===game.hero;
+      button.type="button";button.title=active?name+" · 查看队伍":"切换至"+name;button.dataset.hero=id;
+      if(active)button.setAttribute("aria-current","true");
+      button.setAttribute("aria-label",button.title);
+      const img=new Image();img.src=portrait;img.alt="";
+      button.append(img);
+      button.onclick=active?chooseHero:()=>selectHero(id);
+      if(!active)prepareHero(id).catch(()=>{}); // A tap retries a failed preload.
+      return button;
+    }));
+  }
+  function showHero(runner){
+    view.switchRunner(runner);
+    mountCards();
+    gmUI?.dispose();
+    gmUI=null;
+    lab.dispose();
+    lab=makeEditor();
+    initialProfile=CoastTuning.load();
+    lastInventory=null;orbSerial=-1;shownZone=null;
+    renderParty();renderDeck();updateRoll();updateRegion();
+    uiAt=0;gmRedraw=true;
+  }
+  async function selectHero(id,freePlay=false){
+    if(switching||fallen)return;
+    const active=game;
+    const fromPicker=heroView.open;
+    switching=true;
+    partyBar.querySelector(`[data-hero="${id}"]`)?.setAttribute("aria-busy","true");
+    try{
+      const model=await prepareHero(id);
+      if(active!==game||story.active||atlas||gmUI?.isOpen||lab.isOpen||settings.open||tablesLab.isOpen||
+        fromPicker!==heroView.open||(!fromPicker&&buildView.open))return;
+      const result=game.requestSwitchHero(id,{freePlay});
+      if(!result.ok){
+        if(heroView.open){heroNote.textContent=result.reason;heroNote.hidden=false;}
+        return;
+      }
+      if(heroView.open)heroView.close();
+      if(buildView.open)buildView.close();
+      cancelAim();
+      toggleOrbInfo(false);
+      showHero(model);
+      if(!game.gm){
+        const url=new URL(location.href);
+        for(const key of ["visit","region","travel"])url.searchParams.delete(key);
+        url.searchParams.set("hero",id);
+        try{history.replaceState(null,"",url);}catch{}
+      }
+    }catch(error){
+      console.error(error);
+      game.news("切换角色失败，请重试");
+    }finally{
+      switching=false;
+      partyBar.querySelector("[aria-busy]")?.removeAttribute("aria-busy");
+    }
+  }
   function rememberTrial(active) {
     try {
       if (active) sessionStorage.setItem(sessionKey,"1");
@@ -705,7 +786,12 @@
   function switchGame(next, showAtlas) {
     clearInput();
     game.state.running=false;
+    const changed=next.hero!==game.hero;
     game=next; s=game.state; p=s.player;
+    if(changed){
+      game.activate();
+      showHero(readyModels.get(game.hero));
+    }
     window.__COAST_GAME__=game;
     shownZone=null;updateRegion();
     lastInventory=null;orbSerial=-1;
@@ -717,11 +803,14 @@
     setMode(showAtlas);
     gmRedraw=true;
   }
-  function openGM() {
+  function ensureGM(){
     gmUI??=createCoastGM({current:()=>game,resume:resumeTrial,leave:leaveTrial,restart:restartTrial,
       invalidate:()=>{gmRedraw=true;uiAt=0;}});
+  }
+  function openGM() {
     const fresh=!game.gm;
     if (fresh) {
+      if(ordinaryGame.state.time>0)ordinaryGame.save();
       ordinaryAtlas=atlas?{zone:selected,local:s.localAtlas}:null;
       if (!trialGame) trialGame=Expedition.create({trialProfile:initialProfile});
       switchGame(trialGame,false);
@@ -729,6 +818,7 @@
     clearInput();
     s.running=false;
     rememberTrial(true);
+    ensureGM();
     gmUI.open(initialProfile, fresh ? { startTab:"profile", resetTarget:true } : undefined);
   }
   function resumeTrial() {
@@ -744,6 +834,7 @@
     }
   }
   function restartTrial(profile) {
+    ensureGM();
     initialProfile=CoastTuning.validate(profile);
     const stored=CoastTuning.save(initialProfile);
     trialGame=Expedition.create({trialProfile:initialProfile});
@@ -754,7 +845,7 @@
   }
   const tablesLab=GrandeTablesLab.mount({changed(patch){
     clearInput();
-    for(const run of new Set([ordinaryGame,trialGame,game]))run?.applyBalance(patch,true);
+    for(const run of new Set([ordinaryGame,trialGame,game]))if(run?.hero===game.hero)run.applyBalance(patch,true);
     gmUI?.syncBase(patch,initialProfile);Object.assign(initialProfile,patch);
     lab.refreshTables();
     if(buildView.open)build.refresh();
@@ -762,7 +853,7 @@
     if(atlas&&!s.localAtlas)selectZone(selected);
     for(const el of bar.querySelectorAll("[data-skill]")){
       const sk=Rift.skills[+el.dataset.skill],row=el.querySelector(".sk-cost");
-      el.style.setProperty("--skill-color",sk.tint);el.querySelector(".sk-name").textContent=sk.name;
+      el.style.setProperty("--skill-color",sk.tint);skillTitle(el.querySelector(".sk-name"),sk);
       row.dataset.cost=sk.cost.length;row.innerHTML=orbPips(sk.cost);
     }
     lastInventory=null;renderDeck();updateRoll();

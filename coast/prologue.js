@@ -3,7 +3,6 @@
 // Story flags belong to a campaign save. All distances are in local map metres.
 // A line may override the narrator. Text is always rendered as textContent.
 window.Prologue=(()=>{
-  const {ric,hero,gate}=Grande;
   const at=(zone,x,z)=>({zone,x:x+Coast.byId.get(zone).x,z:z+Coast.byId.get(zone).z});
   // A plain string inherits the encounter's speaker. For exchanges the portrait
   // and name travel with each line, including the two sides of a chapter handoff.
@@ -177,6 +176,7 @@ window.Prologue=(()=>{
   };
   function readLine(scene,page){
     const row=scene.lines[page];
+    const hero=Grande.hero;
     const [who,text,override]=Array.isArray(row)?row:[scene.name?scene.id:hero,row];
     const speaker=npcs.find(n=>n.id===who);
     const key=scene.lines===scene.reply?"reply-"+scene.id:scene.id;
@@ -208,7 +208,7 @@ window.Prologue=(()=>{
         if(i!=null&&!g.state.unlockedSkills[i])loot.push(Rift.skills[i].name+" · 共鸣晶髓");
         if(zone==="north-ebisdo"&&q.id==="ne-leviathan")loot.push("高阶武器改造核心","深海术式残卷");
         const reward=loot.join("　·　");
-        const route=!region&&q.id===gate?"西北关道与跨区驿站已开放":"";
+        const route=!region&&q.id===Grande.gate?"西北关道与跨区驿站已开放":"";
         return {id:"end-"+q.id,lines:q.after,reward,route};
       }
       if(!d[q.id]&&q.before&&!story["pre-"+q.id]&&Math.hypot(p.x-m.x,p.z-m.z)<(m.site.isBoss?15:10.6))
@@ -363,9 +363,9 @@ window.Prologue=(()=>{
       const finishedId=active.id;
       s.story[finishedId]=true;
       if(world&&finishedId==="end-market"){
-        s.banners.push({title:"同行汇合 · 尼布斯拉姆入队",sub:"营地与已点亮信标可切换角色 · 野外属性双人同步成长"});
+        s.banners.push({title:"同行汇合 · 尼布斯拉姆入队",sub:"点击左侧头像切换角色 · 野外属性双人同步成长"});
       }else if(world&&finishedId==="pl-door"){
-        s.banners.push({title:"全员汇合 · 三人同行开启",sub:"全图营地与引路信标可切换角色 · 野外属性三人同步成长"});
+        s.banners.push({title:"全员汇合 · 三人同行开启",sub:"点击左侧头像切换角色 · 野外属性三人同步成长"});
       }else if(world&&finishedId==="end-rift"){
         s.banners.push({title:"第三幕开启 · 前往博洛伦",sub:active.reward||"紫雾商道已开放"});
       }else if(world&&finishedId==="end-pl-giant"){
@@ -396,7 +396,7 @@ window.Prologue=(()=>{
       const visible=enabled&&!active;
       quest.hidden=!visible;near=null;nearEvent=null;
       const z=game.zone(),[x,y]=Coast.warps[z];
-      const canCrossStation=z==="port"?(!!s.defeated.chime&&game.canTravel("guild")):(!!s.defeated[gate]||game.canTravel("port"));
+      const canCrossStation=z==="port"?(!!s.defeated.chime&&game.canTravel("guild")):(!!s.defeated[Grande.gate]||game.canTravel("port"));
       station.hidden=!(visible&&!s.aim&&(z==="port"||z==="guild")&&canCrossStation&&Math.hypot(p.x-x,p.z-y)<Coast.spring.radius);
       if(!station.hidden)station.textContent=z==="port"?(world&&!s.story.act2Started?"前往尼布斯拉姆":"前往联合工会"):"前往南埃比斯度";
       let nearest=4.6;

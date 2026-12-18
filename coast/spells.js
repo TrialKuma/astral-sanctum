@@ -1,7 +1,7 @@
 "use strict";
 
 // The campaign has its own card catalogue. The historic arena prototypes are standalone.
-window.Rift = (() => {
+function makeRift(){
   const campaign=window.Grande;
   const elements = {fire:"火", ice:"冰", wind:"风"};
   const colors = {fire:"#ff914b", ice:"#74d8ff", wind:"#7de8bb"};
@@ -15,6 +15,8 @@ window.Rift = (() => {
   const tagNames={basic:"普攻",skill:"技能",slash:"斩击",pierce:"穿刺",blunt:"打击",
     magic:"法术",fire:"火",ice:"冰",wind:"风"};
   Object.assign(tagNames,elements);
+  // Light is a defensive crest in the guild district, not a colour in any hero's deck.
+  if(campaign)elements.light="光";
   const base = [
     {name:"爆裂炎弹",cost:["fire","fire"],elements:["fire"],type:"blunt",shape:"circle",range:11,radius:2.8,
       baseDamage:46,breakPower:32,delay:.32,tint:"#ff8a3d",role:"爆炸击退"},
@@ -88,7 +90,7 @@ window.Rift = (() => {
       check(typeof shock==="boolean","请指定是否震荡破韧");
       sk.shock=shock;
     }else sk.shock=false;
-    check(colorsOK(p.elements)&&new Set(p.elements).size===p.elements.length,"请选择伤害元素");
+    check(colorsOK(p.elements)&&new Set(p.elements).size===p.elements.length&&(!campaign||p.elements.length===1),"请选择一种伤害属性");
     check(["blunt","pierce","slash"].includes(p.type),"请选择伤害类型");
     sk.type=p.type;sk.elements=[...p.elements];
     for(const k of fields[i]){
@@ -158,7 +160,14 @@ window.Rift = (() => {
   function decode(json){
     const file=JSON.parse(json);
     if(file?.version!==1)throw Error("请导入第 1 版技能配置");
-    return getConfig(compile(migrateSkills(file.skills)));
+    const data=migrateSkills(file.skills);
+    if(campaign)for(const id of Object.keys(data||{})){
+      const choices=data[id]?.elements;
+      if(Array.isArray(choices)&&choices.length>1&&choices.every(e=>palette.includes(e))){
+        data[id].elements=[CoastTables.legacyElement(id,choices)];
+      }
+    }
+    return getConfig(compile(data));
   }
   function configure(config){
     const next=compile(config);
@@ -179,16 +188,23 @@ window.Rift = (() => {
   try{const json=(!campaign||campaign.preferences)&&localStorage.getItem(storageKey);if(json)start=decode(json);}catch{}
   skills.push(...compile(start));
   const tuning={rules,fields,defaults,reload,read:()=>getConfig(),makeSkill,configure,encode,decode};
-  // The crest describes the defender. Multiple attack elements use the best
-  // applicable factor once, independently of their cost in orbs.
-  function affinityKind(action,target){
-    if(!target||target==="none"||!action?.elements||!action.baseDamage)return "normal";
-    const opposite={fire:"ice",ice:"fire",earth:"wind",wind:"earth"};
-    if(action.elements.includes(opposite[target]))return "weak";
-    return action.elements.every(e=>e===target)?"resist":"normal";
+  // Campaign cards have one damage element. The legacy arena can still use
+  // its original multi-element attacks.
+  const opposite={fire:"ice",ice:"fire",earth:"wind",wind:"earth",light:"dark",dark:"light"};
+  function hitElement(action,target){
+    const choices=action?.elements;
+    if(!choices?.length||(!action.baseDamage&&!action.breakPower&&!action.tags?.includes("basic")))return;
+    if(campaign)return choices[0];
+    if(choices.includes(opposite[target]))return opposite[target];
+    return choices.find(e=>e!==target)||choices[0];
+  }
+  function affinityKind(element,target){
+    if(!element||!target||target==="none")return "normal";
+    if(element===opposite[target])return "weak";
+    return element===target?"resist":"normal";
   }
   const elementRate=(st,kind)=>kind==="weak"?st.weakMult:kind==="resist"?st.resistMult:1;
-  const affinity=(st,action,target)=>elementRate(st,affinityKind(action,target));
+  const affinity=(st,action,target)=>elementRate(st,affinityKind(hitElement(action,target),target));
   function summary(st,sk,options){
     const hit=resolveDamage(st,sk,options),n=ticks(sk);
     const pulse=sk.burnPower!=null?resolveDamage(st,sk,{...options,power:sk.burnPower,poise:sk.burnPoise}):hit;
@@ -219,6 +235,13 @@ window.Rift = (() => {
     if(sk.shape==="circle"||sk.shape==="self")return x*x+z*z<=sk.radius**2;
     const along=x*a.ux+z*a.uz, side=Math.abs(x*a.uz-z*a.ux);
     if(sk.shape==="fan")return Math.hypot(x,z)<=sk.range && side<=along*Math.tan(sk.angle*Math.PI/360)+1e-7;
+    if(sk.id==="N02"&&!m.site?.resource&&m.site?.size){
+      // Intersect the target's circular footprint with the swept strip,
+      // including the rounded corners at the final edge of the cast.
+      const gap=Math.max(0,near-along,along-far);
+      const lateral=Math.max(0,side-sk.width/2);
+      return gap*gap+lateral*lateral<=(m.site.size*.5)**2+1e-7;
+    }
     return along>=near-1e-7 && along<=far+1e-7 && side<=sk.width/2+1e-7;
   }
   // One recognizer per pointerdown. A pause or a direction change can't rearm it.
@@ -257,6 +280,18 @@ window.Rift = (() => {
   function critChance(st,action){
     return Math.min(st.critCap??1,st.critRate+(action.critChanceBonus||0)/100);
   }
+  function skillBreakPower(st,sk){
+    return sk.shock?st.baseBreakPower*(sk.breakPower/100):sk.breakPower;
+  }
+  // A card describes a complete cast, before target defenses and bonuses.
+  function cardTotals(st,sk){
+    const hits=ticks(sk);
+    return {
+      hits,
+      totalDamage:sk.baseDamage*hits,
+      totalBreakPower:skillBreakPower(st,sk)*hits
+    };
+  }
   // The red rate is dealt in points. Consume only the budget actually spent
   // clearing red before applying the yellow rate to the remainder.
   function resolveDamage(st,action,{power=action.trick||action.id==="R04"?1.3:1,poise=1,target=null,defense=0,broken=false,crit=false,superCrit=false,red=0}={}){
@@ -276,22 +311,25 @@ window.Rift = (() => {
     const mult=(basic?action.mult:st.skillMult)*power;
     const attack=st.atkMult*(1+percent)*more;
     const defenseFactor=broken||action.ignoreDefense?1:1-defense;
-    const kind=affinityKind(action,target);
+    const element=hitElement(action,target),kind=affinityKind(element,target);
     const elementFactor=elementRate(st,kind),breakFactor=broken?st.breakMult:1;
     const punishFactor=broken?(1+(action.brokenBonus||0)/100)*(1+(action.extra?.exploit||0)/100):1;
     const critFactor=crit?st.critMult:1,superFactor=crit&&superCrit?st.sCritMult:1;
     const panel=base>0?(base+flat)*mult*attack:0;
     const raw=panel*defenseFactor*elementFactor*breakFactor*punishFactor*critFactor*superFactor;
     const shock=!basic&&!!action.shock;
-    const bp=basic?st.baseBreakPower*action.breakScale:shock?st.baseBreakPower*(action.breakPower/100):action.breakPower;
-    const weaknessPoise=elementFactor*(kind==="weak"?1+(action.extra?.weakBreak||0)/100:1);
-    const budget=poise*st.poiseEff*bp*(basic?1:st.skillMult*st.skillBreakMult)*weaknessPoise;
+    const bp=basic?st.baseBreakPower*action.breakScale:skillBreakPower(st,action);
+    // Same-element marking is halved once, independent of damage tuning.
+    const poiseFactor=kind==="resist"&&!basic&&!shock ? .5 :
+      elementFactor*(kind==="weak"?1+(action.extra?.weakBreak||0)/100:1);
+    const budget=poise*st.poiseEff*bp*(basic?1:st.skillMult*st.skillBreakMult)*poiseFactor;
     const breaks=basic||shock;
     const spent=breaks&&!broken?Math.min(red,budget*st.redRate):0;
     const left=red<=0?budget:st.redRate>0?Math.max(0,budget-spent/st.redRate):0;
     const toughness=broken?0:breaks?spent+left*st.goldRate:budget;
-    return {tags,matches,base,flat,percent,more,attack,mult,affinity:kind,defenseFactor,elementFactor,breakFactor,punishFactor,critFactor,superFactor,
+    return {tags,matches,base,flat,percent,more,attack,mult,element,affinity:kind,poiseFactor,defenseFactor,elementFactor,breakFactor,punishFactor,critFactor,superFactor,
       panel,raw,shock,bp,outgoing:st.atkMult,damage:roundHit(raw,st.rounding,st.minDamage),poise:toughness,spent,budget};
   }
-  return {palette,order,index,starter,incoming,critChance,roundHit,elements,colors,types,skills,tagNames,affinity,summary,ticks,tuning,resolveDamage,aim,drag,contains,flick,flickRule};
-})();
+  return {palette,order,index,starter,incoming,critChance,roundHit,elements,colors,types,skills,tagNames,affinity,summary,cardTotals,ticks,tuning,resolveDamage,aim,drag,contains,flick,flickRule};
+}
+window.Rift=makeRift();

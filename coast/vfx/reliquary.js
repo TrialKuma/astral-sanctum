@@ -86,7 +86,7 @@ function makeSpellReliefs(T,scene,atlas){
   async function load(){
     if(atlas&&typeof makeHaartArt==="function"){
       pool("mineral",4,makeHaartArt.crystalMesh(T),atlas,24);
-      return;
+      if(!globalThis.GrandeWorld)return;
     }
     const src=await grandeAsset("grande-wards","GrandeWardsGLB");
     if(dead)return;
@@ -96,7 +96,7 @@ function makeSpellReliefs(T,scene,atlas){
       if(!mesh.isMesh)return;
       const id=mesh.name,kind=["earth","ice","wheel","chain"].indexOf(id);
       const map=mesh.material.map;
-      if(dead||kind<0||!map||(window.Grande.ric?kind===0:kind!==0)){
+      if(dead||kind<0||!map||(!globalThis.GrandeWorld&&(window.Grande.ric?kind===0:kind!==0))){
         mesh.geometry.dispose();
         map?.dispose();
       }else{

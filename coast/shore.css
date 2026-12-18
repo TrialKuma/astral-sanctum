@@ -36,6 +36,11 @@
 .aiming #field-labels .catch-tag,.aiming #bearing,.aiming #awakening-banner{display:none}
 #numbers .damage{font:800 16px/1.1 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;
  text-shadow:0 1px 2px #091826,0 2px 5px #071420,0 0 3px #091826}
+#numbers .damage.break-hit{
+ -webkit-text-stroke:2.4px #ffd05d;paint-order:stroke fill;
+ text-shadow:0 0 2px #3c2106,0 1px 3px #150d04,0 2px 5px #071420;
+}
+#numbers .travelling-bead.prism{background:conic-gradient(#ff9b93,#ffe066,#81ffd0,#80cdff,#d0a3ff,#ff9b93)}
 #numbers .travelling-bead{width:16px;height:16px;border-radius:50%;box-shadow:0 0 6px 2px var(--ink),0 0 14px var(--ink);border:1px solid #fff6dc;
  background:radial-gradient(circle at 31% 25%,white 9%,var(--ink) 38%,#203856 89%)}
 /* The local viewport is the source of truth for stage size, labels and gestures. */
@@ -76,6 +81,14 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 .pip.ice{--element:#a4f6ff;--core:#1686f7}
 .pip.wind{--element:#93ffb5;--core:#00b889}
 #beads .pip{width:var(--orb)}
+#orb-info{position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);
+ width:min(270px,85cqw);padding:10px 12px;border:1px solid #bda575;border-radius:6px;
+ background:#0a202df5;color:#e3eeec;box-shadow:0 5px 16px #0006;font-size:12px;line-height:1.6}
+#orb-info strong{color:#ffe4aa}
+.rack:has(#orb-info:not([hidden])){z-index:10}
+@container sea (width<=640px) and (aspect-ratio > 6/5){
+ #orb-info{left:0;transform:none}
+}
 .pip:not(.empty){border-color:color-mix(in srgb,var(--element),white 33%);
  background:radial-gradient(ellipse at 31% 22%,#fff 0 4%,#fff9 7%,transparent 24%),
  radial-gradient(ellipse at 62% 90%,var(--element) 2%,transparent 39%),

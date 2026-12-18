@@ -71,7 +71,7 @@ const BattleSound=(()=>{
     return samples;
   }
   function cue(e){
-    const hero=globalThis.window?.Grande?.hero;
+    const hero=e.hero??globalThis.window?.Grande?.hero;
     if(e.kind==="refraction")return ["chime",.48,e.index===1?1.35:1.8];
     if(e.kind==="awaken")return ["awaken",.8,1];
     if(e.kind==="gain")return ["receipt",.63,1];
@@ -105,7 +105,10 @@ const BattleSound=(()=>{
       const key=e.i===1?"ice":e.i===2||e.i===5?"slice":e.i===0||e.i===6||e.i===7?"thud":"knock";
       return [key,e.dot?.11:e.i<0?.31:e.i===4?.24:.63,e.crit?1.12:.99,e.side];
     }
-    if(e.kind==="element-flight")return [e.i===2?"sweep":"cast",.44,[.89,1.74,1.24][e.i]];
+    if(e.kind==="element-flight"){
+      if(e.sk?.id==="N06")return ["round",.8,.73];
+      return [e.i===2?"sweep":"cast",.44,[.89,1.74,1.24][e.i]??1];
+    }
     if(e.kind==="element-hit"&&e.i===0)return ["thud",.68,.88];
     if(e.kind==="meteor")return ["fall",e.small?.26:.57,e.small?1.35:1];
     return ({blade:["slice",.41,e.side>0?1.03:.87],spear:["sweep",.49,1.46],pulse:["pulse",.39,1],vortex:["vortex",.76,1],fan:["sweep",.65,.81],
@@ -204,7 +207,9 @@ const BattleSound=(()=>{
           buffer.getChannelData(0).set(pcm);bank.set(name,buffer);
         }
         const source=ctx.createBufferSource(),amp=ctx.createGain(),pan=ctx.createStereoPanner();
-        source.buffer=bank.get(name);source.playbackRate.value=pitch*max(.65,speed)*(side===-1?.963:1);
+        source.buffer=bank.get(name);
+        const playbackRate=pitch*max(.65,speed)*(side===-1?.963:1);
+        source.playbackRate.value=Number.isFinite(playbackRate)?playbackRate:1;
         amp.gain.value=gain;pan.pan.value=max(-.57,min(.57,(event.x-player.x)/19));
         source.connect(amp);amp.connect(pan);pan.connect(bus);source.start();
       }

@@ -1,10 +1,32 @@
 "use strict";
 const Expedition = (() => {
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-  const campaign=window.Grande;
-  const storeKey=campaign?campaign.storage+"save":"astral-coast-campaign-v5";
-  const elementNames = Rift.palette;
   const seals = Coast.sites.filter(site => site.seal);
+  // Each hero has distinct animation slots, spell data and editor settings.
+  // A switch exchanges these together without rebuilding the world or its AI.
+  const runtimes=new Map();
+  function activateHero(id){
+    if(!id||id===Grande.hero)return;
+    const current={campaign:Grande,rift:Rift,tuning:CoastTuning,balance:CoastBalance,tables:GrandeData};
+    runtimes.set(Grande.hero,current);
+    const cached=runtimes.get(id);
+    try{
+      if(cached?.tables===GrandeData){
+        window.Grande=cached.campaign;window.Rift=cached.rift;
+        CoastTuning=cached.tuning;CoastBalance=cached.balance;
+      }else{
+        window.Grande=makeCampaign(id,current.campaign.run,current.campaign.kit);
+        Grande.hot=current.campaign.hot;
+        window.Rift=makeRift();
+        CoastTuning=makeCoastTuning();
+        CoastBalance=makeCoastBalance();
+      }
+    }catch(error){
+      window.Grande=current.campaign;window.Rift=current.rift;
+      CoastTuning=current.tuning;CoastBalance=current.balance;
+      throw error;
+    }
+  }
   function read(storeKey) {
     try { return JSON.parse(localStorage.getItem(storeKey) || "{}") || {}; }
     catch { return {}; }
@@ -38,13 +60,16 @@ const Expedition = (() => {
   }
 
   function create({trialProfile,previewState,emptyBag=false}={}) {
+    let campaign=window.Grande;
+    let storeKey=campaign?campaign.storage+"save":"astral-coast-campaign-v5";
+    let elementNames=Rift.palette;
     let rules=CoastBalance.live;
-    const weapons=CoastBalance.weapons();
+    let weapons=CoastBalance.weapons();
     const atlas=globalThis.GrandeWorld,region=atlas?null:campaign?.region;
     const regionAt=p=>atlas?.at(p)||region;
     const mechanics=m=>(atlas?.get(m.site.home)||region)?.combat;
     const trial=trialProfile!==undefined;
-    const profile=trial?CoastTuning.validate(trialProfile):CoastTuning.defaults();
+    let profile=trial?CoastTuning.validate(trialProfile):CoastTuning.defaults();
     // The F3 preview uses the same build as the calculator. Hydration copies only
     // investments and bag amounts, never live objects, story, materials or daily uses.
     const saved=trial?{bag:emptyBag?{}:previewState?.bag||profile.bag,worldTier:previewState?.worldTier||profile.worldTier,
@@ -60,8 +85,8 @@ const Expedition = (() => {
         if(other.linked&&other.savedAt>(newest.savedAt||0))newest=other;
       }
       if(newest!==saved){
-        for(const key of ["bag","learned","deck","cards","forge","materials","imprints","orbs",
-          "suppressed","weapon","drawBag","bestHit","origin","version"])saved[key]=newest[key];
+        for(const key of ["bag","learned","deck","cards","forge","materials","imprints","orbs","prismSources",
+          "suppressed","weapon","bestHit","origin","version"])saved[key]=newest[key];
       }
     }
     const flags = { invincible:false, freeCast:false, freezeFoes:false, stopBasic:false, stopRegen:false, legacyDrive:false };
@@ -78,7 +103,7 @@ const Expedition = (() => {
         heroBags[hid][id]=campaign?CoastTuning.legacyUnits(amount):Number.isFinite(amount)?Math.max(0,Math.floor(amount)):0;
       }
     }
-    const bag = campaign ? heroBags[campaign.hero] : {};
+    let bag = campaign ? heroBags[campaign.hero] : {};
     if(!campaign)for (const id of Object.keys(Coast.resources)) {
       const amount=Number(saved.bag?.[id]);
       bag[id]=Number.isFinite(amount)?Math.max(0,Math.floor(amount)):0;
@@ -104,7 +129,7 @@ const Expedition = (() => {
     const start=chapter();
     const journal=campaign&&saved.version>=9,day=campaign&&GrandeProgression.dayKey();
     const sameDay=journal&&saved.day===day;
-    const unlockedSkills=trial?profile.skills.slice():Rift.skills.map((_,i)=>
+    let unlockedSkills=trial?profile.skills.slice():Rift.skills.map((_,i)=>
       i===Rift.starter||(campaign?.kit==="full"&&Rift.order.includes(i))||(journal?Rift.order.includes(i)&&!!saved.learned?.includes(Rift.skills[i].id):Coast.sites.some(site=>site.unlockSkill===i&&defeated[site.id]>0)));
     const known=Rift.order.filter(i=>unlockedSkills[i]);
     const slots=trial?4:Math.min(4,campaign?known.length:start);
@@ -113,7 +138,7 @@ const Expedition = (() => {
     if(!deck.length&&known.length)deck.push(known[0]);
     const worldTier=Math.max(1,Math.floor(Number(saved.worldTier)||1));
     const bestHit=Math.max(0,Math.floor(Number(saved.bestHit)||0));
-    const primary=campaign?.primary||"blade";
+    let primary=campaign?.primary||"blade";
     const origin=campaign&&!trial?(partyLedger?(campaign.hero==="haart"?"plorant":campaign.hero==="ric"?"guild":"port"):(saved.origin||campaign.home)):null;
     const ownsWeapon=id=>Object.hasOwn(weapons,id)&&(campaign?id===primary:
       id===primary||trial||Coast.sites.some(site=>site.weapon===id&&defeated[site.id]));
@@ -132,14 +157,14 @@ const Expedition = (() => {
     const initialOrbCap=calcOrbCapacity();
     const state={
       origin,
-      day,story:saved.story||{},drawBag:saved.drawBag||{key:"",beads:[]},
+      day,story:saved.story||{},
       weapon:ownsWeapon(saved.weapon)?saved.weapon:primary,hitstop:0,orbSerial:0,
       stage:start,deck,slots,firstBreak:!!saved.firstBreak,guideTime:0,burst:null,
-      dangerUntil:0,deaths:0,fallenAt:null,respawnAt:null,lastGain:null,
+      dangerUntil:0,deaths:0,fallenAt:null,respawnAt:null,recoverUntil:null,lastGain:null,
       bag,heroBags,worldEvents,eventPerks,altarCooldowns:{},frenzyUntil:0,activeEvent:null,pendingEventStory:null,
       defeated,cooldowns,unlockedSkills,worldTier,bestHit,drops:[],
       orbs:trial?CoastTuning.startingOrbs(profile):Array.isArray(saved.orbs)?saved.orbs.filter(e=>elementNames.includes(e)||campaign&&e==="prism").slice(-initialOrbCap):[],
-      orbCapacity:initialOrbCap,bolts:[],projectiles:[],fields:[],shots:[],
+      prismSources:[],orbCapacity:initialOrbCap,bolts:[],projectiles:[],fields:[],shots:[],
       effects: [],
       events: [],
       banners: [],
@@ -154,8 +179,16 @@ const Expedition = (() => {
     };
 
 
+    // Prisms are always spent oldest first, even when the HUD groups colours.
+    const prismCount=state.orbs.filter(e=>e==="prism").length;
+    const sources=Array.isArray(saved.prismSources)?saved.prismSources.slice(-prismCount):[];
+    for(let i=0;i<prismCount;i++)state.prismSources.push(sources[i]||"saved");
+
+    function incapacitated(){
+      return state.fallenAt!=null||state.recoverUntil!=null;
+    }
     function switchWeapon(id){
-      if(state.fallenAt!=null)return false;
+      if(incapacitated())return false;
       if(campaign)return id===primary;
       if(!ownsWeapon(id)||state.aim||(!state.running&&!state.building))return false;
       if(state.weapon===id)return true;
@@ -170,6 +203,9 @@ const Expedition = (() => {
     }
     function activeWeapon(){
       const w=weapons[state.weapon];
+      if(campaign?.ric&&state.weapon==="blade"&&state.player?.hasteTime>0&&!state.player.domain){
+        return {...w,tags:[...w.tags,"ice"],elements:["ice"]};
+      }
       if(!state.player?.domain)return w;
       // The temporary revolver inherits blade investments, never a forge or save slot.
       return {...w,name:"折跃左轮",range:7.2,type:"pierce",tags:["basic","pierce","dark"],
@@ -261,7 +297,7 @@ const Expedition = (() => {
       return Coast.zones[id]<=state.stage&&(id!=="star"||opened())&&
         (!campaign||trial||!!defeated[campaign.gate]||(atlas?atlas.connected(id,origin,campaign.hero):id===campaign.home));
     };
-    const canDrive=e=>state.fallenAt==null&&trial&&flags.legacyDrive&&elementNames.includes(e);
+    const canDrive=e=>!incapacitated()&&trial&&flags.legacyDrive&&elementNames.includes(e);
     const reachable=m=>m.eventMob?true:((partyLedger?canTravel(m.site.home):m.site.zone<=state.stage&&(!campaign||trial||canTravel(m.site.home))));
     const available=m=>!m.dead&&reachable(m);
     let p=null;
@@ -273,7 +309,7 @@ const Expedition = (() => {
     }
     p = state.player = {
       x:spawnX,z:spawnZ,
-      hp: Math.max(1,campaign?stats().maxHp*(saved.handoff?.hpRatio?Math.min(1,Math.max(.2,saved.handoff.hpRatio)):profile.startHp/100):Math.round(stats().maxHp*profile.startHp/100)),
+      hp:Math.max(1,campaign?stats().maxHp*(saved.handoff?.hpRatio?Math.min(1,saved.handoff.hpRatio):profile.startHp/100):Math.round(stats().maxHp*profile.startHp/100)),
       dirX: 0,
       dirZ: -1,
       moving: false,
@@ -457,10 +493,14 @@ const Expedition = (() => {
       if(site&&defeated[site.id]&&Number.isSafeInteger(drop.qty)&&drop.qty>0)
         state.drops.push({source:site.id,sx:p.x,sz:p.z,age:0,life:campaign?.62:.18,x:p.x,z:p.z,loot:Object.hasOwn(Coast.resources,drop.loot)?drop.loot:site.loot,qty:drop.qty,spawnAt:0});
     }
-    const career=campaign&&GrandeProgression.create({
-      state,saved,trial,save,stats,ownsWeapon,weapons,enqueue,obtainOrb,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,
-      invalidate:()=>{cacheKey=null;},sheet:id=>coastSheet(profile,state,weapons[id],rules)
-    });
+    function loadCareer(record,switching=false){
+      return GrandeProgression.create({
+        state,saved:record,trial,switching,save,stats,ownsWeapon,weapons,enqueue,obtainOrb,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,
+        invalidate:()=>{cacheKey=null;},sheet:id=>coastSheet(profile,state,weapons[id],rules)
+      });
+    }
+    let career=campaign&&loadCareer(saved);
+    const journals=new Map(Object.entries(saved.heroes||{}));
     cacheKey=null;
     function save(crossing=false,sharedOptions={}){
       if(trial||resetting)return;
@@ -476,8 +516,8 @@ const Expedition = (() => {
         if(remaining&&m.remaining!==charges)remaining[id]=m.remaining;
       }
       const heroPayload={...career?.snapshot(),bag,linked,origin:state.origin,defeated:won,respawn,remaining,deck:state.deck,
-        savedAt:Date.now(),worldSave:atlas?1:undefined,story:state.story,drawBag:state.drawBag,
-        camp:zone(),weapon:state.weapon,orbs:state.orbs,suppressed:state.suppressed,firstBreak:state.firstBreak,
+        savedAt:Date.now(),worldSave:atlas?1:undefined,story:state.story,
+        camp:zone(),weapon:state.weapon,orbs:state.orbs,prismSources:state.prismSources,suppressed:state.suppressed,firstBreak:state.firstBreak,
         wholeGrowth:campaign?true:undefined,pending:state.drops.filter(d=>!d.kind&&d.qty>0).map(({source,qty,loot})=>({source,qty,loot})),
         worldEvents,eventPerks,heroBags:partyLedger?heroBags:undefined,
         worldTier:state.worldTier,bestHit:state.bestHit};
@@ -488,14 +528,10 @@ const Expedition = (() => {
     }
     if(partyLedger&&saved.handoff)save();
 
-    function nearSwitchAnchor(){
-      const here=zone(),campPt=Coast.warps[here];
-      if(campPt&&Math.hypot(p.x-campPt[0],p.z-campPt[1])<=5.5)return true;
-      return Coast.waypoints.some(w=>w.home===here&&state.beacons?.[w.id]&&Math.hypot(p.x-w.x,p.z-w.z)<=5.5);
-    }
     function switchHeroCheck(targetId){
       if(!campaign||!campaign.roster.some(r=>r.id===targetId))return {ok:false,reason:"未知角色"};
       if(targetId===campaign.hero)return {ok:false,active:true,reason:"当前已出战"};
+      if(incapacitated()||state.travel)return {ok:false,reason:"恢复或传送结束后可切换"};
       if(trial||campaign.run||state.story.freePlay||!partyLedger)return {ok:true,unrestricted:true};
       const info=partyInfo();
       if(!info.unlocked.includes(targetId)){
@@ -504,25 +540,76 @@ const Expedition = (() => {
       if(!info.activeParty.includes(targetId)){
         return {ok:false,locked:true,reason:info.phase===2?"十字集市汇合后可切换同行角色":info.phase===1?"前往尼布斯拉姆开启雷克章节":"特纳学院院长室汇合后可自由切换三人"};
       }
-      if(career?.inCombat()||state.travel||state.fallenAt!=null){
-        return {ok:false,reason:"脱战后可在营地或已点亮引路信标旁切换"};
-      }
-      if(!nearSwitchAnchor()){
-        return {ok:false,reason:"需在营地或已点亮的引路信标旁切换同行角色"};
-      }
       return {ok:true};
     }
+    function setRewards(){
+      const unlocked=atlas.heroSkillUnlocks[campaign.hero];
+      for(const site of Coast.sites){
+        const code=unlocked[site.id];
+        const skill=site.regionSite?regionalSkill(site.home,site.id,campaign):code?Rift.index(code):undefined;
+        if(skill!=null)site.unlockSkill=skill;
+        else delete site.unlockSkill;
+      }
+      for(const m of mobs)if(!m.eventMob){
+        m.site.unlockSkill=Coast.bySite.get(m.site.id)?.unlockSkill;
+      }
+    }
+    function activate(){
+      if(!campaign||!atlas)return;
+      activateHero(campaign.hero);
+      setRewards();
+    }
     function requestSwitchHero(targetId,{freePlay=false}={}){
-      if(freePlay)state.story.freePlay=true;
       const check=switchHeroCheck(targetId);
-      if(!check.ok){
+      if(!check.ok&&!(freePlay&&check.locked)){
         if(check.reason)news(check.reason);
         return check;
       }
-      const maxHp=stats().maxHp;
-      const handoff=freePlay?null:{hero:targetId,zone:zone(),x:p.x,z:p.z,hpRatio:maxHp>0?p.hp/maxHp:1};
-      save(false,{nextHero:targetId,nextCamp:zone(),handoff});
-      if(typeof location!=="undefined"&&typeof location.assign==="function")campaign.select(targetId,!!trial);
+      const handoff={hero:targetId,zone:zone(),x:p.x,z:p.z,hpRatio:p.hp/stats().maxHp};
+      if(!atlas){
+        if(freePlay)state.story.freePlay=true;
+        save(false,{nextHero:targetId,nextCamp:zone(),handoff});
+        campaign.select(targetId,trial);
+        return {ok:true,handoff};
+      }
+      save();
+      const prior=campaign.hero;
+      const allSkills=trial&&Rift.order.every(i=>unlockedSkills[i]);
+      journals.set(prior,{...career.snapshot(),deck:state.deck,profile});
+      activateHero(targetId);
+      if(freePlay)state.story.freePlay=true;
+      const record=journals.get(targetId)??(trial?{}:read(Grande.storage+"save"));
+      campaign=Grande;
+      storeKey=campaign.storage+"save";
+      state.orbs=atlas.convertOrbs(state.orbs,elementNames,Rift.palette);
+      elementNames=Rift.palette;
+      state.suppressed=Object.fromEntries(elementNames.map(e=>[e,state.suppressed[e]||0]));
+      rules=CoastBalance.live;
+      profile=record.profile??(trial?CoastTuning.load():CoastTuning.defaults());
+      weapons=CoastBalance.weapons();
+      primary=state.weapon=campaign.primary;
+      state.origin=trial?null:({knibbs:"port",ric:"guild",haart:"plorant"})[targetId];
+      state.bag=bag=heroBags[targetId];
+      if(trial&&!journals.has(targetId))Object.assign(bag,profile.bag);
+      const learned=new Set(Array.isArray(record.learned)?record.learned:[]);
+      state.unlockedSkills=unlockedSkills=Rift.skills.map((sk,i)=>Rift.order.includes(i)&&
+        (i===Rift.starter||campaign.kit==="full"||allSkills||learned.has(sk.id)||trial&&!!profile.skills[i]));
+      const availableCards=Rift.order.filter(owned);
+      state.slots=trial?4:Math.min(4,availableCards.length);
+      const equipped=Array.isArray(record.deck)?record.deck.filter(owned):[];
+      state.deck=[...new Set(equipped.length?equipped:availableCards)].slice(0,state.slots);
+      state.aim=null;
+      for(const e of state.effects)if(e.kind==="bead"&&e.slot>=0)e.bead=state.orbs[e.slot];
+      p.gesture=p.swing=p.pulse=p.territory=p.domain=null;
+      p.hasteTime=p.haste=p.sequence=0;
+      cacheKey=null;
+      setRewards();
+      career=loadCareer(record,true);
+      Object.assign(api,career.api,{weapons});
+      if(gm)gm.profile=profile;
+      p.hp=handoff.hpRatio*stats().maxHp;
+      state.orbSerial++;
+      save(false,{handoff});
       return {ok:true,handoff};
     }
     function abandonSave(){resetting=true;}
@@ -560,7 +647,8 @@ const Expedition = (() => {
     }
 
     function fx(kind, x, z, opts = {}) {
-      const e={kind,x,z,at:state.time,t:0,life:.45,...opts};
+      const hero=opts?.sk?.hero??campaign?.hero;
+      const e={kind,x,z,at:state.time,t:0,life:.45,hero,...opts};
       state.effects.push(e);
       return e;
     }
@@ -597,7 +685,7 @@ const Expedition = (() => {
       for (let j = 0; j < 10; j++) move(body, dx * step, dz * step);
     }
     function warpToZone(zoneId,gmPass=false){
-      if(state.fallenAt!=null)return false;
+      if(incapacitated())return false;
       if(career&&!gmPass&&(career.inCombat()||state.travel))return false;
       if(!canTravel(zoneId)&&!(trial&&gmPass))return false;
       const pt = Coast.warps[zoneId];
@@ -639,7 +727,7 @@ const Expedition = (() => {
     }
 
     function roll(vector=state.manual) {
-      if(state.fallenAt!=null)return false;
+      if(incapacitated())return false;
       if(p.stunUntil>state.time||state.travel||!state.running||p.rollCd>0||p.roll>0||state.aim)return false;
       const d=Math.hypot(vector.x,vector.z);
       if(d>.01){p.dirX=vector.x/d;p.dirZ=vector.z/d;}
@@ -667,6 +755,7 @@ const Expedition = (() => {
     function removeOrb(i){
       if(i<0||i>=state.orbs.length)return;
       const [removed]=state.orbs.splice(i,1);
+      if(removed==="prism")state.prismSources.shift();
       // Keep pickups in flight attached to their own bead after a cast.
       for(const e of state.effects)if(e.kind==="bead"&&e.slot>=i)e.slot=e.slot===i?-1:e.slot-1;
       return removed;
@@ -683,7 +772,7 @@ const Expedition = (() => {
     }
 
     function canCast(i) {
-      if(state.fallenAt!=null)return false;
+      if(incapacitated())return false;
       return p.stunUntil<=state.time&&p.silenceUntil<=state.time&&!state.travel&&state.deck.includes(i)&&!!state.unlockedSkills[i]&&!!Rift.skills[i]&&!missingOrbs(i).length;
     }
 
@@ -695,7 +784,7 @@ const Expedition = (() => {
       return GrandeCity.clear(from.x-origin,from.z,m.x-origin,m.z);
     }
     function target(range=stats().range){
-      if(state.fallenAt!=null)return null;
+      if(incapacitated())return null;
       let best=null,nearest=range*range,engaged=false;
       for(const m of mobs){
         const dx=m.x-p.x,dz=m.z-p.z,d=dx*dx+dz*dz;
@@ -733,9 +822,10 @@ const Expedition = (() => {
       fx("ward",p.x,p.z,{color:Rift.colors[e],life:.52,n});
       save();return true;
     }
-    function enqueue(element){
+    function enqueue(element,source){
       if(state.orbs.length>=state.orbCapacity)return;
       state.orbs.push(element);
+      if(element==="prism")state.prismSources.push(source);
       state.orbSerial++;
       return element;
     }
@@ -747,7 +837,7 @@ const Expedition = (() => {
       const equipped=activeDeck();
       return equipped.length>0&&equipped.every(i=>missingOrbs(i).length>0);
     }
-    function replaceDeadlockedOrb(element){
+    function replaceDeadlockedOrb(element,source){
       if(!isDeadlocked())return;
       const equipped=activeDeck(),stock=counts();
       const helped=equipped.filter(i=>element==="prism"||missingOrbs(i,stock).includes(element));
@@ -764,41 +854,32 @@ const Expedition = (() => {
       }
       if(victim<0)return;
       removeOrb(victim);
-      state.orbs.push(element);
-      state.orbSerial++;
-      return element;
+      return enqueue(element,source);
     }
-    function obtainOrb(element){
-      if(state.orbs.length<state.orbCapacity)return enqueue(element);
-      return replaceDeadlockedOrb(element);
+    function obtainOrb(element,source){
+      if(state.orbs.length<state.orbCapacity)return enqueue(element,source);
+      return replaceDeadlockedOrb(element,source);
     }
     function pool(){
       return elementNames.filter(e=>Rift.order.some(i=>unlockedSkills[i]&&Rift.skills[i].cost.includes(e)));
     }
-    function draw(){
-      // A full rack must not spend the next shuffled bead unless all equipped cards are deadlocked.
-      if(state.orbs.length>=state.orbCapacity&&!isDeadlocked())return;
+    function orbOdds(){
       const colors=pool();
-      if(!colors.length)return;
-      const copies=campaign?GrandeData.formulas.bagCopies:3;
-      const quotas=colors.map(e=>copies*(career?.drawWeight(e)||1)*(flags.legacyDrive&&state.suppressed[e]>0?rules.formula.suppressWeight/100:1));
-      const key=colors.map((e,i)=>e+quotas[i]).join("|"),bag=state.drawBag;
-      if(key!==bag.key||!bag.beads?.length){
-        if(key!==bag.key)bag.carry={};
-        bag.key=key;bag.carry??={};
-        bag.beads=colors.flatMap((e,i)=>{
-          const quota=quotas[i]+(Number.isFinite(bag.carry[e])?bag.carry[e]:0);
-          const n=Math.max(0,Math.min(550,Math.floor(quota+1e-9)));
-          bag.carry[e]=quota-n;
-          return Array(n).fill(e);
-        });
-        for(let i=bag.beads.length-1;i>0;i--){
-          const j=Math.floor(Math.random()*(i+1));
-          [bag.beads[i],bag.beads[j]]=[bag.beads[j],bag.beads[i]];
-        }
+      const weights=colors.map(color=>{
+        const suppression=flags.legacyDrive&&state.suppressed[color]>0?rules.formula.suppressWeight/100:1;
+        return suppression*(career?.drawWeight(color)??1);
+      });
+      const total=weights.reduce((sum,w)=>sum+w,0);
+      return colors.map((color,i)=>({color,chance:total?weights[i]/total:0}));
+    }
+    function draw(){
+      if(state.orbs.length>=state.orbCapacity&&!isDeadlocked())return;
+      const odds=orbOdds();
+      let roll=Math.random();
+      for(const {color,chance} of odds){
+        if(roll<chance)return obtainOrb(color);
+        roll-=chance;
       }
-      const bead=bag.beads.pop();
-      if(bead)return obtainOrb(bead);
     }
     function gainOrb(chance){
       if((state.orbs.length>=state.orbCapacity&&!isDeadlocked())||!chance||Math.random()>=chance)return;
@@ -940,7 +1021,7 @@ const Expedition = (() => {
       const crit=m.simCrit!=null?m.simCrit!=="normal":!m.practice&&Math.random()<Rift.critChance(st,action);
       const superCrit=m.simCrit!=null?m.simCrit==="super":crit&&Math.random()<st.sCritRate;
       const options={power,poise,defense,target:m.site.element,broken:isBrk,crit,superCrit,red:m.red};
-      // Use the pre-hit BREAK state. Only basic attacks below can deplete the bar.
+      // A hit that triggers BREAK still resolves against the pre-hit defense.
       const result=Rift.resolveDamage(st,action,options);
       if(m.site.regionSite)mechanics(m)?.beforeHit?.(m,action,result,encounter);
       const {damage,attack,elementFactor:mWeak,breakFactor:mBrk,critFactor,superFactor}=result;
@@ -968,29 +1049,28 @@ const Expedition = (() => {
       const cue=contact(m,source,crit,superCrit,isBrk,swing);
       m.flash = 0.16;
       if(!m.site.resource){
-        if(!basic&&!m.practice)career?.recordCast(source?.token);
+        if(!basic&&!m.practice)source?.token?.record?.(source.token);
         m.aggressive=true;m.returning=false;
         state.dangerUntil=state.time+rules.combat.disengageTime;
       }
 
       const fmtDmg = damage >= 1e8 ? (damage / 1e8).toFixed(2) + "亿" : damage >= 1e4 ? (damage / 1e4).toFixed(1) + "万" : damage.toLocaleString();
-      let number;
-      if (superCrit) {
-        state.shake = Math.max(state.shake, 0.55);
-        number=fx("number", m.x + (Math.random() - .5) * 1.4, m.z, { text: `超暴击 ${fmtDmg} !!!`, color: "#ff9a57", size: 22, life: 1.05 });
-      } else if (crit) {
-        number=fx("number", m.x + (Math.random() - .5) * 1.2, m.z, { text: `暴击 ${fmtDmg}!`, color: "#fb923c", size: 16.5, life: 0.85 });
-      } else {
-        number=fx("number", m.x + (Math.random() - .5) * 1.0, m.z, { text: fmtDmg, color: mWeak>1?"#93ffd1":mWeak<1?"#ffb09b":"#f8fafc", size: 13.5, life: 0.72 });
-      }
-      if(!damage)number.text="";
+      if(superCrit)state.shake=Math.max(state.shake,.55);
+      const critical=superCrit?"超暴击 ":crit?"暴击 ":"";
+      const advantage=result.affinity==="weak"?"克制 ":result.affinity==="resist"?"抵抗 ":"";
+      const spread=superCrit?1.4:crit?1.2:1;
+      const number=fx("number",m.x+(Math.random()-.5)*spread,m.z,{
+        text:damage?critical+advantage+fmtDmg:"",
+        color:Rift.colors[result.element]||"#ffffff",broken:isBrk,
+        size:superCrit?22:crit?16.5:13.5,life:superCrit?1.05:crit ? .85 : .72,
+        weight:cue.weight,side:cue.side,y:cue.y,skill:cue.i,crit
+      });
       // A multi-hit area cast can generate dozens of numbers in a single
       // second. Replace the previous tick on this body only.
       if(m.group&&!crit&&!superCrit){
         if(m.readout)m.readout.life=Math.min(m.readout.life,state.time-m.readout.at);
         m.readout=number;number.life=Math.min(number.life,.47);number.size=11;
       }
-      number.weight=cue.weight;number.side=cue.side;number.y=cue.y;number.skill=cue.i;number.crit=crit;
       if(m.site.regionSite)mechanics(m)?.afterHit?.(m,action,result,encounter);
       if(!m.hp){kill(m);return;}
       if(!m.maxSt||m.broken>0)return;
@@ -1008,7 +1088,7 @@ const Expedition = (() => {
         else if(basic&&action.dye){
           // The physical hit spends the previous red segment. The talisman
           // leaves its own mark available for the next sword strike.
-          m.red=Math.min(m.st,m.red+action.dye*st.skillMult*st.skillBreakMult);
+          m.red=Math.min(m.st,m.red+action.dye*st.skillMult*st.skillBreakMult*result.poiseFactor);
           m.heat=8;
         }
       }
@@ -1042,7 +1122,7 @@ const Expedition = (() => {
           syncDomain();
         }
       }
-      const token={card:sk,counted:false,paid:!flags.freeCast};
+      const token={card:sk,counted:false,paid:!flags.freeCast,record:career?.recordCast};
       if(!flags.freeCast){
         for(const e of sk.cost){const slot=state.orbs.indexOf(e);removeOrb(slot<0?state.orbs.indexOf("prism"):slot);}
         career?.refund(sk);
@@ -1256,7 +1336,7 @@ const Expedition = (() => {
     }
     function hurt(rawPower,volley,source) {
       // Several rays and the ground stamp belong to one heavy cast.
-      if(state.fallenAt!=null||volley?.spent)return;
+      if(incapacitated()||volley?.spent)return;
       if (p.roll > 0) { rewardDodge(); return; }
       if (p.inv > 0 || flags.invincible) return;
       if(volley)volley.spent=true;
@@ -1293,16 +1373,28 @@ const Expedition = (() => {
       state.shots=[];
       endEncounters();
       clearSpells();
+      tickWorldEvents();
       save();
     }
+    const recoverySeconds=2;
     function revive(){
       [p.x,p.z]=Coast.warps[zone()];
       state.manual.x=state.manual.z=0;
       state.fallenAt=state.respawnAt=null;
-      p.hp=stats().maxHp;
-      p.inv=2;
+      state.recoverUntil=state.time+recoverySeconds+.35;
+      p.hp=0;
       p.sequence=0;
       save();
+    }
+    function recoverAtCamp(){
+      const left=state.recoverUntil-state.time;
+      state.healedAt=state.time;
+      p.hp=stats().maxHp*Math.max(0,1-left/recoverySeconds);
+      if(left>1e-8)return;
+      state.recoverUntil=null;
+      state.manual.x=state.manual.z=0;
+      p.hp=stats().maxHp;
+      p.inv=2;
     }
 
     // Light attacks and special moves have separate clocks. The normal shot
@@ -1350,6 +1442,8 @@ const Expedition = (() => {
     function disengage(m){
       if(m.site.regionSite)mechanics(m)?.disengage?.(m,encounter);
       m.aggressive=false;
+      m.st=m.maxSt;
+      m.heat=m.red=m.broken=m.breakDuration=0;
       m.action=m.warn=m.dash=null;m.windup=0;
       m.returning=dist(m,m.site)>.001;
       state.shots=state.shots.filter(q=>q.source?q.source!==m:q.from!==m.site.id);
@@ -1420,7 +1514,7 @@ const Expedition = (() => {
         if(near>=0)m.trail.length=near;
         m.trail.push({x:m.x,z:m.z});
       }
-      const within=state.fallenAt==null&&d<=f.chaseDistance&&dist(site,p)<=f.homeDistance;
+      const within=!incapacitated()&&d<=f.chaseDistance&&dist(site,p)<=f.homeDistance;
       if(m.aggressive&&!within)disengage(m);
       // Shared rewards never transfer threat. Each member must see the hero or be hit.
       if(!m.aggressive&&within&&d<=site.notice&&inSight(m)){
@@ -1614,7 +1708,7 @@ const Expedition = (() => {
       if(bead){
         fx("bead",victim.x,victim.z,{y,bead,slot:state.orbs.length-1,life:.34});
         if(state.frenzyUntil>state.time){
-          const extra=obtainOrb("prism")||obtainOrb(Rift.palette[0]);
+          const extra=obtainOrb("prism","frenzy")||obtainOrb(Rift.palette[0]);
           if(extra)fx("bead",victim.x,victim.z,{y:y+.28,bead:extra,slot:state.orbs.length-1,life:.38});
         }
       }
@@ -1702,10 +1796,11 @@ const Expedition = (() => {
 
       // Time still advances for enemies returning home, ordinary cooldowns
       // and the fatal hit. A fallen hero cannot draw aggro, heal or loot.
-      if(state.fallenAt!=null){
+      if(incapacitated()){
         for(const m of mobs)tickMob(m,dt,state.time);
         ageEffects();
-        if(state.time+1e-8>=state.respawnAt)revive();
+        if(state.recoverUntil!=null)recoverAtCamp();
+        else if(state.time+1e-8>=state.respawnAt)revive();
         return;
       }
       const stunned=p.stunUntil>state.time;
@@ -1923,13 +2018,13 @@ const Expedition = (() => {
     }
     function interactWorldEvent(id){
       const status=worldEventStatus(id);
-      if(!status||state.fallenAt!=null||state.aim||state.travel)return false;
+      if(!status||incapacitated()||state.aim||state.travel)return false;
       const {ev}=status;
       if(ev.kind==="altar"){
         if(!status.ready){news(status.label);return false;}
         state.frenzyUntil=state.time+(ev.duration||45);
         state.altarCooldowns[id]=state.time+(ev.cooldown||180);
-        obtainOrb("prism");
+        obtainOrb("prism","altar");
         fx("ring",ev.x,ev.z,{color:"#d896ff",radius:3.6,life:.65});
         if(!worldEvents[id]){
           worldEvents[id]=true;
@@ -1938,7 +2033,7 @@ const Expedition = (() => {
           pushBanner("元素狂热激活 · 45秒","移速 +15% · 普攻额外产虹珠 · 首通 "+gainText);
           fx("number",p.x,p.z,{text:"首通 "+gainText,color:"#ffe399",size:16,life:1.3});
         }else{
-          news("✦ 元素狂热 45s · 移速 +15% · 普攻必额外产虹珠");
+          news("✦ 元素狂热 45s · 移速 +15% · 普攻产珠时追加虹珠");
         }
         cacheKey=null;save();
         return {ok:true,kind:"altar"};
@@ -1980,7 +2075,7 @@ const Expedition = (() => {
           worldEvents[id]=true;
           state.orbCapacity=calcOrbCapacity();
           state.orbSerial++;
-          obtainOrb("prism");
+          obtainOrb("prism","adventure");
           pushBanner("城邦奇遇完成 · 元素珠槽上限 +1","全队珠槽容量已永久提升至 "+state.orbCapacity+" 格");
           if(ev.outro?.length)state.pendingEventStory={id:"outro-"+id,lines:ev.outro};
           save();
@@ -2035,7 +2130,7 @@ const Expedition = (() => {
       recover() { p.hp=stats().maxHp; p.rollCd=p.orbCd=p.shotCd=p.dodgeCd=0; },
       addOrb(e) {
         if (!elementNames.includes(e)&&!(campaign&&e==="prism")) return false;
-        return !!enqueue(e);
+        return !!enqueue(e,"gm");
       },
       fillOrbs() {
         const stock=counts();
@@ -2150,9 +2245,10 @@ const Expedition = (() => {
         return true;
       }
     } : null;
-    return {...career?.api,state,gm,harbor,stats,preview,weapons,applyBalance,ownsWeapon,switchWeapon,opened,save,resetSave,abandonSave,warpToZone,roll,drive,begin,cast,aimVector,equip,unequip,
-      partyInfo,activeParty,nearSwitchAnchor,switchHeroCheck,requestSwitchHero,worldEventStatus,interactWorldEvent,
-      pool,canCast,counts,orbSlots,missingOrbs,target,step,news,canTravel,canDrive,available,currentHunt,objective,reward,gainStats,gainLabel,tagGain,zone};
+    const api={...career?.api,state,gm,harbor,stats,preview,weapons,applyBalance,ownsWeapon,switchWeapon,opened,save,resetSave,abandonSave,warpToZone,roll,drive,begin,cast,aimVector,equip,unequip,
+      get hero(){return campaign?.hero;},activate,partyInfo,activeParty,switchHeroCheck,requestSwitchHero,worldEventStatus,interactWorldEvent,
+      pool,orbOdds,canCast,counts,orbSlots,missingOrbs,target,step,news,canTravel,canDrive,available,currentHunt,objective,reward,gainStats,gainLabel,tagGain,zone};
+    return api;
   }
   return {create};
 })();

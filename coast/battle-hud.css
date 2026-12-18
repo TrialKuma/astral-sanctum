@@ -1,9 +1,35 @@
 /* Four stable skill sockets around a single dodge button. */
-#play-hud .action-dock{--arc:calc(2.48 * var(--key))}
+#skillbar button.skill::after,#play-hud #roll>span::after{
+  content:"";position:absolute;inset:calc(-.12 * var(--key));border-radius:50%;pointer-events:auto;
+}
+#field-party{
+  display:flex;gap:8px;position:absolute;z-index:6;left:max(12px,env(safe-area-inset-left));
+  top:max(20%,calc(var(--inset) + 118px));flex-direction:column;
+}
+#field-party button{
+  width:clamp(44px,12cqw,60px);aspect-ratio:1;overflow:hidden;border-radius:50%;
+  background:radial-gradient(ellipse at 50% 40%,#34546a,#111e2a);
+  border:2px solid #ebd6a3;box-shadow:0 0 0 1.5px #132531,0 3px 8px #08162699;
+}
+#field-party img{display:block;width:100%;height:100%;object-fit:cover;object-position:center 15%;pointer-events:none}
+#field-party button[aria-current]{border-color:#a2ffda;box-shadow:0 0 0 2px #06433f,0 0 9px #5bf9bd88}
+#field-party button:not([aria-current]) img{filter:brightness(.85)}
+#field-party button:hover{border-color:#fff4c5;filter:brightness(1.15)}
+#field-party button:active{transform:scale(.94)}
+#field-party button[aria-busy]{opacity:.58}
+@container sea (aspect-ratio > 6/5){
+  #field-party{flex-direction:row;top:calc(var(--inset) + 72px)}
+  #field-party button{width:clamp(43px,12.5cqh,64px)}
+}
+@container sea (width<300px) and (height<480px){
+  #field-party{top:calc(var(--inset) + 75px);left:7px;gap:4px}
+  #field-party button{width:35px}
+}
+#orb-odds{margin-top:7px;padding-top:6px;border-top:1px solid #99b6b755;color:#a8e9e6}
 #play-hud #roll{
-  position:absolute;inset:5%;width:90%;height:90%;display:grid;place-items:center;
+  position:absolute;inset:0;width:100%;height:100%;display:grid;place-items:center;touch-action:none;
   border-radius:50%;border:1.8px solid #e4c78d;box-shadow:0 0 0 2px #0e1a1fc7,0 3px 6px #08111578;
-  background:#112631;overflow:hidden;isolation:isolate;padding:0;
+  background:#112631;overflow:visible;isolation:isolate;padding:0;
 }
 #roll::before,#roll::after{content:"";position:absolute;pointer-events:none;border-radius:50%}
 #roll::before{inset:4%;border:1px solid #bcaa7e77;background:url("./assets/ui/roll.webp") center/94% no-repeat}
@@ -49,7 +75,6 @@
 .vessel.pilot.low{--hp:#ff975c}
 .vessel.boss{width:94px;--bar:10px;--break:6px;--hp:#ff495d}
 .vessel.resource{width:66px;--bar:5px;--hp:#dfebe5;--base:#1a252be0}
-.vessel.crowded{opacity:.56}
 .vessel.compact strong{visibility:hidden}
 .vessel>div,.vessel>em{
   position:relative;display:block;height:var(--bar);
@@ -87,7 +112,10 @@
   content:"";position:absolute;inset:0 0 0 var(--clean,0%);
   background:#ff503d;
 }
-.vessel[data-phase=break]>em i{background:#f9e998}
+.vessel[data-phase=break]>em{background:#451d17}
+.vessel[data-phase=break]>em i{background:linear-gradient(90deg,#ed491d,#ff7532);border-right:2px solid #ffc398}
+.vessel[data-phase=break]>small{color:#ff995d}
+.vessel.pilot>small{color:#89ffcd}
 .vessel>small{
   position:absolute;top:100%;left:50%;transform:translate(-50%,2px);
   font-size:11px;line-height:13px;font-weight:750;letter-spacing:.3px;
@@ -122,12 +150,7 @@
 .vessel.pack{width:39px;--bar:6px;--break:4px}
 .vessel.pack .crest-anchor .sigil{top:-2px;width:13px}
 .vessel.pack>div b{font-size:10px;line-height:11px;bottom:calc(100% + 2px)}
-.vessel.pack.offset::before{
-  content:"";position:absolute;top:100%;left:50%;height:var(--tether);width:1px;
-  transform:rotate(var(--tilt));transform-origin:top;background:#fff9da80;box-shadow:0 0 1px #122330cf;
-}
-.vessel.pack[data-phase=break]>em i{background:#fff3a5}
-.vessel.pack[data-phase=break]>div{box-shadow:0 0 0 1px #ffe99fa3}
+.aiming .vessel.focused>div{box-shadow:0 0 0 1.5px #d4fff4,0 0 6px #53ffdb}
 .vessel.pack>strong{font-size:10.5px;line-height:14px}
 .vessel.pack>strong[hidden],.vessel.pack.compact>strong{display:none}
 .vessel.pack>small{font-size:10px;line-height:12px;letter-spacing:0}

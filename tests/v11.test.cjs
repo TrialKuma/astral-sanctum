@@ -306,8 +306,13 @@ test("群怪致死立即脱战，停止追击，原地三秒后回到本区营�
     s.manual.z=1;step(1);assert.equal(p.hp,0);assert.deepEqual([p.x,p.z],at);
     assert.ok(m.group.every(a=>!a.aggressive&&!a.action&&!a.warn));
   }
-  step(1);assert.equal(s.fallenAt,null);assert.equal(p.hp,g.stats().maxHp);
+  step(1);assert.equal(s.fallenAt,null);assert.equal(p.hp,0);
   assert.deepEqual([p.x,p.z],[x,z]);assert.equal(s.manual.z,0);
+  assert.ok(s.recoverUntil>s.time);
+  assert.equal(g.roll(),false);assert.equal(g.canCast(s.deck[0]),false);
+  s.manual.x=1;step(81);
+  close(p.hp,g.stats().maxHp*.5);assert.deepEqual([p.x,p.z],[x,z]);
+  step(60);assert.equal(s.recoverUntil,null);assert.equal(p.hp,g.stats().maxHp);
   assert.ok(p.inv>1.9&&!g.inCombat());
 });
 

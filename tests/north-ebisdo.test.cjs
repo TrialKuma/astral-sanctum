@@ -284,7 +284,7 @@ for(const hero of ["knibbs","ric"])test(hero+" clears the gate with the full dec
   }
   assert.ok(m.dead&&!s.deaths,"the character must survive");
   assert.ok(sweeps>0&&fans>0,"both specials must be seen and rolled through");
-  assert.ok(breaks>=2&&breaks<=3,hero+" · "+breaks);
+  assert.equal(breaks,4,hero+" · "+breaks);
   assert.equal(m.neCast,null);
   assert.ok(s.drops.some(d=>d.source===m.site.id&&d.items?.alloy>0));
   assert.ok(s.drops.some(d=>d.source===m.site.id&&d.items?.scroll>0));

@@ -1,8 +1,10 @@
 "use strict";
 
 function createSpellEditor({dialog,game,pause,resume,apply}){
+  const events=new AbortController();
+  const listen=(event,handler)=>dialog.addEventListener(event,handler,{signal:events.signal});
   const cfg=Rift.tuning,stock=cfg.defaults(),{portrait,crest}=TideMarks;
-  const targets=["none","ice","fire","wind","dark","earth"];
+  const targets=["none","ice","fire","wind","dark","earth","light"];
   // Keep a trial in the current campaign, including maps without neutral enemies.
   const ordinary=s=>!s.resource&&!s.isBoss&&!s.leader&&!s.elite;
   const local=Coast.sites.filter(s=>s.home===Grande.home&&ordinary(s)).sort((a,b)=>(a.stage||0)-(b.stage||0));
@@ -219,7 +221,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
         <label><input type="checkbox" data-ignore-defense ${p.ignoreDefense?"checked":""}> 无视防御</label>
         <label><input type="checkbox" data-shock ${p.shock?"checked":""}> 震荡破韧</label>
         <small>震荡按角色击溃力百分比直接削减韧性并触发击溃</small></div>
-      ${p.type?`<div class="tune-recipe"><label>伤害标签</label>
+      ${p.type?`<div class="tune-recipe"><label>伤害属性</label>
         ${colors.map(k=>`<button data-tag="${k}" aria-pressed="${p.elements.includes(k)}">${crest(k)}${Rift.elements[k]}</button>`).join("")}
         <select data-damage-type aria-label="物理标签">${["blunt","pierce","slash"].map(k=>`<option value="${k}"${p.type===k?" selected":""}>${Rift.types[k]}</option>`).join("")}</select></div>`:""}`;
     calculate();
@@ -334,8 +336,8 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     data=B.read(game().gm?.profile);
     pause();render();dialog.showModal();body.scrollTop=0;
   }
-  dialog.addEventListener("cancel",e=>{e.preventDefault();dismiss();});
-  dialog.addEventListener("input",e=>{
+  listen("cancel",e=>{e.preventDefault();dismiss();});
+  listen("input",e=>{
     const el=e.target,{param,balance,scope}=el.dataset;
     if(el.hasAttribute("data-find-site")){filter.text=el.value;filterSites();return;}
     if(balance){
@@ -348,13 +350,13 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     else return;
     calculate();
   });
-  dialog.addEventListener("keydown",e=>{
+  listen("keydown",e=>{
     if(e.key!=="Enter"||e.isComposing||!e.target.hasAttribute("data-find-site"))return;
     e.preventDefault();
     const choice=by("[data-site] option:not(:disabled)");
     if(choice){selected.mob=choice.value;navigate();}
   });
-  dialog.addEventListener("change",e=>{
+  listen("change",e=>{
     const el=e.target;
     if(el.dataset.sim){
       if(el.dataset.sim==="weapon")selected.weapon=el.value;
@@ -386,7 +388,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
       draft=config;render();tell(all?"已载入战斗草稿，保存后生效。":"已载入旧版技能草稿，其他参数保持不变。");
     }catch(err){if(token===session)tell("未导入　"+err.message,true);}
   };
-  dialog.addEventListener("click",e=>{
+  listen("click",e=>{
     const b=e.target.closest("button");if(!b)return;
     const q=b.dataset,cmd=q.tune,id=list[pick],p=draft[id];
     if(q.revert){
@@ -428,10 +430,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     if(q.dummy){target=q.dummy;if(phase==="panel")phase="guarded";calculate();return;}
     if(q.phase){phase=q.phase;calculate();return;}
     if(q.tag){
-      if(p.elements.includes(q.tag)){
-        if(p.elements.length===1){tell("至少保留一个伤害元素。",true);return;}
-        p.elements=p.elements.filter(k=>k!==q.tag);
-      }else p.elements.push(q.tag);
+      p.elements=[q.tag];
       render();return;
     }
     if(cmd==="cancel"){dismiss();return;}
@@ -468,5 +467,5 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     started=B.read(game().gm?.profile);data=B.read(game().gm?.profile);
     render();
   }
-  return {open,refreshTables,get isOpen(){return dialog.open;}};
+  return {open,refreshTables,dispose(){events.abort();},get isOpen(){return dialog.open;}};
 }
