@@ -232,7 +232,7 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
     for(const b of all("[data-phase]"))b.setAttribute("aria-pressed",b.dataset.phase===phase);
     const options=phase==="panel"?{}:{target,defense:st.enemyDefense,broken:phase==="broken"};
     const sample=siteOf(target);
-    by(".skill-nav .tune-legend").textContent=`${st.weapon.name} · 魔力 ${fmt(st.magic*100)}% · ${sample?.name||"模拟目标"}　${phase==="panel"?"不计元素与防御":phase==="broken"?"防御清零 · 击溃伤害 ×"+fmt(st.breakMult):"防御 "+fmt(st.enemyDefense*100)+"%"}　全中不计暴击`;
+    by(".skill-nav .tune-legend").textContent=`${st.weapon.name} · 魔力 ${fmt(st.magic*100)}% · ${sample?.name||"模拟目标"}　${phase==="panel"?"不计元素与防御":phase==="broken"?"防御清零 · 通用击溃倍率 ×"+fmt(st.breakMult):"防御 "+fmt(st.enemyDefense*100)+"%"}　全中不计暴击`;
     let error="";
     const rowNodes=all("[data-pick]");
     for(const [j,i] of Rift.order.entries()){
@@ -251,7 +251,12 @@ function createSpellEditor({dialog,game,pause,resume,apply}){
         const delta=value-before;
         const expr=sk.burnPower!=null?`${hit.damage} ＋ ${pulse.damage} × ${n-1} 次灼烧`:
           `${hit.damage} × ${n} 次命中`;
-        const factor=`${sk.ignoreDefense?"无视防御":"防御后 ×"+fmt(hit.defenseFactor)} · 元素 ×${fmt(hit.elementFactor)} · ${sk.shock?"震荡削韧":"染色"} ${fmt(poise)}${sk.barrier?" · 障壁 "+sk.duration+" 秒":sk.brokenBonus||sk.extra?.exploit?" · 技能击溃额外 ×"+fmt(hit.punishFactor):sk.critChanceBonus?" · 暴击率 "+fmt(Rift.critChance(st,sk)*100)+"%":""}`;
+        let factor=`${sk.ignoreDefense?"无视防御":"防御后 ×"+fmt(hit.defenseFactor)} · 元素 ×${fmt(hit.elementFactor)} · ${sk.shock?"震荡削韧":"染色"} ${fmt(poise)}`;
+        if(sk.barrier)factor+=" · 障壁 "+sk.duration+" 秒";
+        else if(sk.brokenBonus||sk.extra?.exploit){
+          if(phase==="broken")factor+=` · 本技能击溃倍率 ×${fmt(hit.breakFactor)}`;
+          if(hit.punishFactor!==1)factor+=` · 破防追击 ×${fmt(hit.punishFactor)}`;
+        }else if(sk.critChanceBonus)factor+=" · 暴击率 "+fmt(Rift.critChance(st,sk)*100)+"%";
         by("#tune-readout").innerHTML=`<div><small>Lv.${sk.level} 全中伤害</small>
           <strong>${fmt(value)}</strong><span class="${delta<0?"adv-down":"adv-up"}">${delta?(delta>0?"+":"")+fmt(delta):"与当前相同"}</span></div>
           <div>${expr}<br>${factor}</div>`;

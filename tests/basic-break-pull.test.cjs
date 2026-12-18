@@ -181,7 +181,7 @@ test("【震荡】预算精确吃击溃力、魔力与系统弱点倍率（2× �
   s.cards.R05.lit.weakBreak=true;
   const st=g.stats(),wheel=g.activeSkill(i);
   assert.equal(wheel.shock,true);
-  assert.ok(wheel.description.startsWith("【震荡】"));
+  assert.match(wheel.description,/冰属性伤害和震荡/);
   assert.equal(st.baseBreakPower,40);
   close(st.skillMult,1.5);
   close(st.weakMult,2.17);

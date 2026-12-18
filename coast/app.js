@@ -160,6 +160,7 @@
     keys.clear();
     if (stick && canvas.hasPointerCapture(stick.id)) canvas.releasePointerCapture(stick.id);
     cancelAim();
+    closePeek();
     stick = null;
     s.aim = null;
     s.manual = { x: 0, z: 0 };
@@ -289,7 +290,7 @@
     const cd=Math.max(0,p.rollCd);
     const locked=cd>0||!!p.roll||p.stunUntil>s.time||!!s.travel||!!s.aim;
     rollButton.setAttribute("aria-disabled",String(locked));
-    rollButton.firstElementChild.textContent=cd>0?(Math.ceil(cd*10)/10).toFixed(1):"";
+    rollButton.firstElementChild.textContent=cd>0?Math.ceil(cd):"";
     rollButton.style.setProperty("--cooldown",(360*cd/(game.stats().rollCooldown||1))+"deg");
   }
   function requestRoll(){
@@ -419,6 +420,15 @@
     if(settings.open||resetView.open||heroView.open)return;
     if (e.ctrlKey || e.metaKey || e.altKey || tablesLab.isOpen) return;
     const k = e.key.toLowerCase();
+    if(k==="escape"&&!peek.hidden){
+      e.preventDefault();
+      if(!e.repeat){
+        const note=peek.querySelector(".skill-note:popover-open");
+        if(note)note.hidePopover();
+        else {cancelAim();closePeek();}
+      }
+      return;
+    }
     if(story.active){
       if(!e.repeat&&[" ","enter","f","escape"].includes(k)){e.preventDefault();story.advance();}
       return;
@@ -495,11 +505,17 @@
   canvas.addEventListener("lostpointercapture", endStick);
   const pad=by("aim-pad"),cancel=by("cancel-cast"),bar=by("skillbar");
   const peek=by("skill-peek"),holdMs=380;
-  function hideSkill(a){
-    clearTimeout(a.hold);
-    a.button.removeAttribute("aria-describedby");
+  let peekOwner=null;
+  function closePeek(){
+    if(!peekOwner)return;
+    peek.querySelector(".skill-note:popover-open")?.hidePopover();
+    peekOwner.removeAttribute("aria-describedby");
+    peekOwner=null;
     peek.hidden=true;
   }
+  document.addEventListener("pointerdown",e=>{
+    if(peekOwner&&!peek.contains(e.target))closePeek();
+  },true);
   function showSkill(a){
     if(a!==cardPointer||a.moved||!s.running||atlas||!s.deck.includes(a.i))return;
     const sk=game.activeSkill(a.i),c=game.cardInfo(a.i);
@@ -507,10 +523,11 @@
     skillTitle(head.querySelector("b"),sk);
     head.querySelector("small").textContent="Lv."+c.level;
     head.querySelector(":scope > span").innerHTML=orbPips(sk.cost);
-    peek.querySelector("p").textContent=c.description;
-    const stat=(key,value,unit="")=>"<span>"+TideMarks.attribute(key)+key+" <b>"+Number(value.toFixed(2))+unit+"</b></span>";
-    peek.querySelector("footer").innerHTML=stat("总基础伤害",c.totalDamage)+stat("总击溃力",c.totalBreakPower);
+    peek.querySelector("p").innerHTML=TideMarks.skillDescription(sk,c.description,"peek");
+    peek.querySelector("footer").innerHTML=TideMarks.skillStats(c).map(({label,value})=>
+      `<span>${TideMarks.attribute(label)}${label} <b>${value}</b></span>`).join("");
     a.peek=true;
+    peekOwner=a.button;
     peek.hidden=false;
     a.button.setAttribute("aria-describedby","skill-peek");
   }
@@ -521,7 +538,10 @@
   function cancelAim(e){
     if(!cardPointer||e&&cardPointer.id!==e.pointerId)return;
     const {id,button}=cardPointer;
-    hideSkill(cardPointer);
+    clearTimeout(cardPointer.hold);
+    // Keep tappable terms within reach after a one-finger long press.
+    const keepPeek=e?.type==="pointerup"&&cardPointer.peek&&!cardPointer.moved&&peek.querySelector(".skill-term");
+    if(!keepPeek)closePeek();
     s.aim=null;cardPointer=null;hideAim();
     if(button.hasPointerCapture(id))button.releasePointerCapture(id);
   }
@@ -548,7 +568,8 @@
     if(!a.moved){
       if(d<=CoastBalance.live.motion.aimStart)return;
       if(a.peek&&d<a.button.offsetWidth*.55)return;
-      hideSkill(a);
+      clearTimeout(a.hold);
+      closePeek();
       if(!a.ready||!game.begin(a.i)){
         if(game.missingOrbs(a.i).length)game.news("元素不足");
         cancelAim();return;
@@ -609,7 +630,7 @@
     if(open)renderOrbOdds();
   }
   function renderOrbOdds(){
-    const odds=game.orbOdds().map(({color,chance})=>Rift.elements[color]+" "+Number((chance*100).toFixed(1))+"%");
+    const odds=game.orbOdds().map(({color,chance})=>Rift.elements[color]+" "+Math.round(chance*100)+"%");
     by("orb-odds").textContent=odds.length?"产珠时各色概率 · "+odds.join("　"):"当前没有产珠颜色";
   }
   rack.onclick=()=>toggleOrbInfo(orbInfo.hidden);
@@ -713,21 +734,19 @@
     return model;
   };
   function renderParty(){
-    const members=Grande.roster.filter(r=>r.id===game.hero||game.switchHeroCheck(r.id).ok);
-    const key=game.hero+"/"+members.map(r=>r.id).join(",");
+    const members=Grande.roster.filter(r=>game.switchHeroCheck(r.id).ok);
+    const key=members.map(r=>r.id).join(",");
     if(key===lastParty)return;
     lastParty=key;
-    partyBar.hidden=false;
+    partyBar.hidden=!members.length;
     partyBar.replaceChildren(...members.map(({id,portrait,name})=>{
       const button=document.createElement("button");
-      const active=id===game.hero;
-      button.type="button";button.title=active?name+" · 查看队伍":"切换至"+name;button.dataset.hero=id;
-      if(active)button.setAttribute("aria-current","true");
+      button.type="button";button.title="切换至"+name;button.dataset.hero=id;
       button.setAttribute("aria-label",button.title);
       const img=new Image();img.src=portrait;img.alt="";
       button.append(img);
-      button.onclick=active?chooseHero:()=>selectHero(id);
-      if(!active)prepareHero(id).catch(()=>{}); // A tap retries a failed preload.
+      button.onclick=()=>selectHero(id);
+      prepareHero(id).catch(()=>{}); // A tap retries a failed preload.
       return button;
     }));
   }
@@ -750,7 +769,7 @@
     switching=true;
     partyBar.querySelector(`[data-hero="${id}"]`)?.setAttribute("aria-busy","true");
     try{
-      const model=await prepareHero(id);
+      const model=readyModels.get(id)??await prepareHero(id);
       if(active!==game||story.active||atlas||gmUI?.isOpen||lab.isOpen||settings.open||tablesLab.isOpen||
         fromPicker!==heroView.open||(!fromPicker&&buildView.open))return;
       const result=game.requestSwitchHero(id,{freePlay});

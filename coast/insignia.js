@@ -58,5 +58,37 @@ window.GrandeInsignia=(()=>{
     const x=(index%6)*20,y=Math.floor(index/6)*100/3;
     return `<span class="stat-icon" data-stat="${attributes[index]}" aria-hidden="true" style="background-position:${x}% ${y}%"></span>`;
   }
-  return {crest,portrait,weapon,attribute};
+  // Shock is a percentage on the skill itself. Ordinary cards show points
+  // across the whole cast. Only round the final numbers presented to players.
+  function skillStats(card,shock=card.shock){
+    return [
+      {label:"总基础伤害",value:Math.round(card.totalDamage)},
+      shock?{label:"震荡系数",value:Math.round(card.breakPower)+"%"}:
+        {label:"总击溃力",value:Math.round(card.totalBreakPower)}
+    ];
+  }
+  const terms={
+    shock:["震荡","按自身击溃力的一定比例，直接削减目标韧性。"],
+    enchant:["附魔","附魔期间，普攻造成对应属性的伤害。"]
+  };
+  function skillDescription(skill,text,scope){
+    const notes=[];
+    function term(key){
+      const [word,meaning]=terms[key],id=scope+"-"+key;
+      notes.push(`<span id="${id}" class="skill-note" role="tooltip" popover="auto">${meaning}</span>`);
+      return `<button type="button" class="skill-term" data-term="${key}" popovertarget="${id}" aria-describedby="${id}">${word}</button>`;
+    }
+    // CSV descriptions are plain text. Only the game supplies markup and colours.
+    let plain=String(text??"").replace(/^【震荡】/,"")
+      .replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+    if(!skill.shock)plain=plain.replace("伤害和震荡","伤害");
+    else if(!plain.includes("震荡"))plain=plain.replace("伤害","伤害和震荡");
+    const body=plain.replace(/[火冰风土光暗]属性/g,word=>{
+      const key=Object.keys(Rift.elements).find(k=>Rift.elements[k]+"属性"===word);
+      const color=Rift.colors[key]||emblems[key]?.[1];
+      return color?`<strong class="skill-element" style="color:${color}">${word}</strong>`:word;
+    }).replace("震荡",()=>term("shock")).replace("附魔",()=>term("enchant"));
+    return body+notes.join("");
+  }
+  return {crest,portrait,weapon,attribute,skillStats,skillDescription};
 })();

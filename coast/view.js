@@ -486,7 +486,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       (dy>0?bottom-base.y:base.y-84)/Math.max(.01,Math.abs(dy)));
     edge.style.left=(base.x+dx*ratio)+"px";edge.style.top=(base.y+dy*ratio)+"px";
     edge.style.setProperty("--angle",Math.atan2(dy,dx)+"rad");
-    edge.firstElementChild.textContent=Math.hypot(aim.x-p.x,aim.z-p.z).toFixed(1)+" m";
+    edge.firstElementChild.textContent=Math.round(Math.hypot(aim.x-p.x,aim.z-p.z))+" m";
     edge.hidden=false;
   }
   function sync(pool,items,make,place){

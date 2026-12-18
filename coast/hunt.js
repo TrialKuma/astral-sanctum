@@ -896,7 +896,7 @@ const Expedition = (() => {
       const g=rules.growth;
       const val=key=>+(n*g[key]).toFixed(4);
       const speed=count=>g.silkMove*count/(1+g.silkDecay/100*count);
-      const entry=(key,label,value=n,unit="")=>({key,label,value:"+"+value+unit});
+      const entry=(key,label,value=n,unit="")=>({key,label,value:"+"+Math.round(value)+unit});
       if(campaign){
         if(loot==="mana")return [entry("magic","魔力",+(n*GrandeData.formulas.magicPerPoint).toFixed(4),"%")];
         if(loot==="focus")return [entry("poise","击溃力",+(n*GrandeData.formulas.breakPerPoint).toFixed(4))];
@@ -927,7 +927,7 @@ const Expedition = (() => {
     function tagGain(loot,n){
       if(!n)return "";
       return Object.entries(CoastTuning.tagGrowth).filter(([k,rule])=>rule.loot===loot&&rules.extra[k])
-        .map(([k])=>Rift.tagNames[k]+" +"+Number((n*rules.extra[k]).toFixed(3))+"%").join(" · ");
+        .map(([k])=>Rift.tagNames[k]+" +"+Math.round(n*rules.extra[k])+"%").join(" · ");
     }
     function reward(m){
       if(campaign&&m.site.elite)return {qty:0};
@@ -1054,7 +1054,7 @@ const Expedition = (() => {
         state.dangerUntil=state.time+rules.combat.disengageTime;
       }
 
-      const fmtDmg = damage >= 1e8 ? (damage / 1e8).toFixed(2) + "亿" : damage >= 1e4 ? (damage / 1e4).toFixed(1) + "万" : damage.toLocaleString();
+      const fmtDmg=Math.round(damage).toLocaleString("zh-CN");
       if(superCrit)state.shake=Math.max(state.shake,.55);
       const critical=superCrit?"超暴击 ":crit?"暴击 ":"";
       const advantage=result.affinity==="weak"?"克制 ":result.affinity==="resist"?"抵抗 ":"";
@@ -2089,7 +2089,7 @@ const Expedition = (() => {
             fx("number",p.x,p.z,{text:ev.perkLabel,color:"#ffdf89",size:17,life:1.5});
           }else{
             const elapsed=Math.max(.1,(ev.duration||35)-Math.max(0,endsAt-state.time));
-            news("试炼完成 · 用时 "+elapsed.toFixed(1)+" 秒");
+            news("试炼完成 · 用时 "+Math.round(elapsed)+" 秒");
           }
           save();
         }

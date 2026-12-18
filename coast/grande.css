@@ -1,7 +1,7 @@
 /* Keep the four centres stationary while the book grows. Arc chord = .518r. */
 #play-hud .action-dock{
-  --key:clamp(48px,min(17cqw,16.5cqh),80px);
-  --arc:calc(var(--key)*2.48);--core:calc(var(--key)*1.48);
+  --dock-unit:clamp(48px,min(17cqw,16.5cqh),80px);
+  --key:var(--dock-unit);--arc:calc(var(--key)*2.48);--core:calc(var(--dock-unit)*1.48);
   display:block;left:auto;right:clamp(14px,3.8cqw,42px);bottom:max(var(--base),3.7cqh);
   transform:none;width:var(--core);height:var(--core);pointer-events:none;
 }
@@ -51,6 +51,22 @@
 #skill-peek header b .sigil,#skillbar .sk-name .sigil{width:1.1em;vertical-align:-.14em;margin-right:3px}
 #skill-peek .pip{width:16px;box-shadow:none}
 #skill-peek p{margin:6px 0 8px}
+.skill-element{font-weight:700;white-space:nowrap}
+.skill-term{display:inline;color:#ffda8c;font:inherit;font-weight:650;line-height:inherit;
+ text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;
+ white-space:nowrap;pointer-events:auto;touch-action:manipulation}
+.skill-term:hover,.skill-term:focus-visible{color:#fff2cc}
+.skill-note{
+ position:fixed;inset:auto;margin:0 auto 8px;padding:10px 13px;
+ width:min(254px,calc(100vw - 24px));max-width:calc(100vw - 24px);
+ background:#0b202bf7;border:1px solid #ceae71;border-radius:6px;
+ color:#ffefd0;font:500 14px/1.6 "Microsoft YaHei",system-ui,sans-serif;
+ text-align:left;box-shadow:0 5px 20px #010e18aa;pointer-events:auto;
+ position-area:top;position-try-fallbacks:flip-block;
+}
+@supports not (position-area:top){
+ .skill-note{inset:0;margin:auto}
+}
 #skill-peek footer{padding-top:7px;border-top:1px solid #e4ca873a;gap:4px}
 #skill-peek footer b{color:#fff1cf;font-size:14px;margin:0 15px 0 2px}
 @container sea (max-height:700px){
@@ -133,10 +149,16 @@
 }
 @container sea (max-height:540px){
   #play-hud #quest{left:5px;font-size:10px;line-height:19px;top:calc(var(--inset) + 39px)}
-  #play-hud .action-dock{right:4cqw;bottom:4cqh;--key:clamp(44px,min(17cqw,16.5cqh),82px)}
+  #play-hud .action-dock{right:4cqw;bottom:4cqh;--dock-unit:clamp(44px,min(17cqw,16.5cqh),82px)}
   #play-hud #cancel-cast{width:52px;font-size:9px}
   .aiming #show-map{visibility:hidden}
   #speak{right:4%;bottom:56%}
+}
+@container sea (orientation:portrait){
+  #play-hud .action-dock{--key:clamp(46px,min(14.6cqw,13.2cqh),66px)}
+}
+@container sea (orientation:portrait) and (max-height:540px){
+  #play-hud .action-dock{--key:clamp(39px,12.4cqh,54px)}
 }
 @container sea (max-height:540px) and (min-width:500px){
   #skill-peek{right:auto;left:max(var(--edge),3cqw);bottom:16%;width:min(288px,40cqw)}

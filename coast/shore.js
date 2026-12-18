@@ -343,7 +343,7 @@ function makeShoreHUD(view){
         el.classList.toggle("defended",!m.broken&&stat.enemyDefense>0);
       }
       const info=m.warn?(m.warn.label||({charge:"冲锋",slam:"重砸"}[a.special]||"齐射")+" !"):
-        (combat?.status?.(m)||(m.broken&&(!pack||m===target)?"BREAK "+m.broken.toFixed(1):""));
+        (combat?.status?.(m)||(m.broken&&(!pack||m===target)?"BREAK "+Math.ceil(m.broken):""));
       t.label.hidden=!info;put(t.label,info);
       el.classList.toggle("danger",!!m.warn);
       // The bottom edge of the rails is the head anchor. Crowding can hide

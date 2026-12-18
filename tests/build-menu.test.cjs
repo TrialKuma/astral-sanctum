@@ -208,9 +208,9 @@ test("哈特蒙斯角色面板近览链接与无 region 独立预览页均识别
   assert.match(labels(ric.popup),/<div><dt>角色成长<\/dt><dd>0%<\/dd><\/div><div><dt>章节起点<\/dt><dd>12%<\/dd><\/div>/);
 });
 
-test("技能详情和升级预览只展示全中总值，震荡卡按角色基础击溃力折算",()=>{
-  for(const [hero,normalId,shockId] of [["knibbs","N01","N04"],["ric","R01","R05"],["haart","H01","H02"]]){
-    const {env,detail,popup,click,game}=book(hero);
+test("普通卡显示总击溃力，震荡卡按原技能系数显示整数百分比",()=>{
+  for(const [hero,normalId,shockId,coefficient] of [["knibbs","N01","N04",35],["ric","R01","R05",25],["haart","H01","H02",140]]){
+    const {env,detail,popup,click,game,body}=book(hero);
     const ni=env.Rift.index(normalId),si=env.Rift.index(shockId);
     click({card:String(ni)});
     assert.equal(detail.open,true);
@@ -237,15 +237,30 @@ test("技能详情和升级预览只展示全中总值，震荡卡按角色基�
     click({card:String(si)});
     assert.equal(detail.open,true);
     const sk=game.activeSkill(si);
-    const expected=+(game.stats().baseBreakPower*sk.breakPower/100*sk.hits).toFixed(2);
-    assert.ok(detail.innerHTML.includes("总击溃力</dt><dd>"+expected+"</dd>"));
+    assert.ok(body.innerHTML.includes(`震荡系数 ${coefficient}%`));
+    assert.ok(detail.innerHTML.includes(`震荡系数</dt><dd>${coefficient}%</dd>`));
     assert.ok(detail.innerHTML.includes("总基础伤害</dt><dd>"+sk.baseDamage*sk.hits+"</dd>"));
-    assert.doesNotMatch(detail.innerHTML,/每段|震荡系数|等级倍率/);
-    assert.match(detail.innerHTML,/【震荡】/);
+    assert.doesNotMatch(detail.innerHTML,/每段|总击溃力|等级倍率/);
+    assert.match(detail.innerHTML,/属性<\/strong>伤害和<button [^>]*data-term="shock"[^>]*>震荡<\/button>/);
+    assert.doesNotMatch(detail.innerHTML,/【震荡】|跳过染红/);
     click({act:"upgrade"});
-    assert.match(popup.innerHTML,/总基础伤害.*总击溃力/s);
-    assert.doesNotMatch(popup.innerHTML,/每段|震荡系数|等级倍率|估算|常态伤害|击溃伤害|满级/);
+    const text=popup.innerHTML.replace(/<[^>]*>/g," ").replace(/\s+/g," ");
+    assert.ok(text.includes(`震荡系数 ${coefficient}% ${Math.round(coefficient*1.1)}%`),text);
+    assert.doesNotMatch(text,/每段|总击溃力|等级倍率|估算|常态伤害|击溃伤害|满级|\d\.\d/);
     click({act:"dismiss"});
     click({act:"back"});
   }
+});
+
+test("技能卡按合计值取整，升级后与预览一致并保留实战精度",()=>{
+  const {env,game,body,click,detail,popup}=book("ric");
+  const i=env.Rift.index("R03");
+  game.state.materials.fire=game.state.materials.scroll=1;
+  click({card:String(i)});click({act:"upgrade"});
+  const text=popup.innerHTML.replace(/<[^>]*>/g," ").replace(/\s+/g," ");
+  assert.match(text,/总基础伤害 45 50 总击溃力 75 83/);
+  click({act:"level-up"});
+  assert.match(body.innerHTML,/赤符·咒缚，总基础伤害 50，总击溃力 83/);
+  assert.match(detail.innerHTML,/总击溃力<\/dt><dd>83<\/dd>/);
+  assert.equal(game.activeSkill(i).breakPower,27.5);
 });

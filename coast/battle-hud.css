@@ -1,6 +1,9 @@
 /* Four stable skill sockets around a single dodge button. */
 #skillbar button.skill::after,#play-hud #roll>span::after{
-  content:"";position:absolute;inset:calc(-.12 * var(--key));border-radius:50%;pointer-events:auto;
+  content:"";position:absolute;inset:calc(-.12 * var(--dock-unit));border-radius:50%;pointer-events:auto;
+}
+@container sea (orientation:portrait){
+  #skillbar button.skill::after{content:none}
 }
 #field-party{
   display:flex;gap:8px;position:absolute;z-index:6;left:max(12px,env(safe-area-inset-left));
@@ -11,9 +14,7 @@
   background:radial-gradient(ellipse at 50% 40%,#34546a,#111e2a);
   border:2px solid #ebd6a3;box-shadow:0 0 0 1.5px #132531,0 3px 8px #08162699;
 }
-#field-party img{display:block;width:100%;height:100%;object-fit:cover;object-position:center 15%;pointer-events:none}
-#field-party button[aria-current]{border-color:#a2ffda;box-shadow:0 0 0 2px #06433f,0 0 9px #5bf9bd88}
-#field-party button:not([aria-current]) img{filter:brightness(.85)}
+#field-party img{display:block;width:100%;height:100%;object-fit:cover;object-position:center 15%;pointer-events:none;filter:brightness(.85)}
 #field-party button:hover{border-color:#fff4c5;filter:brightness(1.15)}
 #field-party button:active{transform:scale(.94)}
 #field-party button[aria-busy]{opacity:.58}

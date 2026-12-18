@@ -32,7 +32,7 @@ function createCombatTable(){
     aimTime:"100% 为正常速度",rollTime:"翻滚期间免伤",rollExtra:"翻滚结束后继续免伤",hurtGrace:"受击后短暂无敌",
     hp:"升阶前的基础值",poise:"击溃槽上限",power:"敌人的单次普通攻击",amount:"击败一次获得的基础数量",
     baseDamage:"卡片单段攻击力，受魔力强化",heat:"染红的部分退回黄色前的时间",recovery:"施法后再次普攻的等待时间",
-    burnPower:"每段灼烧相对首击的攻击力",burnPoise:"每段灼烧相对首击的击溃力",barrierReduction:"持续期间按比例减少来伤，重复施放只刷新时间",brokenBonus:"仅本技能对已击溃目标独立相乘",stars:"每星按配置表换算为暴击率，与觉醒分别结算",
+    burnPower:"每段灼烧相对首击的攻击力",burnPoise:"每段灼烧相对首击的击溃力",barrierReduction:"持续期间按比例减少来伤，重复施放只刷新时间",brokenBonus:"加到本技能的击溃倍率上，如 200% ＋ 100% ＝ 300%",stars:"每星按配置表换算为暴击率，与觉醒分别结算",
     orbChance:"全武器共用。0% 关闭产珠，100% 命中必出",orb:"每枚风鸣叶额外增加的产珠概率",
     critCap:"限制成长后的暴击率",superCap:"限制成长后的超暴击率",orbCap:"只限制精华加成，保留更高的基础值"
   };
@@ -227,9 +227,10 @@ function createFormulaEditor({table,game,nav,params,output,read}){
     table+=factor("more/"+tag,"独立倍率",`${extra.join(" × ")||"匹配标签 ×1"} × 全局 ${n(r.outgoing)}`,r.outgoing*r.more);
     const broken=state.phase==="broken",bypass=broken||action.ignoreDefense;
     table+=factor("enemyDefense","防御",bypass?(broken?"击溃后防御清零":"技能无视防御"):`100% − 怪物防御 ${pct(st.enemyDefense)}`,r.defenseFactor,!bypass);
-    table+=factor("breakMult","击溃",`${pct(c.breakMult)} ＋ 击溃增伤 ${pct(st.breakBonus)}${broken?"":" · 未击溃"}`,r.breakFactor,broken);
-    if(action.brokenBonus||action.extra?.exploit)table+=factor(action.brokenBonus?"brokenBonus":"breakMult","本技能追加",
-      `(1 ＋ ${n(action.brokenBonus||0)}%) × (1 ＋ 觉醒 ${n(action.extra?.exploit||0)}%)${broken?"":" · 未击溃"}`,r.punishFactor,broken);
+    const skillBonus=action.brokenBonus!=null?` ＋ 本技能 ${n(action.brokenBonus)}%`:"";
+    table+=factor(skillBonus?"brokenBonus":"breakMult","击溃",`${pct(c.breakMult)} ＋ 击溃增伤 ${pct(st.breakBonus)}${skillBonus}${broken?"":" · 未击溃"}`,r.breakFactor,broken);
+    if(action.extra?.exploit)table+=factor("breakMult","破防追击",
+      `1 ＋ 觉醒 ${n(action.extra.exploit)}%${broken?"":" · 未击溃"}`,r.punishFactor,broken);
     const resist=r.affinity==="resist",weak=r.affinity==="weak";
     table+=resist?factor("resistMult","同属性",`100% − 同属性减伤 ${pct(st.resistBonus)}`,r.elementFactor):
       factor("weakMult","弱点",`${pct(c.weakMult)} ＋ 弱点增伤 ${pct(st.weakBonus)}${weak?"":" · 未克制"}`,r.elementFactor,weak);
@@ -297,7 +298,8 @@ function createFormulaEditor({table,game,nav,params,output,read}){
     if(basic)ledger+=label("击溃力",n(r.bp))+label("红槽 / 黄槽削减",`${n(Rift.resolveDamage(st,action,{red:Infinity}).poise)} / ${n(panel.hit.poise)}`);
     else if(action.shock)ledger+=label("震荡系数 / 全中削韧",`${n(action.breakPower)}% / ${n(closed.poise)}`);
     else ledger+=label("卡片击溃力 / 全中染色",`${n(action.breakPower)} / ${n(closed.poise)}`);
-    if(action.brokenBonus||action.extra?.exploit)ledger+=label("本技能对击溃目标额外倍率","×"+n(r.punishFactor));
+    if(action.brokenBonus)ledger+=label("本技能击溃伤害加成","+"+n(action.brokenBonus)+"%");
+    if(action.extra?.exploit)ledger+=label("破防追击","×"+n(r.punishFactor));
     if(action.barrier)ledger+=label("障壁 · 减伤 "+n(data.formula.barrierReduction)+"%",n(action.duration)+" 秒");
     if(board)board.innerHTML=factorBoard(st,data,action,r,stats);
     const gain=[1+r.percent,r.more*r.outgoing].filter(v=>v!==1);

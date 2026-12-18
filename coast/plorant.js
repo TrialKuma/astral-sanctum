@@ -662,7 +662,7 @@ globalThis.GrandeRegion = (() => {
     const stun=key==="fist";
     b.immuneUntil=t+5.4;
     if(stun)c.p.stunUntil=t+.58;else c.p.silenceUntil=t+1.35;
-    const label=stun?"眩晕 · 0.58 秒":"沉默 · 1.35 秒";
+    const label=stun?"眩晕 · 580 毫秒":"沉默 · 1350 毫秒";
     c.news(label);
     callout(c.p,c,label,stun?ochre:violet);
   }
@@ -832,7 +832,7 @@ globalThis.GrandeRegion = (() => {
     },
     status(m){
       const b=m.crystal;if(!b)return "";
-      if(b.exposed)return "核心 "+b.exposed.toFixed(1)+"秒 · 普攻 "+b.physical+"/3 · 术法 "+b.magic+"/3";
+      if(b.exposed)return "核心 "+Math.ceil(b.exposed)+"秒 · 普攻 "+b.physical+"/3 · 术法 "+b.magic+"/3";
       const text=[b.weak?"易伤":m.broken>0?"击溃":"晶壳 "+(4-b.stage)+"/4"];
       if(b.mist)text.push("驱雾 "+(5-b.mist)+"/5");
       if(b.resonance)text.push("共鸣 "+b.resonance+"/5");

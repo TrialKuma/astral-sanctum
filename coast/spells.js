@@ -55,7 +55,7 @@ function makeRift(){
   const index=id=>base.findIndex(sk=>sk.id===id);
   campaign?.cards(base,overrides);
   if(campaign){
-    rules.brokenBonus=["本技能对击溃目标额外增伤","%",0,10000];
+    rules.brokenBonus=["本技能击溃伤害加成","%",0,10000];
     rules.stars=["自带暴击星","★",0,10];
     rules.haste=["佩剑攻速","%",0,500];
     rules.interval[2]=0;rules.hits[0]="命中次数";rules.hits[3]=121;rules.radius[3]=35;rules.slow[3]=60;
@@ -312,8 +312,9 @@ function makeRift(){
     const attack=st.atkMult*(1+percent)*more;
     const defenseFactor=broken||action.ignoreDefense?1:1-defense;
     const element=hitElement(action,target),kind=affinityKind(element,target);
-    const elementFactor=elementRate(st,kind),breakFactor=broken?st.breakMult:1;
-    const punishFactor=broken?(1+(action.brokenBonus||0)/100)*(1+(action.extra?.exploit||0)/100):1;
+    const elementFactor=elementRate(st,kind);
+    const breakFactor=broken?st.breakMult+(action.brokenBonus||0)/100:1;
+    const punishFactor=broken?1+(action.extra?.exploit||0)/100:1;
     const critFactor=crit?st.critMult:1,superFactor=crit&&superCrit?st.sCritMult:1;
     const panel=base>0?(base+flat)*mult*attack:0;
     const raw=panel*defenseFactor*elementFactor*breakFactor*punishFactor*critFactor*superFactor;

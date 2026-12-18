@@ -9,8 +9,8 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     poise:"击溃力",critDamage:"暴击伤害",recovery:"施法后摇"};
   const icon=GrandeInsignia;
   const html=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-  const num=(v,d=2)=>Number.isFinite(v)?String(+v.toFixed(d)):"—";
-  const rate=v=>num(v*100,1)+"%";
+  const num=v=>Number.isFinite(v)?String(Math.round(v)):"—";
+  const rate=v=>num(v*100)+"%";
   const level=n=>`<span class="bp-level"${n>=10?" data-wide":""}>Lv.${num(n)}</span>`;
   const lock=`<svg class="bp-lock" viewBox="0 0 24 24" aria-hidden="true">
     <path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.5"/>
@@ -101,7 +101,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     if(details)return details;
     const sk=Rift.skills[i],s=g.state;
     return {id:sk.id||Grande.cardId?.(i),level:1,known:s.deck.includes(i)||!!s.unlockedSkills?.[i],
-      ...Rift.cardTotals(g.stats(),sk),stars:sk.stars||0,description:sk.description};
+      ...Rift.cardTotals(g.stats(),sk),shock:sk.shock,breakPower:sk.breakPower,stars:sk.stars||0,description:sk.description};
   }
   function pips(sk){
     const recipe=(sk.cost||[]).filter(k=>Object.hasOwn(Rift.colors,k)||k==="wild"||k==="prism");
@@ -121,12 +121,13 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     return `<span class="bp-face" aria-hidden="true" data-face="${i}" style="--focus:${focusY[c.id]??25}%">
       ${art}${pips(sk)}${seal||level(c.level)}
       <span class="bp-caption"><span class="bp-name">${icon.crest(sk.elements[0])}${title}</span>
-      <span class="bp-card-totals"><b title="总基础伤害">${icon.attribute("attack")}${num(c.totalDamage)}</b>
-        <b title="总击溃力">${icon.attribute("poise")}${num(c.totalBreakPower)}</b></span></span></span>`;
+      <span class="bp-card-totals">${icon.skillStats(c).map(({label,value})=>
+        `<b title="${label}">${icon.attribute(label)}${value}</b>`).join("")}</span></span></span>`;
   }
   function cardLabel(i,c){
     const sk=Rift.skills[i];
-    return `${Rift.elements[sk.elements[0]]}属性 ${html(sk.name)}，总基础伤害 ${num(c.totalDamage)}，总击溃力 ${num(c.totalBreakPower)}`;
+    const stats=icon.skillStats(c).map(({label,value})=>label+" "+value).join("，");
+    return `${Rift.elements[sk.elements[0]]}属性 ${html(sk.name)}，${stats}`;
   }
   function resetSelection(){
     selectedSlot=replacement=null;
@@ -255,9 +256,9 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
             <h3 id="bp-card-heading">${icon.crest(sk.elements[0])}${html(sk.name)}</h3>${level(c.level)}
             <span class="bp-marks">${shapeMark(sk)}</span>
           </div>
-          <p class="bp-sentence">${html(c.description)}</p>
+          <p class="bp-sentence">${icon.skillDescription(sk,c.description,"card")}</p>
           <dl class="bp-metrics">
-            ${metric("总基础伤害",num(c.totalDamage))}${metric("总击溃力",num(c.totalBreakPower))}
+            ${icon.skillStats(c).map(({label,value})=>metric(label,value)).join("")}
             ${metric("暴击",`${num(c.stars)} <span class="bp-star">★</span>`)}
             ${metric("耗珠",pips(sk))}
           </dl>
@@ -301,14 +302,14 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     const c=cardInfo(g,card),preview=g.upgradePreview(card);
     if(!preview)return;
     const next=c.level+1;
-    const stat=(name,key)=>`<div><dt>${icon.attribute(name)}${name}</dt>
-      <dd>${num(preview.current[key])}</dd><dd>${num(preview.next[key])}</dd></div>`;
+    const currentStats=icon.skillStats(preview.current,c.shock);
+    const nextStats=icon.skillStats(preview.next,c.shock);
     const training=c.extras.filter(e=>e.level===next&&!e.active).map(e=>
       `<p class="bp-training">${crest(e.id)}开启修习 · ${html(e.name)}</p>`).join("");
     const growth=`<dl class="bp-growth">
       <div><dt>等级</dt><dd>Lv.${c.level}</dd><dd>Lv.${next}</dd></div>
-      ${stat("总基础伤害","totalDamage")}
-      ${stat("总击溃力","totalBreakPower")}
+      ${currentStats.map(({label,value},i)=>`<div><dt>${icon.attribute(label)}${label}</dt>
+        <dd>${value}</dd><dd>${nextStats[i].value}</dd></div>`).join("")}
     </dl>${training}`;
     const skill=Rift.skills[card];
     ask(`${icon.crest(skill.elements[0])}${html(skill.name)}`,growth+costList(c.upgrade.costs),
@@ -331,9 +332,9 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
       ["魔力",[[st.startAtk||st.startHp||st.startMagic?"角色成长":"角色",magic.base],
         ...magic.flat.map(x=>[x.name===st.weapon.name?"武器":x.name,x.value])]],
       ["生存与行动",[["闪避率",st.evasion],["防御",st.defense],["格挡率",st.blockChance],
-        ["格挡减免",st.blockAmount],["全抗性",st.resist],["生命回复",st.regen," / 秒"],
+        ["格挡减免",st.blockAmount],["全抗性",st.resist],["生命回复",st.regen*2," / 2秒"],
         ["移动速度",st.moveSpeed," m/s"]]],
-      [html(arm.name),[["射程",st.range," m"],["攻击间隔",st.attackInterval," s"]]]
+      [html(arm.name),[["射程",st.range*100," cm"],["攻击间隔",st.attackInterval*1000," ms"]]]
     ];
     const rows=(group,label)=>group.filter(([,n])=>Number.isFinite(n)).map(([title,n,unit])=>
       metric(title,unit?num(n)+unit:rate(n),label==="魔力"?"magic":title)).join("");
@@ -488,6 +489,10 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   detail.addEventListener("cancel",e=>{e.preventDefault();back();});
   prompt.addEventListener("cancel",e=>{e.preventDefault();dismiss();});
   dialog.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&detail.querySelector(".skill-note:popover-open")){
+      event.stopPropagation();
+      return;
+    }
     if(editing&&event.key==="Escape"){
       event.preventDefault();event.stopPropagation();
       if(selectedSlot==null&&replacement==null)editing=false;
@@ -511,6 +516,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     }
     const b=e.target.closest("button");
     if(!b||b.disabled)return;
+    if(b.dataset.term)return;
     const q=b.dataset,g=getGame(),s=g.state;
     if(q.act==="dismiss"){dismiss();return;}
     if(q.act==="level-up"){

@@ -515,12 +515,17 @@ test("三道赤符各自贯穿整线，定身从最后一发重新计时，牵�
   advance(g,.45);assert.equal(a.rooted,0);assert.ok(a.z<z);
 });
 
-test("豪赌只在已击溃时独立追伤，13 m × 1.5 m 直线不引发旧灼烧",()=>{
+test("单发确认仅对已击溃目标加算击溃倍率，13 m × 1.5 m 直线不引发旧灼烧",()=>{
   const {g,s,sk,Rift,targets:[a,b,c,d],cast}=exercise("knibbs","N06",[[0,-3],[.74,-12.95],[.76,-3],[0,-13.1]]);
   b.broken=4;
   const plain=Rift.resolveDamage(g.stats(),sk,{defense:.5}),burst=Rift.resolveDamage(g.stats(),sk,{broken:true});
-  assert.equal(plain.punishFactor,1);assert.equal(burst.punishFactor,1.5);
-  assert.equal(burst.breakFactor,2);assert.equal(burst.raw,plain.panel*3);
+  assert.equal(sk.description,"造成火属性范围伤害且击溃时伤害提升。");
+  assert.equal(sk.brokenBonus,100);
+  assert.equal(plain.breakFactor,1);assert.equal(plain.punishFactor,1);
+  assert.equal(burst.breakFactor,3);assert.equal(burst.punishFactor,1);
+  assert.equal(burst.raw,plain.panel*3);
+  assert.equal(Rift.resolveDamage(g.stats(),{...sk,brokenBonus:50},{broken:true}).breakFactor,2.5);
+  assert.equal(Rift.resolveDamage({...g.stats(),breakMult:2.4},sk,{broken:true}).breakFactor,3.4);
   assert.ok(sk.breakPower<Rift.skills[2].breakPower);
   cast();advance(g,.19);
   assert.equal(1e6-a.hp,plain.damage);assert.equal(b.hp,1e6);
