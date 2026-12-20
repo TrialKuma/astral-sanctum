@@ -172,7 +172,8 @@ test("哈特蒙斯角色面板近览链接与无 region 独立预览页均识别
   for(const [attr,search] of [
     ["data-atelier","?"+href.split("?")[1]],
     ["data-atelier","?hero=haart"],
-    ["data-rehearsal","?hero=haart"]
+    ["data-rehearsal","?hero=haart"],
+    ["data-rehearsal","?hero=haart&region=plorant"]
   ]){
     const loaded=[];
     const sub={URLSearchParams,location:{search},localStorage:{getItem(){},setItem(){},removeItem(){}},
@@ -190,6 +191,7 @@ test("哈特蒙斯角色面板近览链接与无 region 独立预览页均识别
     vm.runInContext(readFileSync(join(__dirname,"..","coast","grande.js"),"utf8"),sub);
     assert.equal(sub.Grande.hero,"haart");
     assert.equal(sub.Grande.haart,true);
+    assert.equal(sub.Grande.home,"port","排练场仅载入港口及工会，不包含博洛伦的地图数据");
   }
 
   click({act:"stats"});
@@ -209,7 +211,7 @@ test("哈特蒙斯角色面板近览链接与无 region 独立预览页均识别
 });
 
 test("普通卡显示总击溃力，震荡卡按原技能系数显示整数百分比",()=>{
-  for(const [hero,normalId,shockId,coefficient] of [["knibbs","N01","N04",35],["ric","R01","R05",25],["haart","H01","H02",140]]){
+  for(const [hero,normalId,shockId,coefficient] of [["knibbs","N01","N04",35],["ric","R01","R05",25],["haart","H01","H02",160]]){
     const {env,detail,popup,click,game,body}=book(hero);
     const ni=env.Rift.index(normalId),si=env.Rift.index(shockId);
     click({card:String(ni)});

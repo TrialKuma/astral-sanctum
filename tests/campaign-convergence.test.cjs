@@ -412,14 +412,14 @@ test("元素狂热共鸣祭坛与古战试炼碑 / 大型净雾导魔塔独立�
   advance(g,.22);
   assert.equal(g.state.orbs.length,1);
 
-  // 2. 博洛伦大型净雾导魔塔：点亮前 mist -> 点亮后 11m 内永久 clear + 弱点伤害 +15%
+  // 2. 博洛伦大型净雾导魔塔：点亮前 mist -> 点亮后 11.5m 内永久 surge + 弱点伤害 +15%
   const tower=w.Coast.worldEvents.find(e=>e.id==="trial-plorant");
-  g.state.player.x=tower.x+6;g.state.player.z=tower.z; // 距离 6m <= 11m
+  g.state.player.x=tower.x+6;g.state.player.z=tower.z; // 距离 6m <= 11.5m
   assert.equal(g.stats().law,"mist");
   const weakBefore=g.stats().weakMult;
   const resTower=g.interactWorldEvent("trial-plorant");
   assert.ok(resTower.ok);
-  assert.equal(g.stats().law,"clear","周围 11m 永久转化为清朗净雾区");
+  assert.equal(g.stats().law,"surge","周围 11.5m 永久转化为魔素涌流增益区");
   assert.ok(Math.abs(g.stats().weakMult-(weakBefore+.15))<1e-6,"弱点伤害 +15%");
 
   // 3. 三座古战试炼碑：限时 35s 超时可重开，35s 内清完分别奖励 产珠率+5% / 击溃伤害+15% / 超暴击值+15

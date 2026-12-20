@@ -17,7 +17,7 @@ function keepVitals(m,nearest){
   return m===nearest||!!m.warn||m.aggressive||m.hp<m.maxHp||m.red>0||m.broken>0;
 }
 
-// Only interactive NPC labels look for a free slot. Health always follows the model.
+// Interactive labels clear the fixed controls. Health always follows the model.
 function clearPin(x,end,half,above,below,boxes,ceiling,bottom){
   let y=Math.min(bottom-below,end);
   const blocked=(b,y)=>Math.abs(x-b[0])<half+b[2]&&y+below>b[1]-b[3]&&y-above<b[1]+b[3];
@@ -48,12 +48,24 @@ function makeShoreHUD(view){
       const btn=by(id);btn.hidden=blocked||!a;
       if(btn.hidden)return;
       const pt=project(a,h);
-      const x=Math.min(w-32,Math.max(32,Math.round(pt.x)));
+      let x=Math.min(w-34,Math.max(34,Math.round(pt.x)));
       // World buttons stay above the crystal/anvil, clear of both lines of player HP.
       let y=Math.round(pt.y)-3;
       if(Math.abs(x-head.x)<80)y=Math.min(y,Math.floor(head.y)-39);
       for(const v of placed)if(Math.abs(x-v.x)<62&&Math.abs(y-v.y)<36)y=v.y-37;
-      y=Math.max(top+25,y);placed.push({x,y});
+      // If a row of buttons blocks the anvil, prefer a small lateral shift
+      // to placing its action on the opposite side of the character.
+      const pinY=y,pinX=x,bottom=layer.clientHeight;
+      y=clearPin(x,pinY,33,31,4,dock,top,bottom);
+      let distance=Math.abs(y-pinY);
+      if(distance>34)for(const offset of [-12,12,-28,28,-48,48]){
+        const next=pinX+offset;
+        if(next<34||next>w-34||Math.abs(offset)>=distance)continue;
+        const row=clearPin(next,pinY,33,31,4,dock,top,bottom);
+        const d=Math.hypot(offset,row-pinY);
+        if(d<distance){x=next;y=row;distance=d;}
+      }
+      placed.push({x,y});
       btn.style.transform="translate("+x+"px,"+y+"px) translate(-50%,-100%)";
       dock.push([x,y-15,33,15]);
     };
@@ -97,7 +109,7 @@ function makeShoreHUD(view){
   // countdown for a group that still has a living member.
   function clockFor(m,s){
     const a=m.site,left=s.cooldowns[a.id]-s.time;
-    if(!m.dead||m.member||m.awaitClear||m.comboDummy||!(left>0))return 0;
+    if(!m.dead||m.member||m.awaitClear||m.comboDummy||!Number.isFinite(left)||left<=0)return 0;
     if(!m.remaining&&a.respawn-left>=5)return 0;
     const p=s.player;
     if((a.x-p.x)**2+(a.z-p.z)**2>=28*28)return 0;
@@ -145,24 +157,39 @@ function makeShoreHUD(view){
   }
   // Cache actual button bounds in field coordinates. A single equipped skill
   // leaves the rest of the arc available to reward labels and damage numbers.
-  let lastDock="",zones=[];
+  let lastDock="",lastCard,zones=[];
+  const actions=[];
+  // Test a round key against a projected rectangle, ignoring grazes at the rim.
+  function covers(b,left,right,top,bottom){
+    const dx=Math.max(0,left-b.x,b.x-right),dy=Math.max(0,top-b.y,b.y-bottom);
+    return dx*dx+dy*dy<b.r*b.r*.72;
+  }
   function dockBounds(w,h){
-    const bar=by("skillbar"),roll=by("roll");
+    const bar=by("skillbar"),roll=by("roll"),basic=by("basic"),party=by("field-party"),talk=by("speak");
     const quest=by("quest"),route=by("bearing"),resonate=by("resonate-use");
-    const key=[w,h,bar.dataset.equipped,quest.hidden,quest.textContent,
+    const key=[w,h,bar.dataset.loadout,party.childElementCount,talk.hidden,talk.textContent,quest.hidden,quest.textContent,
       route.hidden,route.textContent,resonate.hidden,resonate.textContent].join("/");
-    if(key===lastDock)return zones;
+    if(key===lastDock&&bar.firstElementChild===lastCard)return zones;
+    lastCard=bar.firstElementChild;
+    actions.length=0;
     const frame=layer.getBoundingClientRect();
     const controls=[...bar.querySelectorAll("button:not([hidden])")];
-    controls.push(roll,by("build-open"),by("open-settings"),by("show-map"));
+    controls.push(basic,roll,by("build-open"),by("open-settings"),by("show-map"));
+    if(party.childElementCount)controls.push(party);
+    if(!talk.hidden)controls.push(talk);
     for(const el of [quest,route,resonate])if(!el.hidden)controls.push(el);
     zones=[];
     for(const el of controls){
       const box=el.getBoundingClientRect();
-      if(box.width)zones.push([box.left-frame.left+box.width/2,box.top-frame.top+box.height/2,
-        box.width/2+3,box.height/2+(el===roll?0:10)]);
+      if(!box.width)continue;
+      // A skill has a cost above the icon, but no label below it.
+      const pip=el.dataset.skill!=null?box.height*.12:0;
+      const action=pip>0||el===roll||el===basic;
+      const x=box.left-frame.left+box.width/2,y=box.top-frame.top+box.height/2;
+      zones.push([x,y-pip/2,box.width/2+3,(box.height+pip)/2+(action?0:10)]);
+      if(action)actions.push({el,x,y,r:box.width/2,overlap:false});
     }
-    if(controls.length===zones.length)lastDock=key;
+    lastDock=controls.length===zones.length?key:"";
     return zones;
   }
   const head={rat:1.1,thug:2.15,hound:1.72,clock:2.25,guard:2.48,rift:2.47,crate:1.73,barrel:1.6,amethyst:1.74,lamp:3.14,canister:1.85,stag:3.02,crab:1.88,bellcrab:2.15,ray:2.1,brute:2.87,snail:2.03,keeper:3.5,skipper:2.7,warden:3.97,tree:3.77,crystal:2.35};
@@ -208,7 +235,7 @@ function makeShoreHUD(view){
   function nextStop(game,seen,w,h){
     if(nearby)nearby.hidden=true;
     const {player:p,mobs,guide,aim,fallenAt}=game.state;
-    if(!window.Grande||w>=h||seen.size||guide||aim||fallenAt!=null||game.inCombat())return;
+    if(!window.Grande||w>=h||seen.size||guide||aim||fallenAt!=null||game.inCombat()||game.state.court?.inside)return;
     const area=game.zone();
     let best,range=Infinity;
     for(const m of mobs){
@@ -251,14 +278,20 @@ function makeShoreHUD(view){
     const line=spell?.shape==="line"?{...Rift.aim(spell,p,s.aim.x,s.aim.z),x:p.x,z:p.z}:null;
     const top=tiny?29:h<500?41:56;
     const height=Math.max(18,foot.y-project(p,2.78).y);
-    const px=view.screenPoint(p.x+1,view.ground(p.x,p.z),p.z).x-foot.x;
+    const right=view.groundVector(1,0);
+    const px=view.screenPoint(p.x+right.x,view.ground(p.x,p.z),p.z+right.z).x-foot.x;
     const dock=dockBounds(w,h).slice();
+    for(const button of actions)button.overlap=false;
     dock.push([anchor.x,anchor.y-12,50,16]);
     landmarks(game,top,dock,anchor,w);
     const body=[foot.x,foot.y-height/2,Math.max(19,px*.86),height/2+6];
     const rectangles=[...dock,body];
     const clocks=new Map();
+    const inside=s.court?.inside;
     for(const m of s.mobs){
+      // Resource labels on the road outside should not show through the
+      // walls of the gallery. Keep combatants, including pursuers, visible.
+      if(inside&&m.site.resource&&!s.court.contains(m))continue;
       if(m.dead){
         const left=clockFor(m,s);
         if(left)clocks.set(m,left);
@@ -359,6 +392,21 @@ function makeShoreHUD(view){
       el.classList.toggle("protected",!!priority);
       track(el,x,end);
       rectangles.push([x-left,end+(below-above)*.5,half+left,(above+below)*.5]);seen.add(m);
+      // Keep touch targets fixed. Only fade a key if it actually covers an
+      // opponent, its health rail or its attack warning. Ignore scenery.
+      if(!a.resource){
+        const radius=Math.max(10,px*(a.size||1)*.85);
+        let feet;
+        for(const b of actions){
+          if(b.overlap||Math.abs(b.x-x)>b.r+Math.max(half+left*2,radius))continue;
+          if(priority&&covers(b,x-half-left*2,x+half,end-rail*.6,end+(info?16:0))){
+            b.overlap=true;
+          }else if(b.y+b.r>=pt.y){
+            feet??=project(m,0);
+            b.overlap=covers(b,x-radius,x+radius,pt.y,feet.y);
+          }
+        }
+      }
       if(m===target){
         // Reserve the target silhouette and impact point before laying out
         // neighbouring loot. In close view a crystal can otherwise obscure
@@ -368,6 +416,7 @@ function makeShoreHUD(view){
       }
     }
     for(const [m,t] of pins)if(!seen.has(m)){t.node.remove();pins.delete(m);}
+    for(const b of actions)b.el.classList.toggle("over-enemy",b.overlap);
     drawClocks(clocks,rectangles,body,w,h,top);
     nextStop(game,seen,w,h);
     // Pack floating numbers last. Retain the last collision-free lane while

@@ -432,14 +432,14 @@
     const [lilac,white,indigo,warm]=tint("#efdaff","#fff2de","#a5caff","#ffe3a9");
     const [plum,chalk,carbon]=tint("#9172ae","#a1b6c5","#6d567f");
     // Drape the ward over the same sampled terrain used for movement.
-    const vertices=[];
+    const vertices=[],wardRadius=r.lampRadius||7.5;
     for(const l of r.lamps){
       function edge(i,radius){
         const angle=i*Math.PI/32,x=l.x+radius*Math.sin(angle),z=l.z+radius*Math.cos(angle);
         return [x,r.height(x,z)+.086,z];
       }
       for(let i=0;i<64;i++){
-        const a=edge(i,6.5),b=edge(i+1,6.5),c=edge(i,6.38),d=edge(i+1,6.38);
+        const a=edge(i,wardRadius),b=edge(i+1,wardRadius),c=edge(i,wardRadius-.12),d=edge(i+1,wardRadius-.12);
         vertices.push(...a,...b,...c,...c,...b,...d);
       }
     }
@@ -455,7 +455,7 @@
       clock.value=t;
       const x=p.x-r.x,z=p.z-r.z;
       wards.visible=!atlas;
-      const low=r.depth(x,z),high=r.fieldLaw(p)==="clear"?1:r.terrace(x,z),market=fade(68,22,hypot(x,z+8));
+      const law=r.fieldLaw(p,s),low=r.depth(x,z),high=law==="surge"||law==="clear"?1:r.terrace(x,z),market=fade(68,22,hypot(x,z+8));
       const distance=camera.position.distanceTo(focus);
       fog.color.copy(mist).lerp(fair,market*.78).lerp(sky,high).lerp(night,low);
       fog.near=max(0,distance-11+high*18+market*3);

@@ -201,11 +201,12 @@ test("Regional daily growth, all three local card carriers and the gate reward r
       assert.ok((a.elite?a.amount===0:a.amount>0)&&Number.isSafeInteger(a.amount),a.id);
       sum[a.loot]=(sum[a.loot]||0)+a.amount*a.charges;
     }
-    for(const [key,value] of Object.entries({salt:140,bud:160,mana:430,focus:110,keen:6,dodge:12,guard:8,resist:8,swift:2,dew:20})){
+    for(const [key,value] of Object.entries({salt:206,bud:252,mana:640,focus:236,dew:20})){
       assert.equal(sum[key],value,key+" has "+sum[key]);
       s.bag[key]+=sum[key];
     }
-    assert.equal(g.stats().maxHp-base.maxHp,800);
+    for(const sec of ["keen","dodge","guard","resist","swift"])assert.equal(sum[sec],undefined,sec);
+    assert.equal(g.stats().maxHp-base.maxHp,1260);
   }
 });
 

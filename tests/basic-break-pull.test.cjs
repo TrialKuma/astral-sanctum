@@ -43,6 +43,49 @@ test("尼布斯 · 直感左轮 100% 攻 / 90% 击溃 / 0% 魔力，聚爆弹取
   close(fire.panel,55);assert.equal(fire.damage,28);
   assert.equal(Rift.resolveDamage(st,n,{defense,broken:true}).damage,110);
 });
+test("点按空挥 · 三人和领域左轮按当前面向走完整前摇，消耗同一攻速，不结算命中",()=>{
+  for(const hero of ["knibbs","ric","haart","domain"]){
+    const {g,s,p,run}=newRun(hero==="domain"?"ric":hero,hero==="haart"?"plorant":"");
+    if(hero==="domain")p.territory=p.domain={x:p.x,z:p.z,radius:6,until:8};
+    p.dirX=.8;p.dirZ=-.6;
+    const w=g.stats(),orbs=[...s.orbs],hp=s.mobs.map(m=>m.hp);
+    assert.equal(g.target(),null,hero);
+    assert.ok(g.canBasic()&&g.basic(),hero);
+    assert.equal(g.basic(),false);
+    close(p.shotCd,w.attackInterval);
+    const a=p.swing;
+    assert.ok(a.pending&&!a.to);close(a.ux,.8);close(a.uz,-.6);
+    run(Math.ceil(a.delay*60)+1);
+    assert.equal(a.connected,false);assert.ok(!a.pending);
+    const e=s.effects.find(e=>e.miss);
+    assert.equal(e?.kind,hero==="ric"?"blade":"pulse");
+    if(hero==="domain")assert.equal(e.trick.nodes.length,2);
+    if(hero==="knibbs")assert.equal(e.path,"hitscan");
+    assert.equal(s.bolts.length,0);
+    assert.ok(!s.hitstop&&!g.basic());
+    run(70);
+    assert.equal(p.swing,a);assert.ok(g.canBasic());
+    assert.deepEqual(s.mobs.map(m=>m.hp),hp);
+    assert.deepEqual([...s.orbs],orbs);
+    assert.ok(!g.inCombat());
+  }
+});
+test("普攻键沿用自动索敌和攻击间隔，不打断瞄准、翻滚和暂停状态",()=>{
+  const {g,s,p,at,run}=newRun(),m=at("dock-stag");
+  Object.assign(p,{x:m.x,z:m.z+2});
+  assert.equal(g.target(),m);
+  s.running=false;assert.equal(g.basic(),false);s.running=true;
+  s.aim={};assert.equal(g.basic(),false);s.aim=null;
+  p.roll=.1;assert.equal(g.basic(),false);p.roll=0;
+  p.stunUntil=.1;assert.equal(g.basic(),false);p.stunUntil=0;
+  assert.equal(g.basic(),true);const first=p.swing;
+  assert.equal(first.to,m);
+  for(let i=0;i<Math.floor(first.period*60)-1;i++){run(1);assert.equal(g.basic(),false);}
+  assert.ok(first.connected&&m.hp<m.maxHp);assert.equal(p.swing,first);
+  run(3);
+  assert.notEqual(p.swing,first);assert.ok(!p.swing.manual);
+  assert.ok(p.swing.at>=first.period-1e-6);
+});
 test("染满依然减伤，连放两次聚爆弹也不破韧，未命中的同组目标不进战",()=>{
   const {g,s,p,run,at,use}=newRun(),m=at("sand-pack",1),rest=m.group.filter(t=>t!==m);
   Object.assign(p,{x:-131.99,z:282.35});

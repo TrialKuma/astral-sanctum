@@ -84,6 +84,20 @@
     }catch{}
     detail=[requested,preferred].find(q=>q==="full"||q==="light")||(desktop?"full":"light");
     game=Expedition.create();
+    const visit=new URLSearchParams(location.search).get("visit");
+    if(Grande.run&&Grande.kit&&game.state.court&&["meridian","meridian-wide","meridian-robe","meridian-book","meridian-duty"].includes(visit)){
+      const {court,player}=game.state;
+      const portrait=visit==="meridian-robe";
+      // The walking entrance starts on the road, before the reveal.
+      const startZ=portrait?27.8:visit==="meridian-wide"?30.5:38.8;
+      if(visit==="meridian-duty"){
+        Object.assign(player,{x:court.X+1,z:court.Z+7.2,dirX:.55,dirZ:-.835});
+      }else if(visit==="meridian-book"){
+        const yaw=-134*Math.PI/180;
+        Object.assign(player,{x:court.X+15.18,z:court.Z+6.95,dirX:-Math.sin(yaw),dirZ:-Math.cos(yaw)});
+      }else Object.assign(player,{x:court.X,z:court.Z+startZ,dirX:0,dirZ:portrait?1:-1});
+      court.sync();
+    }
     updateRegion();
     const zoneName=Coast.byId.get(game.zone()).name;
     const loading=by("loading"),started=performance.now();
@@ -94,7 +108,6 @@
     };
     const guild=guildModels(window.RiftFileThree,detail),inland=game.zone()==="guild";
     // Location links use only the separate preview save, never a campaign slot.
-    const visit=new URLSearchParams(location.search).get("visit");
     if(inland&&Grande.run&&Grande.kit&&visit){
       const named={tavern:Grande.plan.camp,gate:[159,114],mill:[-210,166],hall:[107,-81],
         market:[-67,18],workshop:[134,-10],inn:[322,77],room:[36,81],tower:[-64,-54]};
@@ -112,11 +125,13 @@
       }
     }
     const arrival=globalThis.GrandeWorld?GrandeWorld.get(game.zone()):region;
+    const meridian=globalThis.createGuildMeridian?.(window.RiftFileThree,guild,detail);
     const [library,landscape]=await Promise.all([loadCoastLibrary(true,true,detail,inland||!!arrival),prepareScenery(),
       arrival?.prepare?.(window.RiftFileThree,detail,game),
+      meridian?.preload(game.state.player),
       inland?guild.prepare(GrandeCity.modelsNear(game.state.player.x-Grande.guildX,game.state.player.z,visit?69:22,visit?100:34)):null]);
     if(typeof CoastPacket==="function")CoastPacket.progress=null;
-    library.guild=guild;library.arrival=arrival;
+    library.guild=guild;library.arrival=arrival;library.meridian=meridian;
     performance.mark("grande-assets-ready");
     by("loading").textContent="正在绘制"+zoneName+"…";
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -140,6 +155,7 @@
   let selected = Coast.district(p.x, p.z).id, atlas = false, stick = null, cardPointer = null, msgUntil = 0, bannerUntil = 0, uiAt = 0;
   const keys = new Set();
   const runCamera=by("run-camera");
+  if(view.closeUp)runCamera.firstChild.textContent="切到远景 ";
   runCamera.hidden=false;
   function changeDistance(delta){
     if(gmUI?.isOpen)return;
@@ -155,8 +171,70 @@
     if(atlas){chartZoom(Math.sign(-e.deltaY)*.24);return;}
     changeDistance(Math.max(-.32,Math.min(.32,e.deltaY*(e.deltaMode ? .05 : .002))));
   },{passive:false});
-  const rollButton=by("roll");
+  const rollButton=by("roll"),basicButton=by("basic"),mapButton=by("show-map");
+  let orbit=null,weaponArt="";
+  // A mouse can grab the whole playfield with its secondary button. Touch
+  // and primary drags still use the compass and its neighbouring area.
+  // Each pointer owns its gesture until release, even if it crosses the HUD.
+  const rightDrag=e=>e.pointerType==="mouse"&&e.button===2;
+  function inLookArea(e,bounds){
+    const x=e.clientX-bounds.left,y=e.clientY-bounds.top;
+    const {width:w,height:h}=bounds;
+    if(document.body.classList.contains("court-scope"))return y<h*.77||x>w*.48;
+    if(w>h)return x>=w*.55&&y<h*.51;
+    const compass=mapButton.getBoundingClientRect();
+    return x>=Math.max(w*.47,w-compass.width*2.2)&&y<Math.min(h*.5,compass.bottom-bounds.top+compass.height*1.2);
+  }
+  function startOrbit(e,box){
+    const secondary=rightDrag(e);
+    if(orbit||(!s.running&&!atlas)||gmUI?.isOpen||fallen)return;
+    if(e.button!==0&&(!secondary||atlas))return;
+    if(secondary)e.preventDefault();
+    orbit={id:e.pointerId,owner:e.currentTarget,secondary,x:e.clientX,y:e.clientY,turned:0,dragged:false,
+      rate:Math.PI/Math.max(196,Math.min(440,.74*Math.min(box.width,box.height)))};
+    orbit.owner.setPointerCapture(orbit.id);
+  }
+  function turn(e){
+    const o=orbit;
+    if(!o||o.id!==e.pointerId)return;
+    // With another mouse button held, releasing the right button sends
+    // pointermove instead of pointerup. Stop at that release as well.
+    if(o.secondary&&e.type==="pointermove"&&!(e.buttons&2)){endOrbit();return;}
+    const dx=e.clientX-o.x;
+    if(!o.dragged){
+      if(Math.hypot(dx,e.clientY-o.y)<7)return;
+      o.dragged=true;
+      if(!atlas)document.body.classList.add("turning");
+    }
+    if(atlas)return;
+    const pixels=Math.sign(dx)*Math.max(0,Math.abs(dx)-6);
+    if(o.turned===pixels)return;
+    view.orbit((o.turned-pixels)*o.rate,p);
+    o.turned=pixels;
+    // A stationary second finger emits no move events as the camera turns.
+    keyVector();
+    if(s.aim&&!s.aim.cancel&&cardPointer?.gain)projectAim(cardPointer.gain);
+  }
+  function endOrbit(e){
+    if(!orbit||e&&orbit.id!==e.pointerId)return;
+    if(e?.type==="pointerup")turn(e);
+    const {owner,id,dragged,secondary}=orbit;
+    orbit=null;
+    document.body.classList.remove("turning");
+    if(owner.hasPointerCapture(id))owner.releasePointerCapture(id);
+    // Chrome can suppress the synthetic click immediately following a swipe.
+    if(e?.type==="pointerup"&&owner===mapButton&&!secondary&&!dragged)setMode(!atlas);
+  }
+  mapButton.addEventListener("pointerdown",e=>startOrbit(e,canvas.getBoundingClientRect()));
+  for(const surface of [canvas,mapButton]){
+    surface.addEventListener("contextmenu",e=>{
+      if(e.button===2&&e.pointerType!=="touch"&&!atlas&&s.running&&!gmUI?.isOpen)e.preventDefault();
+    });
+    surface.addEventListener("pointermove",turn);
+    for(const type of ["pointerup","pointercancel","lostpointercapture"])surface.addEventListener(type,endOrbit);
+  }
   function clearInput() {
+    endOrbit();
     keys.clear();
     if (stick && canvas.hasPointerCapture(stick.id)) canvas.releasePointerCapture(stick.id);
     cancelAim();
@@ -239,8 +317,8 @@
     clearInput();atlas=openAtlas;s.running=!openAtlas&&!gmUI?.isOpen;
     document.body.classList.toggle("atlas",openAtlas);
     by("show-map").setAttribute("aria-expanded",String(openAtlas));
-    by("show-map").setAttribute("aria-label",openAtlas?"返回猎场":"打开地图");
-    by("show-map").title=openAtlas?"返回猎场 (M)":"打开地图 (M)";
+    mapButton.setAttribute("aria-label",openAtlas?"返回猎场":"打开地图，左右拖动转动镜头");
+    mapButton.title=openAtlas?"返回猎场 (M)":"打开地图 (M) · 左右拖动转动镜头";
     document.body.classList.toggle("playing",!openAtlas);
     document.body.classList.toggle("port-atlas",openAtlas&&local);
     view.resize();
@@ -258,7 +336,7 @@
   by("depart").onclick=()=>{
     if(!s.localAtlas&&game.warpToZone(selected))setMode(false);
   };
-  by("show-map").onclick = () => setMode(!atlas);
+  mapButton.onclick=e=>{if(!e.detail&&!e.pointerType)setMode(!atlas);};
   by("beacon-use").onclick=()=>{if(s.running&&!s.travel&&!game.inCombat())setMode(true);};
   by("forge-use").onclick=()=>{if(s.running&&!s.travel&&game.nearForge()&&!game.inCombat())build.open("forge");};
   by("resonate-use").onclick=()=>{
@@ -286,22 +364,36 @@
       location.assign(url);
     }
   });
-  function updateRoll(){
+  function updateActions(){
+    const stats=game.stats(),id=stats.weapon.trick?"wand":s.weapon;
+    const key=Grande.hero+"-"+id;
+    if(key!==weaponArt){
+      weaponArt=key;
+      basicButton.innerHTML=TideMarks.weapon(id);
+      basicButton.title="普攻 · "+stats.weapon.name+" (J)";
+    }
+    basicButton.setAttribute("aria-disabled",String(!game.canBasic()));
+    basicButton.style.setProperty("--recovery",Math.min(1,p.shotCd/(p.swing?.period||stats.attackInterval||1))*360+"deg");
     const cd=Math.max(0,p.rollCd);
     const locked=cd>0||!!p.roll||p.stunUntil>s.time||!!s.travel||!!s.aim;
     rollButton.setAttribute("aria-disabled",String(locked));
     rollButton.firstElementChild.textContent=cd>0?Math.ceil(cd):"";
-    rollButton.style.setProperty("--cooldown",(360*cd/(game.stats().rollCooldown||1))+"deg");
+    rollButton.style.setProperty("--cooldown",(360*cd/(stats.rollCooldown||1))+"deg");
   }
   function requestRoll(){
-    if(!cardPointer&&!atlas&&s.running&&game.roll())updateRoll();
+    if(!cardPointer&&!atlas&&s.running&&game.roll())updateActions();
   }
-  // Fire on touch-down, including when the other thumb is holding the stick.
-  rollButton.addEventListener("pointerdown",e=>{
-    if(e.button!==0)return;
-    e.preventDefault();requestRoll();
-  });
-  rollButton.addEventListener("click",e=>{if(!e.detail&&!e.pointerType)requestRoll();});
+  function requestBasic(){
+    if(!cardPointer&&!atlas&&game.basic())updateActions();
+  }
+  // One action on touch-down, including while walking with the other thumb.
+  for(const [button,act] of [[basicButton,requestBasic],[rollButton,requestRoll]]){
+    button.addEventListener("pointerdown",e=>{
+      if(e.button!==0)return;
+      e.preventDefault();act();
+    });
+    button.addEventListener("click",e=>{if(!e.detail&&!e.pointerType)act();});
+  }
 
   const resetLabel="重置进度",resetView=by("reset-view");
   const choices=resetView.querySelectorAll("[data-reset]");
@@ -344,14 +436,19 @@
     node.innerHTML=TideMarks.crest(sk.elements[0]);
     node.append(sk.name);
   }
-  // Cards stay mounted during a gesture, including a kill that opens another slot.
+  function paintSkill(button){
+    const i=+button.dataset.skill,sk=Rift.skills[i];
+    // The rim represents the attack element. Pips always represent its cost.
+    button.style.setProperty("--skill-color",Rift.colors[sk.elements[0]]||sk.tint);
+    button.innerHTML=`${TideMarks.portrait(i)}
+      <span class="sk-cost" data-cost="${sk.cost.length}">${orbPips(sk.cost)}</span>`;
+  }
+  // Keep each pointer's button mounted even if a kill opens another slot.
   function mountCards(){
     by("skillbar").replaceChildren(...Rift.order.map(i=>{
-      const sk=Rift.skills[i],btn=document.createElement("button");
-      btn.className="skill";btn.hidden=true;btn.dataset.skill=i;btn.style.setProperty("--skill-color",sk.tint);
-      btn.innerHTML=`${TideMarks.portrait(i)}
-        <span class="sk-cost" data-cost="${sk.cost.length}">${orbPips(sk.cost)}</span><b class="sk-name"></b>`;
-      skillTitle(btn.querySelector(".sk-name"),sk);
+      const btn=document.createElement("button");
+      btn.className="skill";btn.hidden=true;btn.dataset.skill=i;
+      paintSkill(btn);
       return btn;
     }));
   }
@@ -379,11 +476,7 @@
         Object.assign(initialProfile,patch);
         if(!CoastTuning.save(initialProfile))stored=false;
       }
-      for(const el of bar.querySelectorAll("[data-skill]")){
-        const sk=Rift.skills[+el.dataset.skill],row=el.querySelector(".sk-cost");
-        skillTitle(el.querySelector(".sk-name"),sk);
-        row.dataset.cost=sk.cost.length;row.innerHTML=orbPips(sk.cost);
-      }
+      bar.querySelectorAll("[data-skill]").forEach(paintSkill);
       lastInventory=null;
       if(practice){
         if(buildView.open)buildView.close();
@@ -434,6 +527,7 @@
       return;
     }
     if(k==="f"&&!atlas&&!game.gm&&!lab.isOpen&&!buildView.open){story.talk();return;}
+    if(k==="escape"&&view.exitFacility?.()){e.preventDefault();return;}
     if(lab.isOpen){if(k==="f3")e.preventDefault();return;}
     if(k==="f3"){e.preventDefault();if(!e.repeat)lab.open(buildView.open?build.selection():undefined);return;}
     if(buildView.open){
@@ -451,6 +545,7 @@
     if (k === "m" || k === "escape") { e.preventDefault(); if (!e.repeat) setMode(!atlas); return; }
     if (atlas) return;
     if (k === "v") { e.preventDefault();if(!e.repeat)changeDistance(0);return; }
+    if(k==="j"){e.preventDefault();if(!e.repeat)requestBasic();return;}
     if(k===" "&&e.target.closest?.("summary,a"))return;
     if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
       e.preventDefault();
@@ -465,13 +560,16 @@
   window.addEventListener("blur", clearInput);
 
   canvas.addEventListener("pointerdown", e => {
-    if (gmUI?.isOpen || atlas || stick || e.button !== 0) return;
+    if(gmUI?.isOpen||atlas||!s.running)return;
+    const r=canvas.getBoundingClientRect();
+    if(rightDrag(e)||inLookArea(e,r)){startOrbit(e,r);return;}
+    if(e.button!==0)return;
+    if(stick)return;
     stick = { id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dz:0,
       flick:Rift.flick(e.clientX,e.clientY,e.timeStamp,{ms:CoastBalance.live.motion.flickTime,pixels:CoastBalance.live.motion.flickDistance}) };
     canvas.setPointerCapture(e.pointerId);
     const j = by("joystick");
     j.style.display = "block";
-    const r=canvas.getBoundingClientRect();
     j.style.left = stick.x-r.left + "px";
     j.style.top = stick.y-r.top + "px";
     j.firstElementChild.style.transform = "";
@@ -533,6 +631,7 @@
   }
   function hideAim(){
     pad.hidden=cancel.hidden=true;
+    cancel.style.removeProperty("--lift");
     cancel.classList.remove("inside");document.body.classList.remove("aiming","cancelling");
   }
   function cancelAim(e){
@@ -582,23 +681,37 @@
       pad.style.width=(a.radius*2)+"px";
       a.project=view.groundScale();
       a.bottom=surface.bottom-a.y;
+      a.right=surface.right-a.x;
       pad.style.left=a.x-surface.left+"px";pad.style.top=a.y-surface.top+"px";
       document.body.classList.add("aiming");
-      const r=cancel.getBoundingClientRect();
-      a.center={x:r.left+r.width/2,y:r.top+r.height/2,r:r.width/2};
+      // Keep full-range drags out of the cancel button. Lift only as far
+      // as this finger needs, then freeze both the target and its hit area.
+      const box=cancel.getBoundingClientRect(),r=box.width/2;
+      const x=box.left+r,y=box.top+r;
+      const clear=a.radius+pad.firstElementChild.offsetWidth/2+r+5;
+      const rise=Math.sqrt(Math.max(0,clear**2-(x-a.x)**2));
+      const lift=Math.max(0,Math.min(box.top-surface.top-6,rise-(a.y-y)));
+      cancel.style.setProperty("--lift",lift+"px");
+      a.center={x,y:y-lift,r};
     }
     if(!s.aim){cancelAim();return;}
     const c=a.center;
     const inside=Math.hypot(e.clientX-c.x,e.clientY-c.y)<=c.r*(s.aim.cancel?1.12:1);
     s.aim.cancel=inside;cancel.classList.toggle("inside",inside);
     document.body.classList.toggle("cancelling",inside);
-    const ratio=Math.min(1,a.radius/(d||1));
+    // The lowest and rightmost keys can sit closer to the edge than a full
+    // drag. Use the available distance along the finger's actual direction.
+    const start=CoastBalance.live.motion.aimStart+2;
+    const radius=Math.min(a.radius,
+      dz>0?Math.max(start,a.bottom-6)*d/dz:Infinity,
+      dx>0?Math.max(start,a.right-6)*d/dx:Infinity);
+    const ratio=Math.min(1,radius/(d||1));
     pad.firstElementChild.style.transform="translate("+dx*ratio+"px,"+dz*ratio+"px)";
-    // Preserve direction in the inner dead zone. On a bottom-row card
-    // there can be less than a thumb's travel left below the touch point.
     if(d<6||inside)return;
-    const radius=dz>0?Math.min(a.radius,Math.max(30,a.bottom-6)*d/dz):a.radius;
-    const gain=Rift.drag(dx,dz,radius,a.project);
+    a.gain=Rift.drag(dx,dz,radius,a.project);
+    projectAim(a.gain);
+  }
+  function projectAim(gain){
     const v=view.groundVector(gain.x,gain.z);
     game.aimVector(v.x,v.z);
   }
@@ -645,7 +758,7 @@
     const stock=game.counts();
     by("play-hud").dataset.slots=s.slots;
     by("play-hud").style.setProperty("--cap",String(s.orbCapacity));
-    bar.dataset.equipped=s.deck.length;
+    bar.dataset.loadout=s.deck.join(",");
     const beads=by("beads"),slots=game.orbSlots(),ordered=slots.map(i=>s.orbs[i]);
     const gained=orbSerial>=0&&s.orbSerial>orbSerial;
     beads.innerHTML=orbPips(ordered.concat(Array(s.orbCapacity-slots.length).fill("empty")));
@@ -685,11 +798,11 @@
     renderParty();
     if(!orbInfo.hidden)renderOrbOdds();
     renderDeck();
-    updateRoll();
+    updateActions();
     const badge=by("field-law"),law=game.stats().law;
     const frenzyLeft=s.frenzyUntil>s.time?Math.ceil(s.frenzyUntil-s.time):0;
     const trialLeft=s.activeEvent?.endsAt>s.time?Math.ceil(s.activeEvent.endsAt-s.time):0;
-    const text=[({mist:"✦ 紫雾",clear:"✧ 净雾",wet:"≋ 潮湿"})[law],
+    const text=[({surge:"✦ 魔素涌流",clear:"✦ 魔素涌流",mist:"✧ 紫雾",wet:"≋ 潮湿"})[law],
       frenzyLeft?`✦ 狂热 ${frenzyLeft}s`:"",
       trialLeft?`⚔ 试炼 ${trialLeft}s`:"",
       p.domain?"诡弹 "+Math.ceil(p.domain.until-s.time):Grande.ric&&p.hasteTime>0?"寒渊 "+Math.ceil(p.hasteTime):s.tide?"逆流":""].filter(Boolean).join(" · ");
@@ -759,7 +872,7 @@
     lab=makeEditor();
     initialProfile=CoastTuning.load();
     lastInventory=null;orbSerial=-1;shownZone=null;
-    renderParty();renderDeck();updateRoll();updateRegion();
+    renderParty();renderDeck();updateActions();updateRegion();
     uiAt=0;gmRedraw=true;
   }
   async function selectHero(id,freePlay=false){
@@ -870,12 +983,8 @@
     if(buildView.open)build.refresh();
     if(gmUI?.isOpen)gmUI.refresh();
     if(atlas&&!s.localAtlas)selectZone(selected);
-    for(const el of bar.querySelectorAll("[data-skill]")){
-      const sk=Rift.skills[+el.dataset.skill],row=el.querySelector(".sk-cost");
-      el.style.setProperty("--skill-color",sk.tint);skillTitle(el.querySelector(".sk-name"),sk);
-      row.dataset.cost=sk.cost.length;row.innerHTML=orbPips(sk.cost);
-    }
-    lastInventory=null;renderDeck();updateRoll();
+    bar.querySelectorAll("[data-skill]").forEach(paintSkill);
+    lastInventory=null;renderDeck();updateActions();
     uiAt=0;gmRedraw=true;
   }});
   by("open-gm").onclick=()=>{settings.close();openGM();};

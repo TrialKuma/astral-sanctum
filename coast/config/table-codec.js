@@ -367,7 +367,7 @@ function makeCoastTables(){
     if(r.status==="slow"||r.status==="root")result.slow=r.statusTime;
     if(r.status!=="slow"&&r.status!=="root")delete result.slowSpeed;
     for(const k of ["radius","angle","speed","width","duration","pull","haste","push","brokenBonus","critChanceBonus"])if(!result[k])delete result[k];
-    const tint={fire:"#ff8a3d",ice:"#84e5ff",wind:"#76efbf",earth:"#fbc167",dark:"#b88aff"};
+    const tint={fire:"#ff8a3d",ice:"#84e5ff",wind:"#76efbf",earth:"#fbc167",dark:"#b88aff",light:"#ffe28a"};
     result.tint=({N04:"#ffb340",N05:"#edb965",N06:"#ff804c",N07:"#ffc284",R03:"#ff753e",R04:"#da97ff",R05:"#99bcff",R06:"#af77ff"})[r.id]||tint[result.elements[0]];
     return result;
   }

@@ -39,7 +39,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   ];
   const heroes=["knibbs","ric"];
   const hero=haart?"haart":heroes.includes(fromURL)?fromURL:"knibbs";
-  const ric=hero==="ric",home=region?.id||(haart?"plorant":ric?"guild":"port");
+  const ric=hero==="ric",home=region?.id||(haart&&!rehearsal?"plorant":ric?"guild":"port");
   const gate=joined?(haart?"pl-giant":ric?"rift":"chime"):region?.gate||(ric?"rift":"chime");
   const title=roster.find(r=>r.id===hero).name;
   const primary=ric?"blade":"wand";
@@ -217,31 +217,31 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
       ["cantor",15,56,"mana",3],["edge",49,33,"focus",2],["cut",-51,8,"focus",2],
       ["lily",-100,9,"mana",3],["coast",103,22,"mana",3],["quay",145,-15,"focus",2],
       ["wheat",-120,-50,"focus",2],["mill",-107,-68,"mana",3],
-      ["shale",-65,-117,"resist",12],["scree",-27,-125,"guard",8],
-      ["crag",25,-111,"dodge",8],["pool",66,-63,"mana",3],
-      ["mist",98,-77,"focus",3],["watch",129,-94,"keen",10]
+      ["shale",-65,-117,"bud",4],["scree",-27,-125,"focus",3],
+      ["crag",25,-111,"bud",4],["pool",66,-63,"mana",3],
+      ["mist",98,-77,"focus",3],["watch",129,-94,"mana",6]
     ];
     for(const [id,x,z,loot,value] of growing){
-      plant("port","vein-"+id,x,z,z< -70?165:z<0?102:62,loot,value);
+      plant("port","vein-"+id,x,z,z< -70?220:z<0?150:95,loot,value);
       at("vein-"+id,{name:byReward[loot]?.name||"魔晶簇"});
     }
     const cliffs=[
       ["ridge","deer",-109,-35,"mana",3],
       ["sail","ray",-103,-78,"focus",2],
-      ["mill","shell",-83,-95,"guard",8,true],
-      ["reef","crab",-72,-116,"resist",12],
-      ["shelf","snail",-46,-124,"keen",10],
-      ["surf","ray",-21,-120,"swift",6,true],
+      ["mill","shell",-83,-95,"focus",0,true],
+      ["reef","crab",-72,-116,"bud",3],
+      ["shelf","snail",-46,-124,"mana",5],
+      ["surf","ray",-21,-120,"salt",0,true],
       ["horn","deer",-50,-73,"focus",3],
       ["otter","crab",-17,-65,"mana",3],
-      ["scout","shell",-5,-89,"guard",8],
-      ["gate","deer",29,-87,"dodge",8],
-      ["cliff","snail",53,-100,"keen",10,true],
-      ["mist","ray",74,-78,"resist",12],
+      ["scout","shell",-5,-89,"focus",3],
+      ["gate","deer",29,-87,"salt",2],
+      ["cliff","snail",53,-100,"mana",0,true],
+      ["mist","ray",74,-78,"bud",3],
       ["cove","shell",68,-38,"focus",2],
       ["east","crab",105,-52,"mana",3],
-      ["rise","deer",111,-83,"swift",6],
-      ["watch","shell",138,-96,"dodge",8,true]
+      ["rise","deer",111,-83,"focus",3],
+      ["watch","shell",138,-96,"bud",0,true]
     ];
     cliffs.forEach(([key,type,x,z,loot,amount,elite],i)=>{
       place("cliff-"+key,type,x,z,elite?"reef":"supply",{loot,amount:elite?0:amount,elite:!!elite,
@@ -250,14 +250,14 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     });
     // Join the city patrols to the caravan ring, with advanced rewards at the ends.
     const march=[
-      ["bridge","rat",204,132,"mana",3],["coach","thug",284,97,"focus",2],["inn","hound",366,28,"dodge",8],
-      ["factory","clock",230,-36,"focus",3],["copper","guard",300,-101,"guard",8,true],
-      ["ridge","hound",164,-184,"keen",10],["pass","clock",54,-194,"resist",12],
-      ["pine","guard",-142,-187,"guard",8,true],["den","hound",-287,-77,"swift",6],
-      ["mine","guard",-284,19,"resist",12,true],["grain","thug",-184,129,"mana",3],
+      ["bridge","rat",204,132,"mana",3],["coach","thug",284,97,"focus",2],["inn","hound",366,28,"salt",1],
+      ["factory","clock",230,-36,"focus",3],["copper","guard",300,-101,"focus",0,true],
+      ["ridge","hound",164,-184,"mana",3],["pass","clock",54,-194,"focus",2],
+      ["pine","guard",-142,-187,"bud",0,true],["den","hound",-287,-77,"bud",1],
+      ["mine","guard",-284,19,"salt",0,true],["grain","thug",-184,129,"mana",3],
       ["field","rat",-169,237,"focus",2],["south","hound",-75,195,"mana",3],
-      ["road","thug",73,228,"dodge",8],["ruins","clock",143,201,"keen",10,true],
-      ["camp","hound",221,216,"swift",6]
+      ["road","thug",73,228,"salt",2],["ruins","clock",143,201,"mana",0,true],
+      ["camp","hound",221,216,"bud",2]
     ];
     // Two guild guards share an element. Split the three skill caches by
     // hero palette so walking here with a different hero still yields all three.
@@ -267,8 +267,8 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
         elite:!!elite,eliteReward:key==="pine"?"metal":undefined,coreSlot:guildCores[key],size:elite?1.35:1});
     });
     for(const [id,loot,amount] of [["supplies-2","mana",3],["supplies-4","focus",2],["supplies-11","focus",2],
-        ["supplies-14","mana",3],["supplies-6","swift",6],["supplies-8","resist",12],["supplies-13","guard",8],
-        ["supplies-15","mana",3],["supplies-17","keen",10],["supplies-21","dodge",8]])at(id,{loot,amount});
+        ["supplies-14","mana",3],["supplies-6","mana",2],["supplies-8","mana",2],["supplies-13","mana",2],
+        ["supplies-15","mana",3],["supplies-17","mana",2],["supplies-21","mana",2]])at(id,{loot,amount});
     const rewards=haart?{}:ric?{alley:3,stairs:1,rift:5,"east-pack":6,chime:7}:{"west-pack":2,"east-pack":3,chime:5,alley:4,stairs:6,rift:7};
     for(const s of sites){
       delete s.unlockSkill;
@@ -369,14 +369,14 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
       {id:"trial-guild",home:"guild",kind:"trial",name:"古战试炼碑·商道",lx:-43.2,lz:-79.5,duration:35,
         perkKey:"breakDamage",perkValue:15,perkLabel:"击溃伤害 +15%",
         spawns:{skin:"hound",type:"deer",kind:"stag",name:"狂暴蚀魔猎犬",element:"dark",count:5,hp:480,poise:68,power:18,size:1.06}},
-      {id:"trial-plorant",home:"plorant",kind:"purifier",name:"大型净雾导魔塔",lx:15.2,lz:44,clearRadius:11,
+      {id:"trial-plorant",home:"plorant",kind:"purifier",name:"大型净雾导魔塔",lx:15.2,lz:44,clearRadius:11.5,
         perkKey:"weakDamage",perkValue:15,perkLabel:"弱点伤害 +15%",
         lines:[
           ["haart","这座矿道岔路的大型净雾导魔塔只是晶芯松了。重新接通回路，周围一圈的紫雾就能散干净。","thoughtful"],
           ["ric","视野敞亮多了，顺手调校出的棱镜折射还能照出魔物甲壳的弱点缝隙。","relieved"]
         ]},
       {id:"trial-north",home:"north-ebisdo",kind:"trial",name:"古战试炼碑·沧澜",lx:74.9,lz:-104.7,duration:35,
-        perkKey:"superCrit",perkValue:15,perkLabel:"超暴击值 +15",
+        perkKey:"superCrit",perkValue:20,perkLabel:"超暴击率 +10%",
         spawns:{regionSite:true,skin:"hunter",type:"deer",kind:"stag",name:"狂暴棘鳍猎手",element:"earth",count:5,hp:920,poise:110,power:28,size:1.06}}
     ];
     const out=[];
@@ -491,7 +491,8 @@ function makeGuildPlan(){
     const grade=clamp((r-.48)*5),ridge=clamp((r-.76)*4);
     const rise=ridge?ridge*ridge*(19*hummocks(x/69,z/69)+7*hummocks(x/30,z/30)-5):0;
     const pass=clamp((z-80)/38)*clamp((x-260)/55)*clamp((191-z)/31);
-    return 1.54+(1-pass)*(steps*(1-.65*grade)+grade*(hill+3.6)+rise+ridge*3.4);
+    const y=1.54+(1-pass)*(steps*(1-.65*grade)+grade*(hill+3.6)+rise+ridge*3.4);
+    return globalThis.MeridianCourt?.terrain(x,z,y)??y;
   }
 
   // Reuse the campaign's existing charges, rewards and IDs. This survey only
@@ -600,6 +601,7 @@ function makeGuildPlan(){
   // Split the existing east-west segment at the warp node for atlas travel,
   // after laying out its shopfronts as a single straight stretch.
   roads.find(r=>r.path.at(-1)===forecourt).path.splice(-1,0,camp);
+  if(globalThis.MeridianCourt)roads.push(...MeridianCourt.roads);
   return {rx,rz,camp,yaw,portraitWidth:20,west,market,stairs,rift,wall,gates,places,fields,squares,roads,flights,height,inside,distance,blocks,stalls,
     supplies,patrols,pins};
 }

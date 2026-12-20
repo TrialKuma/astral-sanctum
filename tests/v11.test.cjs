@@ -20,10 +20,10 @@ function world(hero,region="",suffix="",storage=new Map()){
   return {...vm.runInContext("({CoastArt,Coast,Grande,CoastBalance,CoastTuning,Expedition,Rift})",c),location,storage};
 }
 const maps=[
-  ["knibbs","", [10,0,100],[43,75,285],[3200,270,48,120],"210/46/6 540/80/15 800/115/22 920/112/18 1100/126/21 1540/171/32"],
-  ["ric","", [15,12,125],[51,115,340],[5350,350,68,170],"260/54/8 680/92/16 1180/135/30 980/106/18 1670/170/27 2780/225/45"],
-  ["haart","plorant",[20,30,150],[60,134,380],[5900,800,90,225],"380/64/10 800/116/22 1390/172/35 2100/215/53 1120/122/18 1940/188/36 3110/245/56 4200/310/69"],
-  ["knibbs","north-ebisdo",[32,60,210],[77,186,440],[9000,480,107,268],"565/80/13 1030/136/27 1700/185/44 2700/245/65 1350/150/27 2180/200/46 3630/280/66"]
+  ["knibbs","", [10,0,100],[49,93,340],[3200,270,48,120],"210/46/6 540/80/15 800/115/22 920/112/18 1100/126/21 1540/171/32"],
+  ["ric","", [15,12,125],[67,163,430],[5600,360,68,170],"260/54/8 720/95/16 1280/142/30 980/106/18 1760/175/27 2850/228/45"],
+  ["haart","plorant",[20,30,150],[78,194,505],[7600,460,90,225],"480/70/11 960/108/22 1620/146/35 2400/185/52 1350/128/19 2300/175/36 3500/225/56 4800/270/68"],
+  ["knibbs","north-ebisdo",[32,60,210],[102,236,590],[12000,620,107,268],"780/95/15 1450/138/28 2350/182/44 3600/230/65 1850/165/28 2950/215/46 4900/305/66"]
 ];
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+" vs "+b);
 for(const [hero,area,initial,recommended,gate,tiers] of maps)test((area||hero)+" · 编组、出生位置、分区数值与首轮整数成长",()=>{
@@ -169,11 +169,22 @@ test("快速拔枪 · 偏离扇面仍有四次追踪命中，逐弹加成",()=>{
   for(const q of paths){assert.equal(q.bounces,2);assert.equal(q.target,m);close(q.bonus,.3);}
   assert.ok(m.hp<m.maxHp);
 });
-test("哈特蒙斯之本 · 一次出手牵引三名近邻",()=>{
-  const {g,s,m,until}=arena("haart","pl-10",2.6,"plorant");
+test("哈特蒙斯之本 · 心智通路挂线整窝目标并同步传导 65% 伤害与削韧",()=>{
+  const {g,s,m,until,Rift}=arena("haart","pl-10",2.6,"plorant");
   assert.equal(g.stats().range,4.6);
-  until(()=>s.bolts.length>0);assert.equal(s.bolts[0].through.length,2);
-  until(()=>!s.bolts.length);assert.equal(m.group.filter(b=>b.hp<b.maxHp).length,3);
+  for(const b of m.group)b.simCrit="normal";
+  until(()=>s.bolts.length>0);
+  const mainTarget=s.bolts[0].target;
+  until(()=>!s.bolts.length);
+  assert.equal(m.group.filter(b=>b.mindLinkUntil>s.time).length,m.group.length);
+  assert.equal(m.group.filter(b=>b.hp<b.maxHp).length,m.group.length);
+  const st=g.stats();
+  const expectedEcho=ctx=>Rift.resolveDamage(st,st.weapon,{defense:st.enemyDefense,target:ctx.site.element,power:.65}).damage;
+  const mainStLoss=mainTarget.maxSt-mainTarget.st;
+  for(const peer of m.group.filter(b=>b!==mainTarget)){
+    assert.equal(peer.maxHp-peer.hp,expectedEcho(peer));
+    close(peer.maxSt-peer.st,mainStLoss*.65);
+  }
 });
 test("聚爆弹 · 一窝一份收益，飞行中途读档也只入账一次",()=>{
   const {g,s,m,cast,step,until,Expedition,storage,Grande}=arena("knibbs","sand-pack",4);
@@ -197,17 +208,32 @@ test("聚爆弹 · 一窝一份收益，飞行中途读档也只入账一次",()
   for(let i=0;i<90;i++)restored.step(1/60);
   close(restored.state.bag[loot],amount);assert.equal(restored.state.defeated[id],1);
 });
-test("紫雾魔素潮 · 实时检测高台和导魔灯，区分物理与魔法普攻",()=>{
+test("魔素涌流 · 紫雾彻底无普攻惩罚，导魔灯 7.5m 反转 +40% 魔力 / +20% 攻速并自动回珠",()=>{
   const {Grande,Expedition,Rift}=world("ric","plorant","&travel=1");
-  const g=Expedition.create(),r=Grande.region,p=g.state.player;
+  const g=Expedition.create(),r=Grande.region,s=g.state,p=s.player;
   const at=(x,z)=>{p.x=x+r.x;p.z=z+r.z;return g.stats();};
-  const l=r.lamps.find(a=>r.fieldLaw({x:a.x+r.x+6.51,z:a.z+r.z})==="mist");
-  const clear=at(l.x+6.49,l.z),mist=at(l.x+6.51,l.z);
-  assert.equal(clear.law,"clear");assert.equal(mist.law,"mist");assert.equal(at(-100,-100).law,"clear");
-  close(mist.skillMult-clear.skillMult,.35);
+  const rad=r.lampRadius;
+  assert.equal(rad,7.5);
+  const l=r.lamps.find(a=>r.fieldLaw({x:a.x+r.x+rad+.02,z:a.z+r.z})==="mist");
+  assert.ok(l);
+  const surge=at(l.x+rad-.02,l.z),mist=at(l.x+rad+.02,l.z),plain={...mist,law:null};
+  assert.equal(surge.law,"surge");assert.equal(mist.law,"mist");assert.equal(at(-100,-100).law,"surge");
+  close(surge.skillMult-mist.skillMult,.25);
+  close(surge.atkRate-mist.atkRate,.20);
   const hit=(st,w=st.weapon)=>Rift.resolveDamage(st,w);
-  close(hit(mist).raw,hit(clear).raw*.75);close(hit(mist).budget,hit(clear).budget*.75);
-  const magic={...mist.weapon,type:"magic"};close(hit(mist,magic).raw,hit(clear,magic).raw);
+  // 紫雾区物理与魔法普攻均 100% 完整伤害与完整击溃力，零削弱
+  close(hit(mist).raw,hit(plain).raw);close(hit(mist).budget,hit(plain).budget);
+  close(hit(mist).raw,hit(surge).raw);close(hit(mist).budget,hit(surge).budget);
+  const magic={...mist.weapon,type:"magic"};close(hit(mist,magic).raw,hit(plain,magic).raw);
+  // 处于交战状态且站在魔素涌流光圈内时每 1.8 秒自动凝聚 1 颗元素珠
+  at(l.x,l.z);
+  g.step(1/60); // 先完成离营 starter 充能判定
+  s.orbs=[];p.surgeCarry=0;
+  s.dangerUntil=s.time+10;
+  for(let k=0;k<107;k++)g.step(1/60);
+  assert.equal(s.orbs.length,0);
+  g.step(2/60);
+  assert.equal(s.orbs.length,1);
 });
 test("潮湿共鸣 · 冰暗伤害与染红增幅，潮汐定时推移且礁盘免推",()=>{
   const {Grande,Expedition,Rift}=world("ric","north-ebisdo");

@@ -473,6 +473,8 @@ function makeGuildLand(T,world,plan,api){
     {
       const x=x0+step*i,z=z0+step*j;
       let level=plan.height(x,z)-.016;
+      // Recess covered terrain only. The walking surface remains flush.
+      if(globalThis.MeridianCourt?.paved(x,z))level-=.14;
       if(college&&x< -350&&z>80){
         // Excavate a bed beneath the neighbouring plateau, including its
         // sunken mine. Only the non-walkable fringe of the valley overlaps.

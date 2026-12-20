@@ -304,7 +304,8 @@ const Expedition = (() => {
     const spawn=trial?profile.zone:(saved.camp&&Coast.warps[saved.camp]&&(partyLedger?atlas.canReachZone(saved.camp,state.story,defeated,state.stage,opened(),saved.camp,Coast.zones[saved.camp]??5):canTravel(saved.camp)))?saved.camp:(campaign?.home||"port");
     let [spawnX,spawnZ]=Coast.warps[spawn];
     if(partyLedger&&saved.handoff&&saved.handoff.hero===campaign.hero&&
-       Number.isFinite(saved.handoff.x+saved.handoff.z)&&Coast.walkable(saved.handoff.x,saved.handoff.z,true)){
+       Number.isFinite(saved.handoff.x+saved.handoff.z)&&
+       (globalThis.MeridianCourt?.canResume(saved.handoff,campaign.guildX)??Coast.walkable(saved.handoff.x,saved.handoff.z,true))){
       spawnX=saved.handoff.x;spawnZ=saved.handoff.z;
     }
     p = state.player = {
@@ -320,8 +321,11 @@ const Expedition = (() => {
       rollCd: 0,
       shotCd: 0, swing:null, sequence:0,
       orbCd: 0,
-      barrierTime:0,haste:0,hasteTime:0,stunUntil:0,silenceUntil:0
+      barrierTime:0,haste:0,hasteTime:0,stunUntil:0,silenceUntil:0,surgeCarry:0
     };
+    let supplies;
+    const court=campaign&&globalThis.MeridianCourt?.bind(p,campaign.guildX,saved.handoff?.courtHeight);
+    if(court)state.court=court;
     const currentHunt=m=>available(m)&&!defeated[m.site.id]&&
       (m.site.gate===state.stage || (m.site.unlockSkill!==undefined && m.site.home===zone()));
     function objective(){
@@ -385,7 +389,7 @@ const Expedition = (() => {
       m.heat = m.red = 0;
       m.practice=m.waitForSkill=m.comboDummy=false;m.simCrit=null;
       m.broken = 0;
-      m.slow=m.rooted=m.pulledUntil=0;
+      m.slow=m.rooted=m.pulledUntil=m.mindLinkUntil=0;
       m.flash = 0;
       m.tagResume=0;m.reaction=m.fall=m.slide=null;m.contactIndex=0;
       m.windup = 0;
@@ -566,6 +570,7 @@ const Expedition = (() => {
         return check;
       }
       const handoff={hero:targetId,zone:zone(),x:p.x,z:p.z,hpRatio:p.hp/stats().maxHp};
+      if(court?.level)handoff.courtHeight=court.level;
       if(!atlas){
         if(freePlay)state.story.freePlay=true;
         save(false,{nextHero:targetId,nextCamp:zone(),handoff});
@@ -601,7 +606,7 @@ const Expedition = (() => {
       state.aim=null;
       for(const e of state.effects)if(e.kind==="bead"&&e.slot>=0)e.bead=state.orbs[e.slot];
       p.gesture=p.swing=p.pulse=p.territory=p.domain=null;
-      p.hasteTime=p.haste=p.sequence=0;
+      p.hasteTime=p.haste=p.sequence=p.surgeCarry=0;
       cacheKey=null;
       setRewards();
       career=loadCareer(record,true);
@@ -661,9 +666,14 @@ const Expedition = (() => {
     }
 
     function move(body, dx, dz, locked = opened()) {
+      if(body===p&&court){
+        const walked=court.move(dx,dz);
+        if(walked!==undefined)return walked;
+      }
       const x = body.x, z = body.z;
       function valid(X,Z){
         if (!Coast.walkable(X,Z,locked)) return false;
+        if (body===p&&supplies?.blocks(X,Z)) return false;
         if(body===p&&!trial&&!canTravel(Coast.district(X,Z).id)){
           if(state.time>state.guideTime){
             news("前路未开 · 击败"+mobs.find(m=>m.site.gate===state.stage)?.site.name);
@@ -897,25 +907,31 @@ const Expedition = (() => {
       const val=key=>+(n*g[key]).toFixed(4);
       const speed=count=>g.silkMove*count/(1+g.silkDecay/100*count);
       const entry=(key,label,value=n,unit="")=>({key,label,value:"+"+Math.round(value)+unit});
+      const pctEntry=(key,label,pct)=>{
+        const num=pct>=2||Math.abs(pct-Math.round(pct))<.05?Math.round(pct):Number(Math.max(.1,pct).toFixed(1));
+        return {key,label,value:"+"+num+"%"};
+      };
       if(campaign){
-        if(loot==="mana")return [entry("magic","魔力",+(n*GrandeData.formulas.magicPerPoint).toFixed(4),"%")];
-        if(loot==="focus")return [entry("poise","击溃力",+(n*GrandeData.formulas.breakPerPoint).toFixed(4))];
-        if(loot==="pearl")return [entry("crit","暴击值")];
-        if(loot==="ember")return [entry("superCrit","超暴击值")];
-        if(campaign.byReward[loot]){
-          const key={keen:"crit",dodge:"dodge",guard:"block",resist:"resist",swift:"speed"}[loot];
-          return [entry(key,campaign.byReward[loot].stat)];
-        }
+        const f=GrandeData.formulas;
+        const rateDelta=(rKey,cur)=>100*(CoastTables.rating(rKey,cur+n,f)-CoastTables.rating(rKey,cur,f));
+        if(loot==="mana")return [entry("magic","魔力",+(n*f.magicPerPoint).toFixed(4),"%")];
+        if(loot==="focus")return [entry("poise","击溃力",+(n*f.breakPerPoint).toFixed(4))];
+        if(loot==="pearl"||loot==="keen")return [pctEntry("crit","暴击率",rateDelta("crit",(bag.keen||0)+(bag.pearl||0)))];
+        if(loot==="ember")return [pctEntry("superCrit","超暴击率",rateDelta("super",(bag.ember||0)+(Number(state.eventPerks?.superCrit)||0)))];
+        if(loot==="swift")return [pctEntry("speed","移动速度",rateDelta("swift",bag.swift||0))];
+        if(loot==="dodge")return [pctEntry("dodge","闪避率",rateDelta("evasion",bag.dodge||0))];
+        if(loot==="guard")return [pctEntry("block","格挡率",rateDelta("block",bag.guard||0))];
+        if(loot==="resist")return [pctEntry("resist","全抗减伤",rateDelta("resist",bag.resist||0))];
       }
       switch(loot){
         case "salt":return [entry("attack","攻击力",val("salt"))];
         case "bud":return [entry("hp","生命",val("bud"))];
         case "dew":return [entry("regen","回复",val("dew"),"/秒")];
-        case "silk":return [entry("speed","移速",+(speed(bag.silk+n)-speed(bag.silk)).toFixed(2),"%"),entry("haste","攻速",val("silk"),"%")];
+        case "silk":return [pctEntry("speed","移动速度",speed(bag.silk+n)-speed(bag.silk)),entry("haste","攻速",val("silk"),"%")];
         case "bronze":return [entry("focus","击溃力强化",val("bronze"),"%")];
         case "gale":return [entry("orb","产珠",val("orb"),"%"),entry("haste","攻速",val("gale"),"%")];
-        case "fault":return [entry("weakDamage","弱点增伤",+(val("fault")*100).toFixed(2),"%")];
-        case "echo":return [entry("breakDamage","击溃增伤",+(val("echo")*100).toFixed(2),"%")];
+        case "fault":return [entry("weakDamage","弱点伤害",+(val("fault")*100).toFixed(2),"%")];
+        case "echo":return [entry("breakDamage","击溃伤害",+(val("echo")*100).toFixed(2),"%")];
         case "pearl":return [entry("crit","暴击率",val("pearl"),"%"),entry("critDamage","暴击增伤",CoastUnits.show("crit",val("crit")),"%")];
         case "ember":return [entry("superCrit","超暴击率",val("ember"),"%"),entry("superDamage","超暴击增伤",CoastUnits.show("super",val("super")),"%")];
         default:return [];
@@ -1013,9 +1029,41 @@ const Expedition = (() => {
       if(i===1||i===2)state.shake=Math.max(state.shake,i===1?.145:.13);
       return cue;
     }
-    function hit(m,action,{power=1,poise=1,source=null,swing=null,sheet=null}={}){
+    const MIND_LINK_RANGE=6.8,MIND_LINK_MAX=5,MIND_LINK_DURATION=6;
+    const isHaart=()=>!!(campaign&&(campaign.hero==="haart"||campaign.haart));
+    function applyMindLink(m){
+      if(!isHaart()||m.site.resource||!available(m))return [];
+      const until=state.time+MIND_LINK_DURATION;
+      m.mindLinkUntil=Math.max(m.mindLinkUntil||0,until);
+      const peers=mobs.filter(b=>b!==m&&!b.site.resource&&available(b)&&dist(m,b)<=MIND_LINK_RANGE)
+        .sort((a,b)=>dist(m,a)-dist(m,b)).slice(0,MIND_LINK_MAX);
+      for(const b of peers)b.mindLinkUntil=Math.max(b.mindLinkUntil||0,until);
+      return peers;
+    }
+    function activeMindLinked(m){
+      if(!(m.mindLinkUntil>state.time))return [];
+      return mobs.filter(b=>b!==m&&!b.site.resource&&available(b)&&b.mindLinkUntil>state.time&&dist(m,b)<=MIND_LINK_RANGE)
+        .sort((a,b)=>dist(m,a)-dist(m,b));
+    }
+    function hit(m,action,{power=1,poise=1,source=null,swing=null,sheet=null,isLinkEcho=false,deferSkillLink=false}={}){
       if(!available(m))return;
+      if(!isLinkEcho&&isHaart()&&!m.site.resource)applyMindLink(m);
       const st=sheet||source?.sheet||stats(),basic=action.tags.includes("basic");
+      const echoLink=()=>{
+        if(isLinkEcho||!isHaart()||m.site.resource||(!basic&&deferSkillLink))return;
+        const peers=activeMindLinked(m).slice(0,MIND_LINK_MAX);
+        for(const b of peers){
+          if(basic){
+            const dLink=dist(m,b)||1;
+            fx("pulse",m.x,m.z,{weapon:"wand",linked:b,
+              origin:[m.x,Coast.floor(m.x,m.z)+strikeHeight(m),m.z],
+              X:b.x,Z:b.z,y:strikeHeight(b),
+              ux:(b.x-m.x)/dLink,uz:(b.z-m.z)/dLink,
+              side:-1,duration:.11,life:.22});
+          }
+          hit(b,action,{power:power*.65,poise:poise*.65,source,swing,sheet,isLinkEcho:true});
+        }
+      };
       const defense=m.site.resource?0:st.enemyDefense;
       const isBrk=m.broken>0;
       const crit=m.simCrit!=null?m.simCrit!=="normal":!m.practice&&Math.random()<Rift.critChance(st,action);
@@ -1072,8 +1120,8 @@ const Expedition = (() => {
         m.readout=number;number.life=Math.min(number.life,.47);number.size=11;
       }
       if(m.site.regionSite)mechanics(m)?.afterHit?.(m,action,result,encounter);
-      if(!m.hp){kill(m);return;}
-      if(!m.maxSt||m.broken>0)return;
+      if(!m.hp){kill(m);echoLink();return;}
+      if(!m.maxSt||m.broken>0){echoLink();return;}
       if(!basic)m.waitForSkill=false;
       if(!basic&&!action.shock){
         if(result.poise>0){
@@ -1092,6 +1140,7 @@ const Expedition = (() => {
           m.heat=8;
         }
       }
+      echoLink();
     }
     function enterBreak(m){
       // Shorter openings on the four sentinels keep successive phases meaningful.
@@ -1103,6 +1152,18 @@ const Expedition = (() => {
       fx("break",m.x,m.z,{radius:2.5*m.site.size,color:"#ffdf89",life:.55});
       fx("number",m.x,m.z,{text:campaign?"BREAK":"BREAK ×"+Number(stats().breakMult.toFixed(3)),color:"#ffdf89",size:22,lift:34,life:1});
       if(!state.firstBreak){state.firstBreak=true;save();}
+      if(m.mindLinkUntil>state.time&&!m.site.resource){
+        for(const m2 of mobs){
+          if(m2===m||m2.dead||m2.site.resource||m2.broken>0||!(m2.maxSt>0)||!(m2.mindLinkUntil>state.time))continue;
+          if(dist(m,m2)>MIND_LINK_RANGE)continue;
+          const shockAmt=m2.maxSt*.35;
+          m2.red=Math.max(0,m2.red-shockAmt);
+          if(!m2.red)m2.heat=0;
+          m2.st=Math.max(0,m2.st-shockAmt);
+          fx("ring",m2.x,m2.z,{radius:1.8*m2.site.size,color:"#72ffd3",life:.42});
+          if(m2.st<=1e-7)enterBreak(m2);
+        }
+      }
     }
 
     // Snap the cast origin once. A projectile scans the entire segment it crossed
@@ -1147,7 +1208,7 @@ const Expedition = (() => {
         // sweeps its own segment and can hit a given opponent only once.
         const origins=[];
         for(let j=0;j<shots;j++){
-          const q={...o,...cue,index:j,origins,offset:j*(sk.interval||0),d:0,seen:new Set()};
+          const q={...o,...cue,index:j,origins,offset:j*(sk.interval||0),d:0,seen:new Set(),echoed:new Set(),resonated:new Set()};
           if(!j)g.cue=launch(q);
           state.projectiles.push(q);
         }
@@ -1198,10 +1259,31 @@ const Expedition = (() => {
     function residue(o,x=o.x,z=o.z,radius=o.sk.radius){
       if(campaign)fx("residue",x,z,{i:o.i,sk:o.sk,ux:o.ux,uz:o.uz,radius,range:o.sk.range,width:o.sk.width,life:2});
     }
-    function strike(m,o,factor=1,poise=1){
+    function strike(m,o,factor=1,poise=1,deferSkillLink=false){
       const sk=o.sk;
       if(sk.slow)slow(m,sk,o.t);
-      hit(m,sk,{power:factor,poise,source:o});
+      hit(m,sk,{power:factor,poise,source:o,deferSkillLink});
+    }
+    function propagateSkillLink(directMobs,sk,factor,poiseFactor,o){
+      if(!isHaart()||!directMobs.length)return;
+      const liveDirect=directMobs.filter(m=>!m.site.resource&&m.mindLinkUntil>state.time);
+      if(!liveDirect.length)return;
+      const directSet=new Set(liveDirect);
+      for(const b of mobs){
+        if(directSet.has(b)||b.site.resource||!available(b)||!(b.mindLinkUntil>state.time))continue;
+        if(liveDirect.some(m=>dist(m,b)<=MIND_LINK_RANGE)){
+          if(sk.slow)slow(b,sk,o.t);
+          hit(b,sk,{power:factor*.65,poise:poiseFactor*.65,source:o,isLinkEcho:true});
+        }
+      }
+      if(liveDirect.length>=2){
+        for(const m of liveDirect){
+          if(!available(m))continue;
+          if(liveDirect.some(other=>other!==m&&dist(m,other)<=MIND_LINK_RANGE)){
+            hit(m,sk,{power:factor*.25,poise:poiseFactor*.25,source:o,isLinkEcho:true});
+          }
+        }
+      }
     }
     function push(m,o,reach){
       if(!reach||m.dead||m.practice||m.site.resource||m.site.isBoss||m.rooted>0)return;
@@ -1268,11 +1350,15 @@ const Expedition = (() => {
       const first=o.count===0,last=o.count+1>=Rift.ticks(sk);
       const area={i,sk,radius:sk.radius,color:sk.tint};
       if(sk.shape==="fan"){
+        const direct=[];
+        const factor=1+(o.cue?.paths[o.count]?.bonus||0);
         for(const m of o.targets)if(available(m)){
-          strike(m,o,1+(o.cue?.paths[o.count]?.bonus||0));
+          direct.push(m);
+          strike(m,o,factor,1,true);
           push(m,o,sk.push);
           if(last)residue(o,m.x,m.z,1);
         }
+        propagateSkillLink(direct,sk,factor,1,o);
       }else{
         if(sk.barrier){
           residue(o);
@@ -1296,10 +1382,13 @@ const Expedition = (() => {
           residue(o,x,z,radius);state.shake=Math.max(state.shake,i===6?.44:.16);
         }
         const burn=sk.burnPower!=null&&!first;
+        const factor=burn?sk.burnPower:1,poiseFactor=burn?sk.burnPoise:1,direct=[];
         for(const m of mobs)if(available(m)&&Rift.contains(sk,o,m)){
-          strike(m,o,burn?sk.burnPower:1,burn?sk.burnPoise:1);
+          direct.push(m);
+          strike(m,o,factor,poiseFactor,true);
           if(sk.push)push(m,o,sk.push);
         }
+        propagateSkillLink(direct,sk,factor,poiseFactor,o);
       }
       o.count++;
       o.next=(sk.delay||0)+o.count*(sk.interval||0);
@@ -1315,14 +1404,39 @@ const Expedition = (() => {
         if(flight<0)continue;
         if(!q.trail&&sk.id==="N06"){residue(q,q.x,q.z,sk.width);q.trail=true;}
         q.d=Math.min(sk.range,flight*sk.speed);
+        const newlyHit=[];
         for(const m of mobs)if(available(m)&&!q.seen.has(m)&&Rift.contains(sk,q,m,from,q.d)){
           q.seen.add(m);
           if(sk.push)push(m,q,sk.push);
           const broken=m.broken>0;
-          strike(m,q);
+          strike(m,q,1,1,true);
+          if(!m.site.resource)newlyHit.push(m);
           fx("element-hit",m.x,m.z,{i:q.i,index:q.index,sk,broken,ux:q.ux,uz:q.uz,y:m.reaction.y,scale:m.site.size,
             lean:q.seen.size%2?1:-1,life:q.i===1?.76:q.i===6?.86:.53});
           if(q.i!==6&&q.index===(sk.hits||1)-1)residue(q,m.x,m.z,Math.min(1.8,sk.width*.6));
+        }
+        if(isHaart()&&(newlyHit.length||q.d>=sk.range)){
+          const allDirect=[...q.seen].filter(x=>!x.site.resource);
+          if(newlyHit.length&&allDirect.length>=2){
+            for(const m of allDirect){
+              if(q.resonated.has(m)||!available(m))continue;
+              if(allDirect.some(other=>other!==m&&dist(m,other)<=MIND_LINK_RANGE)){
+                q.resonated.add(m);
+                hit(m,sk,{power:.25,poise:.25,source:q,isLinkEcho:true});
+              }
+            }
+          }
+          if(allDirect.length){
+            for(const b of mobs){
+              if(q.seen.has(b)||q.echoed.has(b)||b.site.resource||!available(b)||!(b.mindLinkUntil>state.time))continue;
+              if(q.d<sk.range&&Rift.contains(sk,q,b,q.d,sk.range))continue;
+              if(allDirect.some(m=>dist(m,b)<=MIND_LINK_RANGE)){
+                q.echoed.add(b);
+                if(sk.slow)slow(b,sk,q.t);
+                hit(b,sk,{power:.65,poise:.65,source:q,isLinkEcho:true});
+              }
+            }
+          }
         }
       }
       state.projectiles=state.projectiles.filter(q=>q.d<q.sk.range);
@@ -1365,7 +1479,7 @@ const Expedition = (() => {
       state.deaths++;
       state.fallenAt=state.time;
       state.respawnAt=state.time+3;
-      p.hp=p.barrierTime=p.hasteTime=p.healCarry=p.nextHeal=0;
+      p.hp=p.barrierTime=p.hasteTime=p.healCarry=p.nextHeal=p.surgeCarry=0;
       p.moving=false;
       state.manual.x=state.manual.z=0;
       state.dangerUntil=0;
@@ -1443,7 +1557,7 @@ const Expedition = (() => {
       if(m.site.regionSite)mechanics(m)?.disengage?.(m,encounter);
       m.aggressive=false;
       m.st=m.maxSt;
-      m.heat=m.red=m.broken=m.breakDuration=0;
+      m.heat=m.red=m.broken=m.breakDuration=m.mindLinkUntil=0;
       m.action=m.warn=m.dash=null;m.windup=0;
       m.returning=dist(m,m.site)>.001;
       state.shots=state.shots.filter(q=>q.source?q.source!==m:q.from!==m.site.id);
@@ -1610,9 +1724,23 @@ const Expedition = (() => {
       const s=m.site,kind=s.isBoss?s.type:s.kind;
       return Math.min(1.98,(centers[kind]||1)*s.size);
     }
-    function startSwing(t,early){
+    // Both the thumb button and proximity attacks share a single swing clock.
+    // Only explicit presses can start a swing with no target.
+    function canBasic(){
+      return state.running&&!incapacitated()&&!state.travel&&!state.aim&&!p.roll&&
+        p.stunUntil<=state.time&&!p.shotCd&&!p.swing?.pending;
+    }
+    function basic(){
+      if(!canBasic())return false;
+      const t=target();
+      if(t?.waitForSkill)return false;
+      startSwing(t,0,true);
+      return true;
+    }
+    function startSwing(t,early,manual=false){
       const st=stats(),w=st.weapon;
-      const yaw=Math.atan2(t.x-p.x,t.z-p.z),ux=Math.sin(yaw),uz=Math.cos(yaw);
+      const facing=Math.hypot(state.manual.x,state.manual.z)>.01?state.manual:{x:p.dirX,z:p.dirZ};
+      const yaw=t?Math.atan2(t.x-p.x,t.z-p.z):Math.atan2(facing.x,facing.z),ux=Math.sin(yaw),uz=Math.cos(yaw);
       if(!p.moving){p.dirX=ux;p.dirZ=uz;}
       const side=p.sequence++%2?-1:1;
       const visual=w.trick?"wand":state.weapon;
@@ -1624,7 +1752,7 @@ const Expedition = (() => {
       const chain=!!(prev?.connected && prev.weapon===visual && prev.to===t &&
         state.time-prev.at<prev.period+.075);
       p.swing={at:state.time,yaw,ux,uz,side,clip,weapon:visual,to:t,delay,period:st.attackInterval,
-        pending:true,chain,sheet:st,height:strikeHeight(t),distance:dist(p,t),trail:[]};
+        pending:true,manual,chain,sheet:st,height:t?strikeHeight(t):1.36,distance:t?dist(p,t):w.range,trail:[]};
       if(st.weapon.boltSpeed)p.swing.gather=fx("wandArc",p.x,p.z,{weapon:state.weapon,gather:true,side,life:delay});
       p.shotCd=Math.max(0,st.attackInterval-early);
     }
@@ -1633,24 +1761,24 @@ const Expedition = (() => {
       const {to:m,side,weapon,sheet}=a,w=sheet.weapon;
       a.impactAt=state.time;
       a.connected=false;
-      if(!available(m)||!inSight(m)||!campaign&&dist(p,m)>w.range+.001)return;
-      a.connected=true;
-      a.distance=dist(p,m);
-      if(a.distance>.001){
+      if(m&&(!available(m)||!inSight(m)||!campaign&&dist(p,m)>w.range+.001))return;
+      // Keep a miss visual-only even if a monster walks into the arc mid-swing.
+      a.connected=!!m;
+      if(m)a.distance=dist(p,m);
+      if(m&&a.distance>.001){
         a.yaw=Math.atan2(m.x-p.x,m.z-p.z);
         a.ux=Math.sin(a.yaw);a.uz=Math.cos(a.yaw);
         if(!p.moving){p.dirX=a.ux;p.dirZ=a.uz;}
       }
       const {ux,uz}=a;
-      const hits=[m];
+      const hits=m?[m]:[];
       const wave=campaign?.haart&&weapon==="blade";
       const sweep=campaign&&weapon==="blade"&&!wave;
-      const shot=w.trick?trickPath(p,m,side,p.domain):null;
-      if(wave){
+      if(m&&wave){
         // One pendulum pulse strikes the whole circle. Keep walls solid, and
         // make a single draw from the orb bag even with several victims.
         for(const b of mobs)if(b!==m&&available(b)&&dist(p,b)<=w.range&&inSight(b))hits.push(b);
-      }else if(!shot&&w.pierceCount>1&&(!campaign||!m.site.resource)){
+      }else if(m&&!w.trick&&w.pierceCount>1&&(!campaign||!m.site.resource)){
         const line=[];
         const limit=Math.cos((w.sweepAngle??135)*Math.PI/360);
         for(const b of mobs){
@@ -1663,13 +1791,14 @@ const Expedition = (() => {
         }
         hits.push(...line.sort((a,b)=>a.depth-b.depth).slice(0,w.pierceCount-1).map(entry=>entry.b));
       }
-      const y=(centers[m.site.isBoss?m.site.type:m.site.kind]||1)*m.site.size;
+      const y=m?(centers[m.site.isBoss?m.site.type:m.site.kind]||1)*m.site.size:a.height;
       if(campaign?.hero==="knibbs"&&weapon==="wand"){
         const reach=hits.reduce((d,b)=>Math.max(d,(b.x-p.x)*ux+(b.z-p.z)*uz),a.distance);
-        const e=fx("pulse",p.x,p.z,{weapon,path:"hitscan",X:p.x+reach*ux,Z:p.z+reach*uz,ux,uz,y,side,
+        const e=fx("pulse",p.x,p.z,{weapon,path:"hitscan",miss:!m,X:p.x+reach*ux,Z:p.z+reach*uz,ux,uz,y,side,
           duration:0,impactAt:state.time,life:.155});
         p.pulse=a.pulse=e;
         state.shake=Math.max(state.shake,.084);
+        if(!m)return;
         basicHit(m,w,y,null,e,sheet);
         for(let i=1;i<hits.length;i++)hit(hits[i],w,{source:e,sheet});
         return;
@@ -1678,25 +1807,20 @@ const Expedition = (() => {
         // A fired star is independent of the next swing or a subsequent dodge.
         // Its flight time is shared by the simulation and the light trail.
         const duration=w.trick?.32:Math.max(rules.formula.minFlight,a.distance/w.boltSpeed);
-        const e=fx("pulse",p.x,p.z,{weapon,X:m.x,Z:m.z,ux,uz,y,side,duration,life:duration+(w.trick?.16:.11)});
+        const end=m||{x:p.x+ux*w.range,z:p.z+uz*w.range,y};
+        const e=fx("pulse",p.x,p.z,{weapon,miss:!m,X:end.x,Z:end.z,ux,uz,y,side,duration,life:duration+(w.trick?.16:.11)});
         fx("wandArc",p.x,p.z,{weapon,trail:a.trail,side,life:.19});
         if(w.trick){
-          e.path="trick";e.trick=shot;
-        }else if(campaign?.haart&&!m.site.resource){
-          const linked=mobs.filter(b=>b!==m&&!b.site.resource&&available(b)&&dist(m,b)<=3.6&&dist(p,b)<=w.range&&inSight(b))
-            .sort((b,c)=>dist(m,b)-dist(m,c)).slice(0,2);
-          for(const b of linked){
-            hits.push(b);
-            fx("pulse",p.x,p.z,{weapon,linked:b,X:b.x,Z:b.z,y:strikeHeight(b),ux,uz,side:-side,duration,life:duration+.16});
-          }
-        }else if(campaign)e.path="straight";
-        state.bolts.push({target:m,event:e,sheet,through:hits.slice(1)});
+          e.path="trick";e.trick=trickPath(p,end,side,p.domain);
+        }else if(campaign&&!isHaart())e.path="straight";
+        if(m)state.bolts.push({target:m,event:e,sheet,through:hits.slice(1)});
         p.pulse=a.pulse=e;
         return;
       }else{
+        fx(weapon,p.x,p.z,{miss:!m,ice:campaign?.ric&&p.hasteTime>0,ux,uz,side,y:a.height,reach:w.range,trail:a.trail,life:wave?.42:.245});
+        if(!m)return;
         state.hitstop=w.hitStop/1000;
         state.shake=Math.max(state.shake,weapon==="spear"?.145:.091);
-        fx(weapon,p.x,p.z,{ice:campaign?.ric&&p.hasteTime>0,ux,uz,side,y:a.height,reach:w.range,trail:a.trail,life:wave?.42:.245});
       }
       // One roll per connected attack, even when a spear pierces several targets.
       basicHit(m,w,y,a,null,sheet);
@@ -1781,6 +1905,7 @@ const Expedition = (() => {
       // shortens a sustained volley, even when both intervals round to one frame.
       const early = p.shotCd>0 ? Math.max(0,dt-p.shotCd) : 0;
       state.time += dt;
+      court?.tick(dt);
       if(state.travel){career.travel(dt);return;}
       state.shake = Math.max(0, state.shake - dt * 2.4);
 
@@ -1832,6 +1957,17 @@ const Expedition = (() => {
       const local=regionAt(p);
       if(local?.current)local.current(encounter,dt);
       else if(state.tide)state.tide=null;
+      const curLaw=local?.fieldLaw?.(p,state);
+      const inSurgeBattle=(curLaw==="surge"||curLaw==="clear")&&(career?.inCombat?.()||state.time<state.dangerUntil||
+        mobs.some(m=>!m.dead&&!m.site.resource&&available(m)&&dist(m,p)<=14));
+      if(inSurgeBattle){
+        p.surgeCarry=(p.surgeCarry||0)+dt;
+        while(p.surgeCarry+1e-8>=1.8){
+          p.surgeCarry-=1.8;
+          const bead=draw();
+          if(bead)fx("bead",p.x,p.z,{y:1.48,bead,slot:state.orbs.length-1,life:.36});
+        }
+      }else p.surgeCarry=0;
       syncDomain();
       if(state.aim?.dx!==undefined)aimVector(state.aim.dx,state.aim.dz);
       const now=state.time;
@@ -1845,8 +1981,8 @@ const Expedition = (() => {
       // already in flight keep the timing and stats of the original cast.
       if(p.stunUntil>now||p.silenceUntil>now)state.aim=null;
       if(p.stunUntil>now&&p.swing?.pending)p.swing=null;
-      if(!flags.stopBasic&&p.stunUntil<=now&&!p.roll&&!state.aim){
-        if(!p.shotCd&&!p.swing?.pending){
+      if((!flags.stopBasic||p.swing?.manual)&&p.stunUntil<=now&&!p.roll&&!state.aim){
+        if(!flags.stopBasic&&!p.shotCd&&!p.swing?.pending){
           const t=target();
           if(t&&!t.waitForSkill)startSwing(t,early);
         }
@@ -1901,7 +2037,10 @@ const Expedition = (() => {
             p.hp=Math.min(after.maxHp,p.hp+after.maxHp-before.maxHp);
           }
           {
-            const compare=drop.loot==="salt" ? "攻击 "+before.baseAtk+" → "+after.baseAtk :drop.loot==="bud" ? "生命 "+before.maxHp+" → "+after.maxHp :
+            const compare=drop.loot==="salt" ? "攻击 "+before.baseAtk+" → "+after.baseAtk :
+              drop.loot==="bud" ? "生命 "+before.maxHp+" → "+after.maxHp :
+              drop.loot==="mana" ? "魔力 "+Math.round(before.magic*100)+"% → "+Math.round(after.magic*100)+"%" :
+              drop.loot==="focus" ? "击溃力 "+Math.round(before.breakPower)+" → "+Math.round(after.breakPower) :
               before.basicDps!==after.basicDps ? "普攻秒伤 "+before.basicDps+" → "+after.basicDps : increase;
             state.lastGain={time:state.time,text:compare,loot:drop.loot,until:state.time+3.6};
           }
@@ -2039,12 +2178,12 @@ const Expedition = (() => {
         return {ok:true,kind:"altar"};
       }
       if(ev.kind==="purifier"){
-        if(!status.ready){news("大型净雾导魔塔已常驻运行 · 周围 11m 紫雾清朗");return false;}
+        if(!status.ready){news("大型净雾导魔塔已常驻运行 · 周围 11.5m 魔素涌流");return false;}
         worldEvents[id]=true;
         eventPerks[ev.perkKey]=ev.perkValue;
         cacheKey=null;
-        fx("ring",ev.x,ev.z,{color:"#6ef7d4",radius:ev.clearRadius||11,life:.95});
-        pushBanner("大型净雾导魔塔已点亮","周围 11m 永久净化 · 首通奖励："+ev.perkLabel);
+        fx("ring",ev.x,ev.z,{color:"#6ef7d4",radius:ev.clearRadius||11.5,life:.95});
+        pushBanner("大型净雾导魔塔已点亮","周围 11.5m 魔素涌流 · 首通奖励："+ev.perkLabel);
         save();
         return {ok:true,kind:"purifier",lines:ev.lines||null};
       }
@@ -2245,9 +2384,11 @@ const Expedition = (() => {
         return true;
       }
     } : null;
-    const api={...career?.api,state,gm,harbor,stats,preview,weapons,applyBalance,ownsWeapon,switchWeapon,opened,save,resetSave,abandonSave,warpToZone,roll,drive,begin,cast,aimVector,equip,unequip,
+    const api={...career?.api,state,gm,harbor,stats,preview,weapons,applyBalance,ownsWeapon,switchWeapon,opened,save,resetSave,abandonSave,warpToZone,roll,basic,canBasic,drive,begin,cast,aimVector,equip,unequip,
       get hero(){return campaign?.hero;},activate,partyInfo,activeParty,switchHeroCheck,requestSwitchHero,worldEventStatus,interactWorldEvent,
       pool,orbOdds,canCast,counts,orbSlots,missingOrbs,target,step,news,canTravel,canDrive,available,currentHunt,objective,reward,gainStats,gainLabel,tagGain,zone};
+    supplies=career&&globalThis.GrandeSupplies?.create(api,fx);
+    if(supplies)api.supplies=supplies;
     return api;
   }
   return {create};

@@ -1,9 +1,10 @@
-/* Four stable skill sockets around a single dodge button. */
+/* Dragging the chart rim and the open area to its left share one gesture. */
+.playing #show-map{cursor:grab;user-select:none;-webkit-touch-callout:none}
+.turning #show-map,.turning #terrain{cursor:grabbing}
+.turning #show-map{box-shadow:0 0 0 2px #efdb9b,0 2px 8px #03131999}
+/* Invisible touch margins keep the 41px art at least 46px tappable. */
 #skillbar button.skill::after,#play-hud #roll>span::after{
-  content:"";position:absolute;inset:calc(-.12 * var(--dock-unit));border-radius:50%;pointer-events:auto;
-}
-@container sea (orientation:portrait){
-  #skillbar button.skill::after{content:none}
+  content:"";position:absolute;inset:calc(-.1 * var(--key));border-radius:50%;pointer-events:auto;
 }
 #field-party{
   display:flex;gap:8px;position:absolute;z-index:6;left:max(12px,env(safe-area-inset-left));
@@ -27,37 +28,73 @@
   #field-party button{width:35px}
 }
 #orb-odds{margin-top:7px;padding-top:6px;border-top:1px solid #99b6b755;color:#a8e9e6}
+#play-hud :is(#basic,#roll){
+  position:absolute;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-touch-callout:none;
+  border-radius:50%;border:1px solid #071a246b;padding:0;overflow:visible;isolation:isolate;
+  background:radial-gradient(ellipse at 48% 38%,#17354482,#0c243599 60%,#071827b5);
+  box-shadow:0 1px 3px #03142057;transition:opacity .18s .1s;
+}
+#play-hud #basic{
+  inset:0;width:100%;height:100%;--rim:#ffe2a7;--sweep:var(--recovery,0deg);
+}
 #play-hud #roll{
-  position:absolute;inset:0;width:100%;height:100%;display:grid;place-items:center;touch-action:none;
-  border-radius:50%;border:1.8px solid #e4c78d;box-shadow:0 0 0 2px #0e1a1fc7,0 3px 6px #08111578;
-  background:#112631;overflow:visible;isolation:isolate;padding:0;
+  right:calc(100% + var(--key)*.17);top:calc(50% + var(--key)*.045);translate:0 -50%;
+  width:var(--key);height:var(--key);--rim:#a7e8e0;--sweep:var(--cooldown,0deg);
 }
-#roll::before,#roll::after{content:"";position:absolute;pointer-events:none;border-radius:50%}
-#roll::before{inset:4%;border:1px solid #bcaa7e77;background:url("./assets/ui/roll.webp") center/94% no-repeat}
-#roll::after{inset:0;background:conic-gradient(#061522c9 var(--cooldown,0deg),transparent 0)}
-#roll span{z-index:1;color:#fff8e7;font:600 clamp(14px,3cqw,20px) var(--number,system-ui);text-shadow:0 1px 4px #021521}
-#roll[aria-disabled=true]::before{opacity:.62}
+/* The single rim doubles as the recovery gauge, leaving the art unobscured. */
+#basic::after,#roll::after{
+  content:"";position:absolute;pointer-events:none;border-radius:50%;inset:0;
+  background:conic-gradient(#071c2d99 var(--sweep),var(--rim) 0);
+  mask:radial-gradient(farthest-side,transparent calc(100% - var(--stroke,1.5px) - .4px),#000 calc(100% - var(--stroke,1.5px) + .4px));
+}
+#basic[aria-disabled=true],#roll[aria-disabled=true]{--stroke:2.6px}
+#basic .weapon-icon{
+  width:81%;filter:brightness(1.15) drop-shadow(0 1px 1px #02121e) drop-shadow(0 0 1px #02121e);
+  transition:transform .09s;pointer-events:none;
+}
+#basic .weapon-icon[data-weapon-art="ric-blade"]{width:68%}
+#basic .weapon-icon[data-weapon-art="haart-wand"]{width:72%}
+#basic:active .weapon-icon{transform:scale(.88)}
+#basic:active{filter:brightness(1.34)}
+#roll::before{
+  content:"";position:absolute;inset:7%;pointer-events:none;background:url("./assets/ui/roll.webp") center/contain no-repeat;
+  filter:drop-shadow(0 1px 1px #031322);transition:transform .09s;
+}
+#roll span{z-index:1;color:#fff8e7;font:600 clamp(14px,3cqw,20px) var(--number,system-ui);text-shadow:0 1px 2px #021521,0 0 4px #021521}
+#roll[aria-disabled=true]::before{opacity:.34}
+#roll[aria-disabled=false]:active::before{transform:scale(.88)}
 #roll[aria-disabled=false]:active{filter:brightness(1.35)}
-#skillbar button.skill .tide-art{
-  box-shadow:inset 0 0 0 1px #251e17,inset 0 0 0 2px #ead4a1,inset 0 0 0 3px #3b2e22,inset 0 0 10px #061321;
+#skillbar button.skill{
+  background:transparent;border:1px solid var(--skill-color);
+  box-shadow:0 0 0 1px #091420d9,0 2px 4px #06121d7f,0 0 7px color-mix(in srgb,var(--skill-color) 40%,transparent);
+  transition:border-color .14s,box-shadow .14s,opacity .18s .1s;
 }
-#skillbar button.skill:not(.locked){
-  border-color:#ffebae;
-  box-shadow:0 0 0 1px #10161c,0 0 0 3px var(--ink),0 0 0 4px #171716ba,0 3px 7px #07131eaa;
+#skillbar .tide-art{
+  position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 1px #192125;
+  transition:opacity .14s,transform .1s;
 }
 #skillbar button.skill.locked{
-  border-color:#dfc99a;box-shadow:0 0 0 1.5px #101b21,0 3px 5px #030b1575;
+  border-color:color-mix(in srgb,var(--skill-color),#b6b29a 45%);
+  box-shadow:0 0 0 1px #111c28a0,0 1px 4px #06121d5b;
 }
-#skillbar button.skill.locked .tide-art{filter:saturate(.58) brightness(.8)}
-#skillbar button.skill .sk-name{
-  padding:2px 3px;bottom:-9%;border-radius:3px;
-  font-size:clamp(9px,var(--key) * .173,11px);letter-spacing:0;max-width:none;
-  border:1px solid #a88652;background:linear-gradient(#273644,#101b28 82%);
-  box-shadow:0 1px 2px #000c;
+#skillbar .locked .tide-art{opacity:.67;filter:saturate(.65)}
+#skillbar :active>.tide-art{transform:scale(.91)}
+#skillbar .sk-cost .pip{box-shadow:0 0 0 1px #0b1824ce,0 1px 3px #030e18}
+#skillbar .sk-cost .pip:not(.filled){
+  border-color:color-mix(in srgb,var(--element) 72%,#142339);background:#031321ed;
 }
-#skillbar button.skill .sk-cost{top:-13%;gap:1px}
-#skillbar button.skill .sk-cost .pip{box-shadow:0 1px 2px #030e18,inset 0 -1px 2px #04101e7f}
-#skillbar button.skill .sk-cost .pip.filled{box-shadow:0 0 0 1px #30221e,0 1px 3px #070d13,inset 0 0 3px var(--core)}
+#skillbar .sk-cost .pip:not(.filled)::before{opacity:.66;background:var(--element);filter:none}
+#skillbar .sk-cost .filled{animation:charge .24s ease-out}
+@keyframes charge{from{transform:scale(.7);filter:brightness(2)}}
+/* A passing enemy shows through only the key in front of it. Delay the
+   return slightly so running across two adjacent keys doesn't flash. */
+#play-hud .action-dock :is(#basic,#roll,#skillbar button):where(.over-enemy:not(:active)){
+  opacity:.32;transition:opacity .09s;
+}
+/* Leave the reticle and danger areas clear while aiming. */
+.aiming #play-hud .action-dock :is(#skillbar button,#basic,#roll){
+  opacity:.21;transition:opacity .09s;
+}
 
 /* One row for numbers and rewards, two flat rails for combat. Keep all
    projected anchors and the CSS transform used by shore.js untouched. */
@@ -183,10 +220,6 @@
   .vessel.boss{width:82px;--ticks:80px}
   .vessel .crest-anchor .sigil{width:16px;top:-2px}
   .vessel b,.vessel strong{font-size:10px;line-height:13px}
-}
-@container sea (height<355px){
-  #play-hud .action-dock{right:max(42px,env(safe-area-inset-right));bottom:max(9px,env(safe-area-inset-bottom))}
-  #skillbar button.skill .sk-name{display:none}
 }
 #app.fallen #play-hud{opacity:0;transition:opacity .3s}
 #app.fallen #field-labels .vessel:not(.pilot){opacity:0;transition:opacity .35s}

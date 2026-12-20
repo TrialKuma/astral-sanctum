@@ -79,7 +79,7 @@ function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
       dz:slope(surfaceAt(x,z+.5)-surfaceAt(x,z-.5))};
   }
 
-  function landmark(slot,state,dt,zone,inView){
+  function landmark(slot,state,dt,zone,inView,eyeX,eyeZ){
     const {point,kind}=slot,{x,z,id}=point,p=state.player,t=state.time;
     if(zone!==point.home||!(inView?inView(x,z):visible(p,x,z))){
       if(slot.model)slot.model.visible=false;
@@ -90,7 +90,7 @@ function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
     const base=slot.base??=ground(x,z),{y}=base,m=instance(slot);
     slot.charge=slot.charge==null?+active:T.MathUtils.damp(slot.charge,+active,10,dt);
     const charge=slot.charge, breath=.5+.5*sin(2.53*t+x);
-    const across=abs((x-p.x)*cs-(z-p.z)*sn),front=(x-p.x)*sn+(z-p.z)*cs;
+    const across=abs((x-p.x)*eyeZ-(z-p.z)*eyeX),front=(x-p.x)*eyeX+(z-p.z)*eyeZ;
     const fade=clamp((1.28-across)*2)*clamp(front+1)*clamp((forge?2.9:4.45)-front);
     const clearance=T.MathUtils.smoothstep(Math.hypot(across,front),.65,1.43);
     const target=clearance*(1-fade*.81);
@@ -204,7 +204,7 @@ function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
     return true;
   }
 
-  function eventLandmark(slot,state,dt,zone,inView){
+  function eventLandmark(slot,state,dt,zone,inView,eyeX,eyeZ){
     const {point:ev,eventKind}=slot,{x,z,id}=ev,p=state.player,t=state.time;
     const done=!!state.worldEvents?.[id];
     if(zone!==ev.home||(eventKind==="adventure"&&done)||!(inView?inView(x,z):visible(p,x,z))){
@@ -216,7 +216,7 @@ function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
     const cd=Math.max(0,(state.altarCooldowns?.[id]||0)-t);
     const active=eventKind==="purifier"?done:eventKind==="altar"?cd<=0:eventKind==="trial"?!done||cd<=0:true;
     const breath=.5+.5*sin(2.8*t+x);
-    const across=abs((x-p.x)*cs-(z-p.z)*sn),front=(x-p.x)*sn+(z-p.z)*cs;
+    const across=abs((x-p.x)*eyeZ-(z-p.z)*eyeX),front=(x-p.x)*eyeX+(z-p.z)*eyeZ;
     const clearance=T.MathUtils.smoothstep(Math.hypot(across,front),.65,1.45);
     const opacity=slot.opacity=clearance?T.MathUtils.damp(slot.opacity??clearance,clearance,18,dt):0;
     const tint=eventKind==="altar"?violet:eventKind==="purifier"?mint:eventKind==="trial"?coral:gold;
@@ -246,12 +246,12 @@ function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
     }
   }
 
-  function update(state,dt,zone,inView){
+  function update(state,dt,zone,inView,eyeX=sn,eyeZ=cs){
     world.visible=!!zone;
     if(!zone||disposed)return;
     fx.begin();
-    for(const slot of landmarks)landmark(slot,state,dt,zone,inView);
-    for(const slot of eventSlots)eventLandmark(slot,state,dt,zone,inView);
+    for(const slot of landmarks)landmark(slot,state,dt,zone,inView,eyeX,eyeZ);
+    for(const slot of eventSlots)eventLandmark(slot,state,dt,zone,inView,eyeX,eyeZ);
     // Keep arrival and pickup responses visible even in a field of unclaimed loot.
     pickupAndTravel(state);
     for(const slot of items.values())slot.found=false;

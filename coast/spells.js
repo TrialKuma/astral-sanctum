@@ -15,8 +15,11 @@ function makeRift(){
   const tagNames={basic:"普攻",skill:"技能",slash:"斩击",pierce:"穿刺",blunt:"打击",
     magic:"法术",fire:"火",ice:"冰",wind:"风"};
   Object.assign(tagNames,elements);
-  // Light is a defensive crest in the guild district, not a colour in any hero's deck.
-  if(campaign)elements.light="光";
+  // Light is a monster/crest affinity paired with dark, not a colour in any hero's deck.
+  if(campaign){
+    elements.light="光";
+    colors.light="#ffe28a";
+  }
   const base = [
     {name:"爆裂炎弹",cost:["fire","fire"],elements:["fire"],type:"blunt",shape:"circle",range:11,radius:2.8,
       baseDamage:46,breakPower:32,delay:.32,tint:"#ff8a3d",role:"爆炸击退"},
@@ -299,10 +302,6 @@ function makeRift(){
     const matches=st.modifiers.filter(mod=>mod.tags.some(tag=>tags.includes(tag)));
     let flat=0,percent=0,more=1;
     for(const m of matches){flat+=m.flat||0;percent+=m.add||0;more*=m.factor??1;}
-    if(st.law==="mist"&&basic){
-      if(action.type!=="magic")power*=.75;
-      poise*=.75;
-    }
     if(st.law==="wet"&&(tags.includes("ice")||tags.includes("dark"))){
       power*=1.2;
       if(!basic)poise*=1.2;

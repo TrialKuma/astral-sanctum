@@ -565,7 +565,7 @@ test("尼布斯新档沿南湾、双湾、北崖和风车高坡实走，拾取�
   for(const a of w.Coast.sites.filter(a=>/^(harvest-[0-6]|dock-salt|dock-stag|west-line-\d)$/.test(a.id)))assert.ok(s.defeated[a.id]>=2,a.id);
   assert.equal(Object.keys(s.beacons).length,5);
   assert.ok(g.cardInfo(2).level>=2&&g.cardInfo(3).level>=2);
-  assert.ok(s.bag.mana&&s.bag.focus&&s.bag.dodge&&s.bag.guard);
+  assert.ok(s.bag.salt&&s.bag.bud&&s.bag.mana&&s.bag.focus);
   assert.ok(w.play().gearInfo("wand").stars.crit[0]>0);
 });
 

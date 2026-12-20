@@ -116,15 +116,14 @@ globalThis.GrandeRegion=(()=>{
   const cargo={coral:"深海珊瑚货篓",barrel:"盐封水货木桶",nacre:"潮汐荧光贝簇"};
   const sites=[];
   const spoils=["salt","bud","salt","mana","bud","focus","salt","focus","mana","bud","salt","mana"];
-  const rare=["keen","dodge","guard","resist","swift"];
   // Same denominations on both sides of the aqueduct. Keyed by ne-NNN,
   // so a tougher encounter or a change to spawn count cannot multiply its drop.
-  const stock={salt:2,bud:2,mana:2,focus:1,dew:2,guard:1,dodge:2,keen:1,swift:1,resist:2};
+  const stock={salt:2,bud:2,mana:2,focus:1,dew:2};
   const prizes={
-    salt:{2:1,6:3,15:3,27:3,32:1,48:4,56:1,60:4,68:4,80:4,94:4,95:4,99:1,101:4,104:4,116:4,120:4,123:4,134:1,145:1,152:4,168:1},
-    bud:{1:3,5:3,11:6,20:4,23:1,39:1,51:7,63:3,66:5,87:8,90:3,98:5,111:1,126:5,133:1,143:5,144:6,171:7},
-    mana:{10:10,30:13,41:4,50:3,53:15,74:17,77:6,86:4,92:15,93:5,96:12,110:4,122:6,129:17,132:4,135:12,150:4,157:15,158:3,170:6},
-    focus:{7:4,16:5,28:2,35:3,45:2,47:7,59:2,81:3,83:4,105:3,119:2,127:9,139:7,146:8,165:2},
+    salt:{2:1,6:3,15:4,27:3,32:1,48:4,56:1,60:4,68:4,80:4,94:4,95:4,99:1,101:4,104:4,116:4,120:4,123:4,134:1,145:1,152:4,168:1},
+    bud:{1:6,5:3,11:10,20:7,23:1,39:1,51:11,63:3,66:5,87:12,90:3,98:5,111:1,126:5,133:1,143:8,144:10,171:11},
+    mana:{30:22,41:4,50:3,53:26,74:28,77:6,86:4,93:5,96:12,110:4,122:6,129:28,132:4,135:22,150:4,157:26,158:3,170:6},
+    focus:{7:9,16:10,28:2,35:3,45:2,47:12,59:2,81:3,83:4,105:3,119:2,127:14,139:15,146:16,165:2},
     dew:{38:4,72:3,140:3}
   };
   for(const [x,z] of pins.values()){
@@ -133,14 +132,14 @@ globalThis.GrandeRegion=(()=>{
     const ring=x>115&&z< -72?4:z< -28||x> -47?3:z<49||x> -95?2:1;
     const safe=(x< -76&&z<33&&z> -26)||n<=2||n===132||n===133||n>=95&&n<=100||n>=129&&n<=131;
     const resource=!lord&&(safe||[0,1,4,6,8,9,11].includes((n*7+ring)%13));
-    const loot=lord?"focus":ring>=3&&n%3===0?rare[(n*7+ring)%5]:n%34===3?"dew":spoils[(n*5+ring)%spoils.length];
+    const loot=lord?"focus":n%34===3?"dew":spoils[(n*5+ring)%spoils.length];
     const skin=lord?.[2]||(resource?(ring>=3&&n%3!==2?"nacre":["barrel","coral","nacre","coral","barrel"][n%5])
       :["shell","hunter","jelly"][(n+ring)%3]);
     const amount=lord?0:(prizes[loot]?.[n+1]??stock[loot]);
     const base={id,x,z,ring,skin,resource,loot,amount,phase:n*2.39996};
     if(resource){
       const kind=skin==="nacre"?"crystal":"barrel";
-      sites.push({...base,name:cargo[skin],kind,type:kind,size:1,hp:[0,44,72,111,145][ring],poise:0,power:0,element:"none",labelHeight:1.52});
+      sites.push({...base,name:cargo[skin],kind,type:kind,size:1,hp:[0,220,300,390,480][ring],poise:0,power:0,element:"none",labelHeight:1.52});
       continue;
     }
     const [name,type,kind,element,pattern]=lore[skin],ranged=skin==="jelly"||isBoss;

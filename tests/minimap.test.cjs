@@ -17,10 +17,10 @@ test("地区图和小地图按资源、普通、精英、首领四档绘制，�
 });
 function scene(id){
   const island={id,x:110,z:55,rx:30,rz:20};
-  const markers=[],paints=[],tiles=[],rotations=[];
+  const markers=[],paints=[],tiles=[],rotations=[],letters=[];
   function context(output){
     return {setTransform(){},rotate(x){rotations.push(x)},translate(x,z){this.translation=[x,z]},save(){},restore(){},scale(){},
-      fillRect(){},beginPath(){},closePath(){},clip(){},transform(){},strokeRect(){},ellipse(){},
+      fillText(s){letters.push(s)},strokeText(){},fillRect(){},beginPath(){},closePath(){},clip(){},transform(){},strokeRect(){},ellipse(){},
       createRadialGradient(){return {addColorStop(){}}},lineTo(){},stroke(){assert.ok(this.lineWidth>0)},
       arc(x,z,d){this.point=[x,z,d]},fill(){if(output&&this.fillStyle==='#ed8975')markers.push(this.translation)},
       drawImage(...args){paints.push(args)}};
@@ -35,8 +35,9 @@ function scene(id){
   vm.createContext(c);vm.runInContext(source,c);
   const game={state:{mobs:[],player:{x:110,z:55,dirX:0,dirZ:-1},beacons:{}},available:m=>!m.dead&&!m.locked};
   const yaw=Math.PI/12;
-  const hud=c.makeMinimap({width:280,getContext:()=>context(true)},{groundVector:()=>({x:Math.cos(yaw),z:-Math.sin(yaw)})});
-  return {game,yaw,markers,paints,rotations,tiles,draw:now=>hud.draw(game,now)};
+  const view={yaw};
+  const hud=c.makeMinimap({width:280,getContext:()=>context(true)},view);
+  return {game,yaw,view,letters,markers,paints,rotations,tiles,draw:now=>hud.draw(game,now)};
 }
 test('小地图沿用四地几何，联合工会关道入口可没有独立宽度配置',()=>{
   for(const id of ['guild','north-ebisdo','plorant','port']){
@@ -46,6 +47,17 @@ test('小地图沿用四地几何，联合工会关道入口可没有独立宽�
     assert.equal(s.paints[0][1],-s.paints[0][3]/2);
     assert.equal(s.paints[0][2],-s.paints[0][4]/2);
   }
+});
+test('原地转镜立即同步小地图与南北指示，不重画地形，停手后继续节流',()=>{
+  const s=scene('port');s.draw(0);
+  for(const yaw of [0,Math.PI/2,Math.PI,-Math.PI/2]){
+    s.view.yaw=yaw;s.rotations.length=s.letters.length=0;s.draw(5);
+    assert.equal(s.rotations[0],yaw);
+    assert.deepEqual(s.letters,['N','S']);
+  }
+  s.draw(8);
+  assert.equal(s.paints.length,5);
+  assert.equal(s.tiles.length,1);
 });
 test('移动只平移近景，越过缓存边界重建后仍以玩家为中心',()=>{
   const s=scene('port');s.draw(0);s.draw(80);assert.equal(s.paints.length,1);

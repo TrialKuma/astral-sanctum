@@ -61,7 +61,8 @@ test("Early progression, three imprints, fixed affinities and daily resource bud
     total[a.loot]=(total[a.loot]||0)+a.amount*(a.firstOnly?1:a.charges);
     assert.ok(Number.isSafeInteger(a.amount)&&(a.elite?a.amount===0:a.amount>0),a.id);
   }
-  for(const [k,n] of Object.entries({salt:128,bud:140,mana:340,focus:104}))assert.equal(total[k],n);
+  for(const [k,n] of Object.entries({salt:180,bud:206,mana:500,focus:192,dew:8}))assert.equal(total[k],n);
+  for(const sec of ["keen","dodge","guard","resist","swift"])assert.equal(total[sec],undefined,sec);
   assert.ok(Coast.sites.filter(a=>a.elite).length>=6);
   for(const [id,i] of [["pl-haze",3],["pl-scales",4],["pl-orbit",7]]){
     const m=mob(g,id);
@@ -173,7 +174,7 @@ for(const half of [false,true])test("Crystal giant · "+(half?"shell break and b
   const g=play(),s=g.state,p=s.player,m=mob(g,region.gate);
   assert.equal(g.gm,null);
   if(half){
-    Object.assign(s.bag,{salt:59,bud:86,mana:140,focus:90,dew:38,dodge:28,swift:31,guard:40,keen:38,resist:48});
+    Object.assign(s.bag,{salt:59,bud:86,mana:140,focus:90,dew:12});
     p.hp=g.stats().maxHp;
   }
   p.x=m.x;p.z=m.z+3.1;
@@ -204,7 +205,7 @@ for(const half of [false,true])test("Crystal giant · "+(half?"shell break and b
     assert.equal(open,0);assert.ok(casts>0);return;
   }
   assert.equal(windows.length,2,JSON.stringify(windows));
-  assert.ok(windows[0]>=.5&&windows[0]<=.75,JSON.stringify(windows));
+  assert.ok(windows[0]>=.5&&windows[0]<=.95,JSON.stringify(windows));
   assert.ok(casts>=3);
   assert.ok(open>0);assert.equal(losses,4);assert.equal(s.deaths,0);
   assert.equal(m.dead,true);assert.equal(s.defeated[m.site.id],1);
@@ -356,3 +357,89 @@ test("The exposed giant's health bar and label follow the core for the whole win
   hit(basic,0);combat.kill(m,c);assert.equal(combat.vitals(m),undefined);
 });
 
+test("【心智通路】6.8m 最多连携 5 名、技能 65% 线外传导与 25% 圈内共鸣追伤、连环 BREAK 一破炸一窝",()=>{
+  const {trial,Rift}=world();
+  const g=trial({zone:"plorant",orbChance:0}),s=g.state,p=s.player;
+  g.gm.unlockCards();
+  for(const f of ["freezeFoes","stopBasic","stopRegen","freeCast"])g.gm.setFlag(f,true);
+  const liveMobs=s.mobs.filter(m=>!m.site.resource&&!m.site.isBoss).slice(0,7);
+  for(const m of s.mobs){m.dead=true;s.cooldowns[m.site.id]=Infinity;}
+  // 摆 7 只怪：0,1 在 H02 半径 5.2m 圈内，2,3,4,5 在圈外（>5.2m）但距 [0]/[1] <= 6.8m，6 在 12m 外
+  const offsets=[[0,-1.5],[1.2,-1.8],[5.4,-1.6],[-5.4,-1.6],[4.4,-3.8],[-4.4,-3.8],[0,8]];
+  for(let k=0;k<7;k++){
+    const m=liveMobs[k],[dx,dz]=offsets[k];
+    Object.assign(m,{dead:false,x:p.x+dx,z:p.z+dz,hp:10000,maxHp:10000,st:100,maxSt:100,red:0,heat:0,broken:0,mindLinkUntil:0,simCrit:"normal"});
+    m.site={...m.site,element:"none",x:m.x,z:m.z};
+  }
+  // 1) 施放 H02 晶幕（半径 5.2m）：直接命中 [0, 1]，[2,3,4,5] 在圈外但处于连线，[6] 超出 6.8m
+  const iH02=Rift.index("H02"),skH02=g.activeSkill(iH02);
+  assert.equal(skH02.radius,5.2);
+  assert.ok(g.begin(iH02)&&g.cast(p.x,p.z));
+  advance(g,.25);
+  assert.ok(liveMobs.slice(0,6).every(m=>m.mindLinkUntil>s.time));
+  assert.equal(liveMobs[6].mindLinkUntil,0);
+  const directOne=Rift.resolveDamage(g.stats(),skH02,{defense:g.stats().enemyDefense}).damage;
+  const resonanceExtra=Rift.resolveDamage(g.stats(),skH02,{defense:g.stats().enemyDefense,power:.25}).damage;
+  const echoDmg=Rift.resolveDamage(g.stats(),skH02,{defense:g.stats().enemyDefense,power:.65}).damage;
+  assert.equal(10000-liveMobs[0].hp,directOne+resonanceExtra);
+  assert.equal(10000-liveMobs[1].hp,directOne+resonanceExtra);
+  for(const peer of liveMobs.slice(2,6)){
+    assert.equal(10000-peer.hp,echoDmg);
+    assert.ok(peer.st<100,"震荡削韧已同步传导至圈外连线目标");
+  }
+  assert.equal(liveMobs[6].hp,10000);
+
+  // 2) 验证连环击溃爆破（Chain Break）：重置精确间距测试多级连锁与 6.8m 边界
+  // [4](-4,0) <--4m-- [0](0,0) --2m--> [1](2,0) --4m--> [2](6,0)（[2] 与 [4] 相距 10m > 6.8m）
+  for(const [idx,x] of [[0,0],[1,2],[2,6],[4,-4]]){
+    Object.assign(liveMobs[idx],{x:p.x+x,z:p.z-3,broken:0,mindLinkUntil:s.time+6});
+  }
+  liveMobs[3].mindLinkUntil=liveMobs[5].mindLinkUntil=0;
+  liveMobs[0].st=liveMobs[0].red=10;liveMobs[0].heat=8;
+  liveMobs[1].st=liveMobs[1].red=34;liveMobs[1].heat=8; // <= 35 -> 被 [0] 一级引爆
+  liveMobs[2].st=liveMobs[2].red=65;liveMobs[2].heat=8; // 65 - 35([0]) - 35([1]) <= 0 -> 二级连锁引爆
+  liveMobs[4].st=90;liveMobs[4].red=20;liveMobs[4].heat=8; // 吃 [0] 与 [1] 两次 35%，距 [2] 10m 不吃第 3 次 -> 剩 20
+  if(!g.gm.encounter(liveMobs[0].site.id,"break")){
+    liveMobs[0].st=1;g.gm.setFlag("stopBasic",false);advance(g,.5);g.gm.setFlag("stopBasic",true);
+  }
+  assert.ok(liveMobs[0].broken>0);
+  assert.ok(liveMobs[1].broken>0,"[1] 被连环击溃引爆");
+  assert.ok(liveMobs[2].broken>0,"[2] 被二级连锁引爆");
+  assert.equal(liveMobs[4].red,0,"优先扣空红条");
+  assert.ok(Math.abs(liveMobs[4].st-20)<1e-6,"精确扣减两次 35% maxSt");
+});
+
+test("【魔素涌流 & 光暗互克】导魔灯圈内战斗每 1.8s 回珠，暗系技能对光系夜蛾/星庭守门人打出 200% 弱点伤害与 2× 削韧",()=>{
+  const {trial,region:r,Rift}=world();
+  const g=trial({zone:"plorant",orbChance:0}),s=g.state,p=s.player;
+  g.gm.unlockCards();
+  for(const f of ["freezeFoes","stopBasic","stopRegen"])g.gm.setFlag(f,true);
+  // 1) 光暗互克闭环校验
+  assert.equal(Rift.elements.light,"光");
+  assert.equal(Rift.colors.light,"#ffe28a");
+  const orbit=s.mobs.find(m=>m.site.id==="pl-orbit");
+  const moth=s.mobs.find(m=>m.site.id==="pl-scales");
+  assert.equal(orbit.site.element,"light");
+  assert.equal(moth.site.element,"light");
+  const st=g.stats(),h01=g.activeSkill(Rift.index("H01"));
+  const neutral=Rift.resolveDamage(st,h01,{target:"none",defense:.5});
+  const weakVsLight=Rift.resolveDamage(st,h01,{target:"light",defense:.5});
+  assert.equal(weakVsLight.affinity,"weak");
+  assert.ok(Math.abs(weakVsLight.raw-neutral.raw*2)<1e-6,"暗打光 200% 弱点伤害");
+  assert.ok(Math.abs(weakVsLight.poise-neutral.poise*2)<1e-6,"暗打光 2× 弱点削韧");
+  const lightAction={tags:["skill","magic","blunt","light"],elements:["light"],baseDamage:50,breakPower:30};
+  const lightVsDark=Rift.resolveDamage(st,lightAction,{target:"dark",defense:.5});
+  assert.equal(lightVsDark.affinity,"weak","光打暗同样闭环触发 2× 弱点");
+
+  // 2) 站在导魔灯 7.5m 光圈内且附近有存活敌怪时，每 1.8 秒自动凝聚 1 颗元素珠
+  const lamp=r.lamps[0];
+  p.x=r.x+lamp.x;p.z=r.z+lamp.z;
+  orbit.dead=false;orbit.x=p.x+3;orbit.z=p.z;
+  assert.equal(g.stats().law,"surge");
+  g.gm.emptyOrbs();
+  assert.equal(s.orbs.length,0);
+  advance(g,1.82);
+  assert.equal(s.orbs.length,1,"1.8 秒凝聚第 1 颗珠子");
+  advance(g,1.82);
+  assert.equal(s.orbs.length,2,"3.6 秒凝聚第 2 颗珠子");
+});

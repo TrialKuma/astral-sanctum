@@ -139,7 +139,7 @@ globalThis.GrandeRegion = (() => {
   function random(){return (seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296;}
   // One payout per cleared site. The same stock recurs in all four districts.
   // Numbered exceptions refer to the survey IDs, independent of the enemy table.
-  const stock={salt:1,bud:1,mana:2,focus:1,dew:1,guard:2,dodge:1,keen:2,swift:1,resist:3};
+  const stock={salt:1,bud:1,mana:2,focus:1,dew:1};
   const prizes={
     salt:{16:3,23:2,37:3,70:3,85:2,87:2,99:2,118:3,162:2,167:2,185:3,208:2,221:2,224:3,267:2},
     bud:{10:4,19:2,35:2,44:4,52:3,77:2,84:2,98:3,152:3,179:4,210:2,232:2,266:2,271:2},
@@ -151,7 +151,7 @@ globalThis.GrandeRegion = (() => {
     const fixed=keySites[i],nearStart=hypot(x-camp[0],z-camp[1])<24;
     const wild=!fixed&&!safe.some(([u,v])=>hypot(u-x,v-z)<12.25)&&
       !hunters.some(([u,v])=>hypot(u-x,v-z)<(u===core[0]?25:16.75))&&random()<.51;
-    const prize=["salt","bud","focus","mana","guard","salt","bud","dodge","mana","keen","swift","focus","resist","dew"];
+    const prize=["salt","bud","focus","mana","bud","salt","bud","salt","mana","bud","salt","focus","bud","dew"];
     const loot=nearStart?["salt","bud","mana"][i%3]:prize[floor(random()*prize.length)];
     const amount=prizes[loot]?.[i]??stock[loot];
     const id="pl-"+i;
@@ -170,7 +170,7 @@ globalThis.GrandeRegion = (() => {
       ["vessel","crate","cluster","crate","cluster"][(i+stage)%5];
     const size=.84+.33*random();
     return {id,x,z,type:"crystal",kind:"crystal",name:harvest[skin],skin,resource:true,
-      labelHeight:size*(skin==="crate"?1.62:1.54),hp:[32,56,74,90][stage]+i%3*6,loot,amount,
+      labelHeight:size*(skin==="crate"?1.62:1.54),hp:[85,145,220,300][stage]+i%3*10,loot,amount,
       power:0,poise:0,size,element:"none"};
   });
 
@@ -850,14 +850,15 @@ globalThis.GrandeRegion = (() => {
 
 
   const lamps=lots.filter(a=>a.kind==="lamp");
-  const purifier={x:15.2,z:44,radius:11};
+  const lampRadius=7.5;
+  const purifier={x:15.2,z:44,radius:11.5};
   function fieldLaw(p,state){
     const x=p.x-x0,z=p.z-z0;
-    if(terrace(x,z)>=.62||lamps.some(l=>(l.x-x)**2+(l.z-z)**2<=6.5**2))return "clear";
-    if(state?.worldEvents?.["trial-plorant"]&&(purifier.x-x)**2+(purifier.z-z)**2<=purifier.radius**2)return "clear";
+    if(terrace(x,z)>=.62||lamps.some(l=>(l.x-x)**2+(l.z-z)**2<=lampRadius**2))return "surge";
+    if(state?.worldEvents?.["trial-plorant"]&&(purifier.x-x)**2+(purifier.z-z)**2<=purifier.radius**2)return "surge";
     return "mist";
   }
-  return {fieldLaw,lamps,purifier,id:"plorant",name:"博洛伦",icon:"博",
+  return {fieldLaw,lamps,lampRadius,purifier,id:"plorant",name:"博洛伦",icon:"博",
     text:"东境的孢子雾遮住了街灯。穿过三陆集市，跟随矿车的灯火走入辉光溶洞。",
     portraitWidth:22,portraitMinHeight:36,landscapeMinHeight:25.5,
     x:x0,z:z0,rx,rz,portrait,camp,trails,gate,sites,waypoints,forges,npcs,events,places,encounters,

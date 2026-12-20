@@ -1,42 +1,42 @@
-/* Keep the four centres stationary while the book grows. Arc chord = .518r. */
+/* Keep slot centres stable as the deck fills. The shallow arc leaves room
+   above the thumb for enemies, especially in a 16:9 field. */
 #play-hud .action-dock{
-  --dock-unit:clamp(48px,min(17cqw,16.5cqh),80px);
-  --key:var(--dock-unit);--arc:calc(var(--key)*2.48);--core:calc(var(--dock-unit)*1.48);
-  display:block;left:auto;right:clamp(14px,3.8cqw,42px);bottom:max(var(--base),3.7cqh);
-  transform:none;width:var(--core);height:var(--core);pointer-events:none;
+  --key:clamp(41px,min(12cqw,11.9cqh),63px);--core:calc(var(--key)*1.32);
+  --row-1:0;--row-2:1.21;--row-3:1.74;--row-4:1.38;
+  position:absolute;right:max(min(4.4cqw,7cqh),env(safe-area-inset-right) + 22px);
+  bottom:max(min(6cqw,5cqh),env(safe-area-inset-bottom) + 10px);
+  width:var(--core);height:var(--core);pointer-events:none;
 }
-#play-hud #skillbar{position:absolute;inset:50% auto auto 50%;display:block;width:0;height:0}
-#skillbar [data-slot="0"]{--x:-1;--y:0}
-#skillbar [data-slot="1"]{--x:-.866;--y:-.5}
-#skillbar [data-slot="2"]{--x:-.5;--y:-.866}
-#skillbar [data-slot="3"]{--x:0;--y:-1}
+#skillbar{position:absolute;inset:50% auto auto 50%;width:0;height:0}
+#skillbar [data-slot="0"]{--x:2.55;--y:var(--row-1)}
+#skillbar [data-slot="1"]{--x:2.1;--y:var(--row-2)}
+#skillbar [data-slot="2"]{--x:.94;--y:var(--row-3)}
+#skillbar [data-slot="3"]{--x:-.26;--y:var(--row-4)}
 #skillbar button[data-slot]{
-  position:absolute;left:calc(var(--x)*var(--arc));top:calc(var(--y)*var(--arc));
+  position:absolute;left:calc(-1*var(--x)*var(--key));top:calc(-1*var(--y)*var(--key));
   transform:translate(-50%,-50%);width:var(--key);height:var(--key);min-height:0;
-  border-radius:50%;overflow:visible;touch-action:none;container-type:normal;
+  border-radius:50%;padding:0;overflow:visible;touch-action:none;isolation:isolate;
 }
-#skillbar button.skill::before{display:none}
-#skillbar button.skill .tide-art{width:100%;height:100%;border-radius:50%;box-shadow:inset 0 0 0 2px #e2ca8ebf,inset 0 0 9px #091c2c;z-index:0}
-#skillbar button.skill:not(.locked){box-shadow:0 0 0 2px #151d21,0 0 0 4px var(--ink),0 3px 7px #02111499}
-#skillbar .skill .sk-cost{display:flex;position:absolute;top:-12%;left:50%;transform:translateX(-50%);gap:1px;align-items:flex-start}
-#skillbar .skill .sk-cost[data-cost] .pip{width:calc(var(--key)*.28);border-width:1.4px}
-#skillbar .skill .sk-cost[data-cost="4"] .pip{width:calc(var(--key)*.24)}
-#skillbar .sk-cost[data-cost="4"] .pip:is(:last-child,:first-child){top:5px}
-#skillbar button .sk-name{position:absolute;bottom:-7%;left:50%;transform:translateX(-50%);background:#0b1829dc;border:1px solid #d6bd7e8f;
-  border-radius:5px;padding:2px 3px;font:600 clamp(9px,2.1cqw,11px)/1.12 "Microsoft YaHei",sans-serif;max-width:calc(var(--key)*1.28);overflow:hidden;text-overflow:ellipsis}
-#skillbar button.skill.locked .tide-art{opacity:.94;filter:saturate(.43) brightness(.84) contrast(1.12)}
+#skillbar .sk-cost{
+  display:flex;position:absolute;top:-11%;left:50%;transform:translateX(-50%);
+  gap:1.5px;align-items:flex-start;pointer-events:none;
+}
+#skillbar .sk-cost .pip{width:calc(var(--key)*.26);border-width:1px}
+#skillbar .sk-cost[data-cost="4"] .pip{width:calc(var(--key)*.23)}
+#skillbar .sk-cost[data-cost="4"] .pip:is(:last-child,:first-child){top:calc(.09 * var(--key))}
 .pip.dark{--element:#cf9dff;--core:#7425db}
 .pip.earth{--element:#ffdc7a;--core:#ad6719}
 .pip.earth::before{clip-path:polygon(50% 6%,96% 40%,92% 86%,8% 86%,4% 40%)}
 .pip.dark::before{clip-path:polygon(50% 0,70% 34%,100% 50%,70% 66%,50% 100%,30% 66%,0% 50%,30% 34%)}
-/* Keep the cancel target just beyond the last occupied socket. */
-.action-dock{--rise:0px}
-.action-dock:has([data-slot="1"]:not([hidden])){--rise:calc(var(--arc)*.5)}
-.action-dock:has([data-slot="2"]:not([hidden])){--rise:calc(var(--arc)*.866)}
-.action-dock:has([data-slot="3"]:not([hidden])){--rise:var(--arc)}
-#play-hud #cancel-cast{top:auto;right:auto;left:50%;translate:-50% 0;bottom:calc(50% + max(var(--key)*1.18,var(--rise) + var(--key)*.96));
- width:clamp(56px,14.4cqw,70px);font-size:11px;z-index:9}
-#play-hud #cancel-cast b{font-size:21px}
+/* Dragging up from the rightmost skill must clear the whole top row. */
+.action-dock{--rise:var(--row-1)}
+.action-dock:has([data-slot="1"]:not([hidden])){--rise:var(--row-2)}
+.action-dock:has([data-slot="2"]:not([hidden])){--rise:var(--row-3)}
+#play-hud #cancel-cast{
+  left:50%;translate:-50% 0;bottom:calc(50% + var(--key)*(var(--rise) + .83) + var(--lift,0px));
+  width:clamp(48px,var(--key) * 1.12,60px);font-size:10px;z-index:9;
+}
+#play-hud #cancel-cast b{font-size:18px}
 #skillbar button{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 #skill-peek{position:absolute;right:max(var(--edge),4cqw);bottom:55%;width:min(296px,92cqw);
  padding:12px 15px;border:1px solid #b19c6e;border-radius:8px;background:#0b202bf7;color:#f3eee0;z-index:12;
@@ -48,7 +48,7 @@
 #skill-peek small,#skill-peek footer{font-size:12px;color:#b7cdcf}
 #skill-peek header>span{margin-left:auto;gap:3px}
 #skill-peek footer{flex-wrap:wrap}
-#skill-peek header b .sigil,#skillbar .sk-name .sigil{width:1.1em;vertical-align:-.14em;margin-right:3px}
+#skill-peek header b .sigil{width:1.1em;vertical-align:-.14em;margin-right:3px}
 #skill-peek .pip{width:16px;box-shadow:none}
 #skill-peek p{margin:6px 0 8px}
 .skill-element{font-weight:700;white-space:nowrap}
@@ -96,6 +96,17 @@
 #play-hud .npc::before{content:"···";font:bold 13px/12px sans-serif;text-align:center;background:#ffd686;color:#4f321a;width:16px;border-radius:4px}
 #play-hud .npc::after{content:"";position:absolute;left:calc(50% - 4px + var(--pin-shift,0px));top:100%;border:5px solid transparent;border-top-color:#152135}
 #play-hud .npc.known::before{background:#c9dbce}
+/* Keep the same interact button and movement surface in both camera modes. */
+body.court-focus :is(#field-labels,#numbers,#play-hud > :not(#speak,#joystick,#show-map)){visibility:hidden}
+body.court-focus #show-map{visibility:hidden}
+body.court-focus #play-hud #speak{
+  left:50%;right:auto;bottom:max(5cqh,env(safe-area-inset-bottom));translate:-50% 0;
+  max-width:80%;white-space:nowrap;
+}
+body.court-scope #play-hud::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(circle closest-side,transparent 0 88%,#11252c65 94%,#ceb77f9e 94.4%,#091318f2 95.5%,#060e14 113%);
+}
 #play-hud .npc.world-event::before{content:"✦";background:#f7d57e;color:#3d240b}
 #play-hud .npc.world-event[data-event-kind="altar"]::before{content:"❖";background:#dfb2ff;color:#2b1244}
 #play-hud .npc.world-event[data-event-kind="trial"]::before{content:"⚔";background:#ffb088;color:#3d1608}
@@ -149,25 +160,28 @@
 }
 @container sea (max-height:540px){
   #play-hud #quest{left:5px;font-size:10px;line-height:19px;top:calc(var(--inset) + 39px)}
-  #play-hud .action-dock{right:4cqw;bottom:4cqh;--dock-unit:clamp(44px,min(17cqw,16.5cqh),82px)}
-  #play-hud #cancel-cast{width:52px;font-size:9px}
   .aiming #show-map{visibility:hidden}
-  #speak{right:4%;bottom:56%}
 }
-@container sea (orientation:portrait){
-  #play-hud .action-dock{--key:clamp(46px,min(14.6cqw,13.2cqh),66px)}
-}
-@container sea (orientation:portrait) and (max-height:540px){
-  #play-hud .action-dock{--key:clamp(39px,12.4cqh,54px)}
+@container sea (height < 296px){
+  #play-hud .action-dock{--key:clamp(28px,14.4cqh,42px)}
+  #play-hud #cancel-cast{width:42px;font-size:8px}
 }
 @container sea (max-height:540px) and (min-width:500px){
   #skill-peek{right:auto;left:max(var(--edge),3cqw);bottom:16%;width:min(288px,40cqw)}
 }
-@container sea (max-height:540px) and (max-width:499px){
-  #speak{bottom:auto;top:max(calc(var(--map-bottom) + 41px),calc(44cqh - 30px));font-size:11px;padding:7px 10px}
+/* Keep the interaction within reach without obscuring a skill or the turn area. */
+@container sea (orientation:portrait) and (height <= 760px){
+  #speak{right:var(--edge);bottom:calc(45% + 32px);max-width:38cqw;font-size:11px;padding:7px 10px}
 }
-@container sea (max-height:300px) and (min-width:500px){
-  #speak{right:calc(var(--edge) + var(--compass) + 43px);font-size:11px;padding:7px 10px}
+@container sea (orientation:landscape){
+  #speak{left:46%;translate:-50% 0;right:auto;bottom:max(7cqh,env(safe-area-inset-bottom));max-width:24cqw;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+@container sea (orientation:landscape) and (max-width:660px){
+  #speak{left:42%;font-size:11px;padding:8px 10px}
+}
+@container sea (orientation:landscape) and (height < 296px){
+  #speak{left:37%}
 }
 [hidden]{display:none!important}
 

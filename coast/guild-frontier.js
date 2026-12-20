@@ -130,7 +130,8 @@ function makeGuildFrontier(plan) {
   // the worker's otherwise inexpensive pass over the valley.
   const tracks=new Map();
   const cell=(x,z)=>Math.floor(x/32)*64+Math.floor(z/32);
-  for(const {path,width,kind} of plan.roads) {
+  for(const {path,width,kind,court} of plan.roads) {
+    if(court)continue; // Trim these later to keep the seeded survey stable.
     if(kind!=="trade"&&kind!=="field")continue;
     for(let j=1;j<path.length;j++) {
       const [a,b]=path[j-1],[u,v]=path[j],dx=u-a,dz=v-b;
@@ -194,9 +195,10 @@ function makeGuildFrontier(plan) {
 
   // Trim only the pass after the seeded survey. Regenerating the forest would
   // move trees onto existing encounters and invalidate their approach paths.
-  if(globalThis.GrandeWorld){
-    const college=GrandeWorld.get("plorant"),north=GrandeWorld.get("north-ebisdo");
+  if(globalThis.GrandeWorld||globalThis.MeridianCourt){
+    const college=globalThis.GrandeWorld?.get("plorant"),north=globalThis.GrandeWorld?.get("north-ebisdo");
     function inPass(x,z){
+      if(globalThis.MeridianCourt?.reserved(x,z))return true;
       // Match the harbour inlet and the seaward slope beyond the west bay.
       if(north&&x>350&&z< -104&&((x+Grande.guildX-north.x)/north.rx)**4+((z-north.z)/north.rz)**4<2.15)return true;
       if(x>403&&z>202)return true;

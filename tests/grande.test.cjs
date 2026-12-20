@@ -64,8 +64,8 @@ test("每轮投放、前庭预算、首领系数和可达性",()=>{
   }
   const port=c.sites.filter(a=>a.home==="port"),guild=c.sites.filter(a=>a.home==="guild");
   assert.deepEqual([port.length,guild.length],[88,189]);
-  assert.deepEqual(budget(port),[92,505,16]);
-  assert.deepEqual(budget(guild),[116,600,32]);
+  assert.deepEqual(budget(port),[110,655,16]);
+  assert.deepEqual(budget(guild),[154,810,32]);
   assert.equal(port.filter(s=>s.resource).length,46);
   assert.equal(guild.filter(s=>s.resource).length,122);
   assert.deepEqual(budget(port.filter(s=>/^harvest-[0-5]$|^dock-/.test(s.id)),false),[6,30,0]);

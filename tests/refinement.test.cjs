@@ -15,8 +15,8 @@ const {Coast,Grande,CoastBalance,CoastArt,CoastTables,Expedition,GrandeTablesLab
 CoastArt.landscape(true);
 const authored=c.GrandeData;
 const daily={
-  port:{salt:92,bud:101,dew:16,mana:228,focus:98,resist:50,guard:24,dodge:28,keen:40,swift:4},
-  guild:{salt:116,bud:120,dew:32,mana:280,focus:102,swift:30,resist:56,guard:52,keen:116,dodge:66}
+  port:{salt:110,bud:131,dew:16,mana:274,focus:120},
+  guild:{salt:154,bud:162,dew:32,mana:400,focus:150}
 };
 
 function direct(a,b,z){
@@ -112,7 +112,7 @@ test("怪物表逐行驱动实战，全区域精英均有元素，未破韧减�
   }
   for(const [id,v] of Object.entries({"dock-stag":[210,46,6],"dock-salt":[210,46,6],"west-line-1":[540,80,15],
     "west-pack":[920,112,18],"east-pack":[1100,126,21],chime:[3200,270,48,120],
-    "patrol-0":[260,54,8],"patrol-6":[680,92,16],rift:[5350,350,68,170]})){
+    "patrol-0":[260,54,8],"patrol-6":[720,95,16],rift:[5600,360,68,170]})){
     const s=CoastBalance.site(Coast.bySite.get(id));
     assert.deepEqual([s.hp,s.poise,s.power,Math.round(s.power*s.heavyMult)].slice(0,v.length),v,id);
   }

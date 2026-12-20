@@ -4,7 +4,7 @@ const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const base=path.join(__dirname,"..","coast");
 const c={URLSearchParams,location:{search:"?hero=ric&kit=dual&run=frontier"}};
 c.window=c;vm.createContext(c);
-for(const file of ["config/tables-data","config/table-codec","grande","guild-kit","guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression","hunt","prologue"]){
+for(const file of ["config/tables-data","config/table-codec","meridian/plan","meridian/court","grande","guild-kit","guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression","hunt","prologue"]){
   vm.runInContext(fs.readFileSync(path.join(base,file+".js"),"utf8"),c,{filename:file+".js"});
 }
 const {Grande,Coast,Prologue,GrandeCity}=vm.runInContext("({Grande,Coast,Prologue,GrandeCity})",c);
@@ -34,9 +34,112 @@ test("道路中心线、城门和任务落点与正式碰撞一致",()=>{
   for(const [x,z,name] of p.places)assert.ok(walk(x,z),name);
 });
 
+test("天衡院只在地面正对广场时展示全景，偏转、进门、上楼与回城恢复跟随",()=>{
+  const hall=c.MeridianCourt;
+  function frame(x,z,h=0,yaw=0){
+    const camera=hall.bind({x:origin+hall.x+x,z:hall.z+z},origin,h);
+    return camera.approach(Math.sin(yaw),Math.cos(yaw));
+  }
+  assert.equal(frame(0,30.5),1);
+  assert.equal(frame(0,30.5,0,p.yaw),1);
+  assert.ok(frame(0,27)>frame(0,21)&&frame(0,27)<1);
+  assert.ok(frame(0,30.5,0,.65)>0&&frame(0,30.5,0,.65)<1);
+  for(const args of [[0,34,0,Math.PI],[0,34,0,Math.PI/2],[0,14],[0,9],[0,-20,0,Math.PI],
+    [0,14,12.8],[-8,0,3.2],[25.4,24,6],[26,35],[0,38.8],[0,42],[0,251]])assert.equal(frame(...args),0,args.join(","));
+  assert.equal(p.roads.filter(r=>r.court).length,2);
+  assert.ok(!Coast.sites.some(m=>m.home==="guild"&&hall.paved(m.x-origin,m.z)));
+});
+
+test("天衡院贴墙、背面和外廊都在室外，只有越过门槛才打开所在层",()=>{
+  const site=c.MeridianCourt,{H}=site.plan;
+  const at=(x,z,h=0)=>site.bind({x:origin+site.x+x,z:site.z+z},origin,h);
+  for(const [x,z,h] of [[7,12.86],[0,12.01],[0,-12.01],[28.8,-2],[-28.8,-2],
+      [22.85,3.51],[-22.85,-7.51,H],[22.85,3.51,2*H],[-9,-14,H],[25.4,19,8.5]]){
+    const court=at(x,z,h);
+    assert.equal(court.active,true);
+    assert.equal(court.inside,false,[x,z,h].join(","));
+    assert.equal(court.room,null);
+    for(let i=0;i<16;i++){
+      const a=Math.PI*i/8;
+      assert.ok(court.clearance(Math.sin(a),Math.cos(a),.55,2)>=0);
+      assert.equal(court.inside,false);
+    }
+  }
+  for(const d of site.plan.doors){
+    if(d.room!=null&&!d.outer)continue;
+    const dx=Math.round(Math.sin(d.q*Math.PI/2)),dz=Math.round(Math.cos(d.q*Math.PI/2));
+    const court=at(d.x+dx,d.z+dz,d.y);
+    court.tick(.55);
+    assert.equal(court.opens[d.id],1);
+    assert.equal(court.inside,false,d.name);
+    court.move(-dx*1.07,-dz*1.07);
+    assert.equal(court.inside,true,d.name);
+    assert.equal(court.room?.i,d.room,d.name);
+    assert.equal(court.clearance(0,1,.56,1),0);
+    court.move(dx*.14,dz*.14);
+    assert.equal(court.inside,false,d.name);
+  }
+  const rear=at(0,-13);
+  assert.ok(rear.clearance(0,1,.55,2)*Math.cos(.55)>13+12+2);
+  assert.ok(at(0,31).clearance(0,-1,.55,2)>0);
+});
+
+test("换人后按塔室所在高度校验落点，不借用一层的家具碰撞",()=>{
+  const site=c.MeridianCourt,{plan}=site,library=plan.rooms[2];
+  const upper={x:origin+site.x+library.x,z:site.z-6.05,courtHeight:plan.H};
+  assert.equal(plan.clear(library.x,0,-6.05),false);
+  assert.equal(site.canResume(upper,origin),true);
+  assert.equal(site.bind(upper,origin,upper.courtHeight).room,library);
+  assert.equal(site.canResume({...upper,courtHeight:2*plan.H},origin),false);
+  assert.equal(site.canResume({...upper,courtHeight:plan.H+.5},origin),false);
+  assert.equal(site.canResume({...upper,courtHeight:0},origin),undefined);
+});
+
+test("主线实走穿过天衡院十八扇门、六间塔室和三道楼梯，再沿商路回城",()=>{
+  const game=vm.runInContext("Expedition.create()",c),s=game.state;
+  const {player,manual,court}=s,plan=c.MeridianCourt.plan,opened=new Set();
+  Object.assign(player,{x:court.X+44,z:court.Z+38.8});
+  assert.equal(court.sync(),false);
+  const levels=new Set(),rooms=new Set();
+  function walkTo(x,z){
+    for(let i=0;i<460;i++){
+      const dx=court.X+x-player.x,dz=court.Z+z-player.z,d=Math.hypot(dx,dz);
+      if(d<.065)return;
+      const initial=court.level;
+      manual.x=dx/d;manual.z=dz/d;
+      game.step(1/60);
+      assert.ok(Math.abs(court.level-initial)<.055,"楼面高度不连续");
+      if(court.active)assert.ok(Number.isFinite(court.surface(player.x,player.z))||!c.MeridianCourt.paved(player.x-origin,player.z));
+      levels.add(court.level);
+      if(court.room){
+        assert.equal(court.location(),court.room.name);
+        assert.equal(court.room.y,court.level);
+        assert.equal(court.inside,true);
+        rooms.add(court.room.i);
+      }
+      court.opens.forEach((open,id)=>{if(open===1)opened.add(id)});
+    }
+    assert.fail("无法从 "+[player.x-court.X,player.z-court.Z]+" 到达 "+[x,z]);
+  }
+  walkTo(0,38.8);
+  for(const [x,z] of plan.route)walkTo(x,z);
+  assert.equal(opened.size,6);
+  for(const [x,z] of plan.visit)walkTo(x,z);
+  assert.equal(opened.size,18);
+  assert.equal(rooms.size,6);
+  assert.equal(court.room,null);
+  for(const level of [0,plan.H,plan.H*2])assert.ok(levels.has(level));
+  walkTo(0,38.8);walkTo(44,38.8);
+  assert.equal(court.level,0);
+  assert.equal(court.active,false);
+  assert.equal(court.approach(0,1),0);
+});
+
 test("酒馆从南面进入，外墙不能穿过，镜头前留空",()=>{
   const [x,z]=p.camp;
   assert.ok(!GrandeCity.inTavern(x,z));
+  assert.equal(GrandeCity.inTavern(36,82.84),false);
+  assert.equal(GrandeCity.inTavern(36,82.82),true);
   // Also exercise screen-up when the follow camera looks in from the southeast.
   for(let t=z;t>=79;t-=.125)assert.ok(walk(36,t));
   for(let t=z;t>=81;t-=.125)assert.ok(walk(x+(t-z)*Math.tan(p.yaw),t));

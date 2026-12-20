@@ -83,14 +83,15 @@ function makeGuild(){
   }
   for(const [x,z,w,d,,,,yaw] of [...blocks.slice(1),...stalls])footprint(x,z,w,d,yaw);
   for(const rect of frontier?.walls||[])footprint(...rect);
+  const court=globalThis.MeridianCourt;
+  if(court)for(const b of court.ground)footprint(court.x+b.x,court.z+b.z,b.w,b.d);
   // Same entrance alignment outside and inside. The red runner is west of the
   // counter. Pass into the room only through the arch, never by brushing a wall.
   const doorX=36,doorZ=82.83,westWall=33.82,eastWall=47.71;
   for(const r of [[westWall,78,.64,10],[eastWall,78,.64,10],[40.4,73.59,15,1.45],
     [(westWall+34.66)/2,doorZ,34.66-westWall,.58],[(37.34+eastWall)/2,doorZ,eastWall-37.34,.58],
     [42.86,76.12,8.4,2.48],[34.38,77.42,1.22,6.18],[46.77,77.4,1.3,6.12]])footprint(...r);
-  const inTavern=(x,z)=>x>westWall&&x<eastWall&&z>73.59&&
-    (z<doorZ||Math.abs(x-doorX)<1.28&&z<doorZ+.86);
+  const inTavern=(x,z)=>x>westWall&&x<eastWall&&z>73.59&&z<doorZ;
   const carts=[[-99,92],[-124,78],[-54,10],[-82,10],[125,-6],[117,9],[104,6]];
   for(const [x,z] of carts)footprint(x-.64,z,5,2.08);
   const green=[],lights=[];
@@ -588,9 +589,11 @@ function makeGuild(){
   }
   function cutaway(T,material,focus) {
     const eye={value:focus||new T.Vector3(-999,0,-999)};
+    const pub={value:new T.Vector2(origin+doorX+4.8,78)};
     material.onBeforeCompile=shader=>{
       shader.uniforms.heroCentre=eye;
-      shader.vertexShader="uniform vec3 heroCentre; varying vec3 clearance;\n"+shader.vertexShader.replace("#include <project_vertex>",`
+      shader.uniforms.tavernCentre=pub;
+      shader.vertexShader="uniform vec3 heroCentre; uniform vec2 tavernCentre; varying vec3 clearance;\n"+shader.vertexShader.replace("#include <project_vertex>",`
         #include <project_vertex>
         vec4 eyeHero=viewMatrix*vec4(heroCentre,1.);
         vec4 heroClip=projectionMatrix*eyeHero;
@@ -601,7 +604,14 @@ function makeGuild(){
         #ifdef USE_INSTANCING
           localPoint=instanceMatrix*localPoint;
         #endif
-        clearance.z=min(clearance.z,(modelMatrix*localPoint).z-heroCentre.z);
+        vec2 towardCamera=normalize(vec2(viewMatrix[0][2],viewMatrix[2][2]));
+        clearance.z=min(clearance.z,dot((modelMatrix*localPoint).xz-heroCentre.xz,towardCamera));
+        #ifdef USE_INSTANCING
+          // The tavern has a real interior. Its shell may only be taken
+          // away as a unit once the player crosses the entrance.
+          vec2 lot=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xz;
+          if(all(lessThan(abs(lot-tavernCentre),vec2(8.4,6.8))))clearance.z=-1.;
+        #endif
       `);
       if(!focus)shader.fragmentShader=shader.fragmentShader.replace("#include <emissivemap_fragment>",`
         #include <emissivemap_fragment>
@@ -682,8 +692,8 @@ function makeGuild(){
       });
     }
     let lastColumn,lastRow,lastScale,atlasLoaded=false;
-    return (s,atlas,dt,hx=23,hz=24,focus)=>{
-      const p=s.player,centre=atlas&&focus?focus:p,x=centre.x-origin,z=centre.z;
+    return (s,atlas,dt,hx=23,hz=24,focus,observation)=>{
+      const p=s.player,centre=observation||(atlas&&focus?focus:p),x=centre.x-origin,z=centre.z;
       world.visible=atlas?(!s.localAtlas||s.localZone==="guild"):Math.abs(x)<plan.rx+hx+67&&Math.abs(z)<plan.rz+hz+67;
       if(!world.visible)return;
       const column=Math.floor(x/12),row=Math.floor(z/12),scale=Math.ceil(Math.max(hx,hz)/12);
@@ -707,7 +717,7 @@ function makeGuild(){
       city.visible=atlas||Math.abs(x)<190+hx&&Math.abs(z)<161+hz;
       street.visible=city.visible&&!atlas;
       if(!city.visible)return pending;
-      const inside=!atlas&&inTavern(x,z);
+      const inside=!atlas&&!observation&&inTavern(x,z);
       const nearby=!atlas&&Math.abs(x-40)<40&&Math.abs(z-78)<44;
       if(nearby&&!interior){
         interior=api.model("interior",14.1,4.73,9.65);

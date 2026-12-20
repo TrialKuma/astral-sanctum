@@ -108,7 +108,128 @@ function actorTest(tier){
 }
 for(const tier of ["light","full"])actorTest(tier);
 
+for(const tier of ["light","full"]){
+  test("Haart stands with open shoulders, relaxed arms and a free-floating book in "+tier,async()=>{
+    const light=tier==="light",suffix=light?"-field":"";
+    load("haart"+suffix);load("haart-grips"+suffix);
+    const {actor,update}=await r.loadRunner(decode,light);
+    const at=name=>actor.getObjectByName("H_"+name).getWorldPosition(new T.Vector3());
+    const p={x:0,z:0,dirX:0,dirZ:1,travel:0,roll:0},s={player:p,weapon:"wand",time:0};
+    const tick=t=>{s.time=t;update(s);actor.updateMatrixWorld(true);};
+    function flex(k){
+      const elbow=at("Elbow"+k);
+      return at("Wrist"+k).sub(elbow).angleTo(elbow.clone().sub(at("Arm"+k)))*180/Math.PI;
+    }
+    function checkRest(){
+      const hips=at("Hips"),head=at("Head");
+      assert.ok(head.y-hips.y>.94&&Math.abs(head.z-hips.z)<.08,"head above the hips");
+      const book=actor.getObjectByName("哈特蒙斯之本").getWorldPosition(new T.Vector3());
+      assert.ok(book.x<at("WristR").x-.24,"the book floats clear of the torso and wrist");
+      for(const k of ["L","R"]){
+        const a=at("Arm"+k),w=at("Wrist"+k),h=at("Hand"+k);
+        const elbow=at("Elbow"+k),tip=at("Finger"+k+"3");
+        // A nearly straight elbow can still form a wide A-pose. Check the
+        // projected shoulder, wrist and fingertip in this front-facing take.
+        assert.ok(Math.abs(w.x-a.x)<.086&&Math.abs(tip.x-a.x)<.095,"hands hang under the shoulders");
+        assert.ok(Math.abs(w.x-elbow.x)<.06,"forearms are near vertical");
+        assert.ok(Math.abs(w.y-hips.y)<.085&&tip.y<hips.y-.13,"knuckles drop below the sash");
+        assert.ok(head.y-a.y>.22,"the neck clears the shoulder line");
+        assert.ok(flex(k)>3&&flex(k)<21,"soft elbow without a permanent hold at the chest");
+        assert.ok(a.y-w.y>.53&&h.y<hips.y+.15,"the palm drops toward the thigh");
+        assert.ok(h.sub(w).angleTo(w.clone().sub(at("Elbow"+k)))<.21,"heel of the palm follows the forearm");
+      }
+    }
+    for(let frame=0;frame<=150;frame++){tick(frame/30);checkRest();}
+    // Verify the skinned silhouette, not only the armature. A fitted coat
+    // and narrow sleeves can use exactly the same joints as the long gown.
+    const point=new T.Vector3(),hem=[0,0],sleeve=[0,0];
+    actor.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const joints=mesh.geometry.attributes.skinIndex;
+      const kind=mesh.skeleton.bones.map(b=>/^H_(Edge|Robe)/.test(b.name)?1:/^H_(Silk|Cuff)/.test(b.name)?2:0);
+      for(let i=0;i<joints.count;i+=3){
+        const k=kind[joints.getX(i)];if(!k)continue;
+        mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld);
+        const side=point.x<0?0:1;
+        if(k===1&&point.y<.5)hem[side]++;
+        if(k===2&&Math.abs(point.x)>.48)sleeve[side]++;
+      }
+    });
+    assert.ok(hem.every(n=>n>40),"both halves of the train reach below the knee");
+    assert.ok(sleeve.every(n=>n>12),"bell sleeves open clear of the forearms");
+    // Check extension at each contact and the visible return, including an
+    // interrupted run. Attack timing comes from the existing gesture plans.
+    for(const [spell,delay,side] of [[1,.18,"R"],[4,.2,"L"],[7,.36,"R"]]){
+      const start=s.time;
+      p.gesture={at:start,spell,yaw:0,poseTime:0,cue:{sk:{delay,hits:1}}};
+      for(let i=1;i<=20;i++)tick(start+delay*i/20);
+      assert.ok(flex(side)<12,"the casting arm extends on H0"+spell);
+      for(let i=1;i<=39;i++)tick(start+delay+i/30);
+      checkRest();
+    }
+    for(let i=0;i<24;i++){p.travel+=.1;p.z+=.1;tick(s.time+1/60);}
+    const edge=actor.getObjectByName("H_EdgeL").quaternion,release=edge.clone();
+    tick(s.time+1/60);
+    assert.ok(edge.angleTo(release)<.075,"the lower hem does not snap on stop");
+    for(let i=1;i<24;i++)tick(s.time+1/60);
+    assert.ok(edge.angleTo(release)>.032,"the hem trails the hips through recovery");
+    checkRest();
+  });
+}
 
+test("Haart holds a cast, releases on the configured beat and keeps his boots planted",async()=>{
+  load("haart-field");load("haart-grips-field");
+  const runner=await r.loadRunner(decode,true),actor=runner.actor;
+  const world=part=>actor.getObjectByName("H_"+part).getWorldPosition(new T.Vector3());
+  const p={x:0,z:0,dirX:0,dirZ:1,travel:0,roll:0},s={player:p,weapon:"wand",time:1};
+  runner.update(s);
+  const boots=["BootR","BootL"].map(world);
+  const frame=t=>{
+    s.time=t;runner.update(s);
+    assert.ok(runner.palm().every(Number.isFinite));
+    for(const [i,part] of ["BootR","BootL"].entries()){
+      const v=world(part);
+      assert.ok(Math.hypot(v.x-boots[i].x,v.z-boots[i].z)<.085,part+" slides during a planted cast");
+    }
+  };
+  s.aim={i:7,since:1,x:0,z:7};
+  for(let i=1;i<=30;i++)frame(1+i/60);
+  const held=world("HandR");
+  s.aim=null;
+  p.gesture={spell:7,at:1.5,poseTime:.5,yaw:0,cue:{sk:{delay:.53}}};
+  frame(1.5);
+  assert.ok(held.distanceTo(world("HandR"))<.02,"no jump on releasing a held aim");
+  for(let i=1;i<=31;i++)frame(1.5+i/60);
+  assert.equal(p.gesture.cue.origins,undefined);
+  frame(2.03);
+  assert.equal(p.gesture.cue.origins.length,1);
+  assert.ok(world("HandR").y>world("Head").y,"the star call clears the head");
+  // Moving immediately into a single-shot variant must not replay the
+  // other two pulses or divide by a zero-length recoil sequence.
+  p.gesture={spell:1,at:2.03,yaw:0,cue:{sk:{delay:.21,interval:.09,hits:1}}};
+  for(let i=1;i<=48;i++)frame(2.03+i/60);
+  assert.equal(p.gesture.cue.origins.length,1);
+  assert.ok(p.gesture.cue.origins[0].every(Number.isFinite));
+  // The final gesture follows the configured field, not just its first
+  // impact. Each star is an area hit, not a new projectile socket.
+  const rain={delay:.24,interval:.31,hits:6};
+  p.gesture={spell:7,at:3,yaw:0,cue:{sk:rain}};
+  const guiding=()=>world("HandL").z-world("Chest").z>.5;
+  for(let i=0;i<=91;i++)frame(3+i/60);
+  assert.ok(guiding(),"the free hand still guides a longer custom star sequence");
+  for(let i=92;i<=132;i++)frame(3+i/60);
+  assert.ok(!guiding(),"release the hand after the last impact");
+  assert.equal(p.gesture.cue.origins.length,1);
+  p.gesture={spell:7,at:5.3,yaw:0,cue:{sk:rain}};
+  for(let i=0;i<=49;i++)frame(5.3+i/60);
+  assert.ok(guiding());
+  for(let i=50;i<=79;i++){
+    s.time=5.3+i/60;
+    if(i<60){p.z+=.1;p.travel+=.1;}
+    runner.update(s);
+  }
+  assert.ok(!guiding(),"moving then stopping does not resume the interrupted pose");
+});
 
 test("Four breaks dislodge real shell fragments, keep weighted limbs closed, expose the reversible core, then reset",async()=>{
   load("plorant/actors-light");

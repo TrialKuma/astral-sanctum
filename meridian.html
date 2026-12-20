@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>悬潮天衡院 · 格朗德</title>
+<link rel="stylesheet" href="./coast/meridian/rooms/scene.css"></head>
+<body>
+<canvas id="scene" aria-label="悬潮天衡院三维场景"></canvas>
+<div id="hud">
+  <header><svg viewBox="0 0 60 60" width="48" height="48" aria-hidden="true">
+    <g stroke="currentColor" fill="none"><circle cx="30" cy="30" r="22"/><ellipse cx="30" cy="30" rx="26" ry="11" transform="rotate(-32 30 30)"/><path d="M30 1l4 25 24 4-24 4-4 25-4-25-24-4 24-4z" fill="currentColor"/><circle cx="30" cy="30" r="5" fill="#147483"/></g></svg>
+    <div><h1>悬潮天衡院</h1><div id="location">格朗德　/　双塔六室</div></div></header>
+  <nav>
+    <button id="tour" title="T · 从南街出发，穿过两座塔的六间房">探访 <kbd>T</kbd></button>
+    <button id="wide" title="V · 鸟瞰全景或回到角色">步行 <kbd>V</kbd></button>
+    <button id="map" title="M · 楼层导览">导览 <kbd>M</kbd></button>
+    <button id="help" aria-label="操作说明" title="操作说明">?</button>
+  </nav>
+  <section id="guide" hidden><h2 id="deck"></h2><canvas id="plan" width="492" height="430"></canvas><p id="next"></p></section>
+  <section id="keys" hidden>
+    <h2>操作</h2>
+    <p>WASD / 方向键　移动<br>按住 Shift　奔跑<br>空格　操作房间中的设施<br>鼠标拖动　旋转镜头<br>滚轮　拉近或拉远<br>Q / E　左右转向<br>F　第一人称 / 跟随<br>R　回到南街<br>H　隐藏或显示界面</p>
+    <button id="quality">画质</button>
+  </section>
+  <div id="scope" hidden></div><button id="interact" hidden></button><div id="tip"></div><div id="meter" hidden></div>
+  <div id="stick"><i></i></div><button id="eye" aria-label="切换第一人称">视角</button>
+</div>
+<div id="loading"><div>✧</div><b>悬潮天衡院</b><small>正在装配双塔六室</small></div>
+<script src="./vendor/three.file.min.js"></script>
+<script src="./vendor/gltf.file.js"></script>
+<script src="./coast/armament.js"></script>
+<script src="./coast/ric.js"></script>
+<script src="./coast/knibbs.js"></script>
+<script src="./coast/guild-models.js"></script>
+<script src="./coast/guild-kit.js"></script>
+<script src="./coast/assets/meridian/sky.js"></script>
+<script src="./coast/meridian/rooms/plan.js"></script>
+<script src="./coast/meridian/uv.js?v=atelier4"></script>
+<script src="./coast/meridian/rooms/craft.js?v=atelier4"></script>
+<script src="./coast/meridian/rooms/finishes.js?v=atelier4"></script>
+<script src="./coast/meridian/rooms/interiors.js?v=atelier4c"></script>
+<script src="./coast/meridian/rooms/hall.js?v=atelier4"></script>
+<script src="./coast/meridian/rooms/sea.js"></script>
+<script src="./coast/meridian/rooms/walk.js?v=atelier4"></script>
+</body></html>

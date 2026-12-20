@@ -8,14 +8,14 @@
   <title>格朗德 · 水幕回响</title>
   <link rel="stylesheet" href="./coast/coast.css">
   <link rel="stylesheet" href="./coast/gm.css">
-  <link rel="stylesheet" href="./coast/shore.css?v=15b">
+  <link rel="stylesheet" href="./coast/shore.css?v=17c">
   <link rel="stylesheet" href="./coast/build.css?v=16b">
   <link rel="stylesheet" href="./coast/editor.css?v=14a">
   <link rel="stylesheet" href="./coast/formula.css?v=14a">
   <link rel="stylesheet" href="./coast/insignia.css?v=14a">
-  <link rel="stylesheet" href="./coast/grande.css?v=16f">
-  <link rel="stylesheet" href="./coast/battle-hud.css?v=16f">
-  <link rel="stylesheet" href="./coast/v09.css?v=14a">
+  <link rel="stylesheet" href="./coast/grande.css?v=19a">
+  <link rel="stylesheet" href="./coast/battle-hud.css?v=17c">
+  <link rel="stylesheet" href="./coast/v09.css?v=20a">
   <link rel="stylesheet" href="./coast/settings.css?v=14a">
 </head>
 <body class="playing">
@@ -48,7 +48,7 @@
         <aside id="orb-info" hidden><strong>虹珠 · 可代替任意一颗元素珠</strong><p></p><p id="orb-odds"></p></aside>
       </div>
       <nav id="field-party" aria-label="切换同行角色" hidden></nav>
-      <button id="show-map" title="打开地图 (M)" aria-label="打开地图" aria-controls="atlas" aria-expanded="false">
+      <button id="show-map" title="打开地图 (M) · 左右拖动转动镜头" aria-label="打开地图，左右拖动转动镜头" aria-controls="atlas" aria-expanded="false">
         <canvas id="mini-map" width="280" height="280" aria-hidden="true"></canvas>
       </button>
       <nav id="tools" aria-label="猎场工具">
@@ -71,11 +71,12 @@
       <div id="awakening-banner" role="status" hidden><i aria-hidden="true" hidden></i><strong id="awaken-title"></strong><span id="awaken-sub"></span></div>
       <div id="status-msg" role="status"></div>
       <div class="action-dock">
+        <button type="button" id="basic" aria-label="普攻" title="普攻 (J)"></button>
         <button type="button" id="roll" aria-label="翻滚" title="翻滚 (空格)">
           <span aria-hidden="true"></span>
         </button>
         <div id="skillbar" role="group" aria-label="主动技能卡"></div>
-        <div id="cancel-cast" hidden><b>✕</b>取消施法</div>
+        <div id="cancel-cast" aria-label="取消施法" hidden><b aria-hidden="true">✕</b>取消</div>
       </div>
       <aside id="skill-peek" role="group" aria-label="技能说明" hidden>
         <header><b></b><small></small><span></span></header>
@@ -255,35 +256,44 @@
 <script src="./vendor/gltf.file.js"></script>
 <script src="./coast/autumn.js?v=11b"></script>
 <script src="./coast/harbor-street.js"></script>
-<script src="./coast/config/tables-data.js?v=16f"></script>
-<script src="./coast/config/table-codec.js?v=16b"></script>
+<script src="./coast/config/tables-data.js?v=20a"></script>
+<script src="./coast/config/table-codec.js?v=20a"></script>
 <script src="./coast/world.js?v=15b"></script>
-<script src="./coast/region-entry.js?v=15b"></script>
-<script src="./coast/plorant.js?v=16c"></script>
-<script src="./coast/plorant-actors.js?v=14a"></script>
-<script src="./coast/plorant-view.js?v=12e"></script>
-<script src="./coast/north-ebisdo.js?v=14a"></script>
+<script src="./coast/region-entry.js?v=20a"></script>
+<script src="./coast/plorant.js?v=20a"></script>
+<script src="./coast/plorant-actors.js?v=18b"></script>
+<script src="./coast/plorant-view.js?v=20a"></script>
+<script src="./coast/north-ebisdo.js?v=20a"></script>
 <script src="./coast/north-ebisdo-actors.js?v=12e"></script>
 <script src="./coast/north-ebisdo-scene.js?v=12i"></script>
-<script src="./coast/grande.js?v=14a"></script>
-<script src="./coast/spells.js?v=16f"></script>
+<script src="./coast/meridian/plan.js?v=20a"></script>
+<script src="./coast/meridian/court.js?v=20a"></script>
+<script src="./coast/grande.js?v=20a"></script>
+<script src="./coast/spells.js?v=20a"></script>
 <script src="./coast/guild-kit.js"></script>
 <script src="./coast/guild-models.js"></script>
-<script src="./coast/guild-land.js?v=12i"></script>
-<script src="./coast/guild-frontier.js?v=12i"></script>
+<script src="./coast/guild-land.js?v=18a"></script>
+<script src="./coast/guild-frontier.js?v=18a"></script>
 <script src="./coast/guild-guide.js?v=12i"></script>
-<script src="./coast/guild.js?v=12i"></script>
-<script src="./coast/chart.js?v=14a"></script>
-<script src="./coast/tuning.js?v=16b"></script>
+<script src="./coast/guild.js?v=19a"></script>
+<script src="./coast/meridian/uv.js?v=atelier4"></script>
+<script src="./coast/meridian/craft.js?v=atelier4c"></script>
+<script src="./coast/meridian/rooms/finishes.js?v=atelier4"></script>
+<script src="./coast/meridian/rooms/interiors.js?v=atelier4c"></script>
+<script src="./coast/meridian/hall.js?v=atelier4c"></script>
+<script src="./coast/meridian/finishes.js?v=atelier4"></script>
+<script src="./coast/meridian/guild-view.js?v=20a"></script>
+<script src="./coast/chart.js?v=20a"></script>
+<script src="./coast/tuning.js?v=20a"></script>
 <script src="./coast/model.js?v=12i"></script>
 <script src="./coast/scenery.js?v=12e"></script>
 <script src="./coast/armament.js"></script>
 <script src="./coast/packet.js?v=12h"></script>
-<script src="./coast/ric.js?v=12f"></script>
+<script src="./coast/ric.js?v=18b"></script>
 <script src="./coast/prism-lamp.js?v=12i"></script>
 <script src="./coast/knibbs.js?v=12f"></script>
 <script src="./coast/actors.js?v=15b"></script>
-<script src="./coast/waypoint-art.js?v=14a"></script>
+<script src="./coast/waypoint-art.js?v=17a"></script>
 <script src="./coast/fauna.js"></script>
 <script src="./coast/harvest.js"></script>
 <script src="./coast/stag.js"></script>
@@ -291,32 +301,34 @@
 <script src="./coast/pelagic.js"></script>
 <script src="./coast/guardians.js"></script>
 <script src="./coast/progression.js?v=16b"></script>
-<script src="./coast/hunt.js?v=16c"></script>
+<script src="./coast/supplies.js?v=20a"></script>
+<script src="./coast/hunt.js?v=20a"></script>
 <script src="./coast/vfx/fields.js"></script>
 <script src="./coast/vfx/shaders.js"></script>
 <script src="./coast/vfx/reliquary.js?v=15b"></script>
 <script src="./coast/vfx/radiance.js?v=15b"></script>
-<script src="./coast/vfx/arsenal.js?v=14a"></script>
+<script src="./coast/vfx/arsenal.js?v=17a"></script>
 <script src="./coast/vfx/sound.js?v=16b"></script>
 <script src="./coast/music.js?v=14a"></script>
 <script src="./coast/vfx/elements.js?v=15b"></script>
 <script src="./coast/effects.js?v=12d"></script>
 <script src="./coast/finish.js?v=12e"></script>
 <script src="./coast/denizens.js"></script>
-<script src="./coast/townsfolk.js?v=12e"></script>
+<script src="./coast/townsfolk.js?v=20a"></script>
+<script src="./coast/supply-art.js?v=20a"></script>
 <script src="./coast/death-motion.js?v=12d"></script>
 <script src="./coast/world-view.js?v=12i"></script>
-<script src="./coast/view.js?v=16c"></script>
+<script src="./coast/view.js?v=20a"></script>
 <script src="./coast/gm.js?v=15b"></script>
 <script src="./coast/insignia.js?v=16e"></script>
-<script src="./coast/shore.js?v=16c"></script>
+<script src="./coast/shore.js?v=18c"></script>
 <script src="./coast/build.js?v=16d"></script>
 <script src="./coast/formula.js?v=16f"></script>
 <script src="./coast/editor.js?v=16f"></script>
 <script src="./coast/table-lab.js?v=15b"></script>
-<script src="./coast/prologue.js?v=15b"></script>
-<script src="./coast/minimap.js?v=14a"></script>
+<script src="./coast/prologue.js?v=20a"></script>
+<script src="./coast/minimap.js?v=20a"></script>
 <script src="./coast/settings.js?v=14a"></script>
-<script src="./coast/app.js?v=16f"></script>
+<script src="./coast/app.js?v=20a"></script>
 </body>
 </html>

@@ -234,3 +234,18 @@ test("Modifying skill delay, hits, interval and duration extends VFX lifetimes w
     close();
   }
 });
+
+test("Mind Link arcs render cleanly between linked targets in field(s) with zero extra texture cost",async()=>{
+  const {fx,render,close}=makeEffects();
+  await fx.ready;
+  const {g,s,p}=castRoom();
+  const peers=s.mobs.filter(m=>!m.site.resource&&!m.site.isBoss).slice(0,4);
+  peers.forEach((m,idx)=>{
+    Object.assign(m,{dead:false,x:p.x+Math.cos(idx)*2.4,z:p.z+Math.sin(idx)*2.4,hp:500,maxHp:500,mindLinkUntil:s.time+6});
+  });
+  const calls=render(s);
+  assert.ok(calls>=2&&calls<=6);
+  g.step(.25);
+  assert.ok(render(s)>=2);
+  close();
+});

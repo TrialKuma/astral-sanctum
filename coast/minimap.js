@@ -164,7 +164,38 @@ function makeMiniChart(){
       g.restore();
     }
   }
-  function refresh(x,z){
+  // A cut through the actual floor. Leave a void in the atrium and mark
+  // only the doors that can be used on this level.
+  function courtPlan(x,z,level){
+    const site=globalThis.MeridianCourt;
+    if(!site||Math.abs(x-Grande.guildX-site.x)>half+38||Math.abs(z-site.z)>half+42)return;
+    const q=site.plan,y=level*q.H;
+    g.save();g.translate(Grande.guildX+site.x,site.z);
+    g.fillStyle="#243238";
+    g.fillRect(-q.W,-q.D,q.W*2,q.D*2);
+    g.fillStyle="#897d62";
+    if(!level)g.fillRect(-q.W,-q.D,q.W*2,q.D*2);
+    else for(const f of q.slabs)if(f.y===y)g.fillRect(f.x1,f.z1,f.x2-f.x1,f.z2-f.z1);
+    for(const r of q.rooms)if(r.k===level){
+      g.fillStyle="#a38a66";g.fillRect(r.x-4.85,r.z-5.5,9.7,11);
+    }
+    g.fillStyle="#e6c995";
+    for(const b of q.blocks)if(b.y===y&&(b.kind==="tower"||b.kind==="bay"))g.fillRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
+    for(const b of q.walls)if(b.y===y)g.fillRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
+    for(const s of q.stairs)if(y>=s.y&&y<=s.y+s.h){
+      const lo=Math.min(s.z0,s.z1),d=Math.abs(s.z1-s.z0);
+      g.fillStyle="#544434";g.fillRect(s.x-s.w/2,lo,s.w,d);
+      g.fillStyle="#ebca91";
+      for(let t=.55;t<d;t+=1.75)g.fillRect(s.x-s.w/2,lo+t,s.w,.67);
+    }
+    g.fillStyle="#83f6d7";
+    for(const d of q.doors)if(d.level===level){
+      const w=d.side?1.7:d.w,h=d.side?d.w:1.7;
+      g.fillRect(d.x-w/2,d.z-h/2,w,h);
+    }
+    g.restore();
+  }
+  function refresh(x,z,level){
     g.setTransform(scale,0,0,scale,(half-x)*scale,(half-z)*scale);
     g.lineCap=g.lineJoin="round";
     g.fillStyle=water;g.fillRect(x-half,z-half,2*half,2*half);
@@ -180,16 +211,17 @@ function makeMiniChart(){
       if(b.lowX>x+half||b.highX<x-half||b.lowZ>z+half||b.highZ<z-half)continue;
       paintLine(b.points,b.width+1,ink);paintLine(b.points,b.width,road);
     }
+    courtPlan(x,z,level);
   }
   return {tile,half,refresh};
 }
 
-// North is fixed to the same ground axes as movement and aiming. Walking
-// pans the chart. Only the player arrow turns.
+// Keep the cached tile north-up. Project it and the pins through the live
+// camera heading; compass letters and landmark silhouettes stay upright.
 function makeMinimap(canvas,view){
   const c=canvas.getContext("2d",{alpha:false}),size=112,half=size/2;
   const chart=makeMiniChart(),radius=38,unit=52/radius;
-  const axis=view.groundVector(1,0),yaw=Math.atan2(-axis.z,axis.x);
+  let lastYaw,lastFloor;
   const ink="#0b1c29",gold="#ffda74",light="#fff2c9",tau=Math.PI*2;
   let last=-Infinity,x=Infinity,z=Infinity,owner,heads=[],px,pz,dx,dz,tracking;
   function circle(a,b,d,fill,line,width=1){
@@ -207,14 +239,20 @@ function makeMinimap(canvas,view){
     mark([a,b-d,a+d*.82,b,a,b+d,a-d*.82,b],color);
     circle(a,b,d*.33,ink);
   }
-  function rim(){
+  function rim(yaw){
     circle(0,0,53.4,null,"#142d37",3.4);
     circle(0,0,54.4,null,"#dcc38e",1.2);
     circle(0,0,51.9,null,"#f4deb579",.8);
     c.save();
     for(let j=0;j<4;j++){
-      if(!j){
-        mark([0,-56,4.1,-49,0,-50.5,-4.1,-49],light,ink,.8);
+      if(!(j%2)){
+        const color=!j?"#ffda81":"#e0f6fc";
+        mark([0,-56,3.1,-52,0,-53,-3.1,-52],color,ink,.7);
+        c.save();c.translate(0,-46.6);c.rotate(-yaw-j*tau/4);
+        c.font="bold 11.6px system-ui,sans-serif";c.textAlign="center";c.textBaseline="middle";
+        c.strokeStyle=ink;c.lineWidth=3.2;c.fillStyle=color;
+        c.strokeText(j?"S":"N",0,0);c.fillText(j?"S":"N",0,0);
+        c.restore();
       }else mark([0,-55.6,1.9,-53,0,-50,-1.9,-53],"#d9bf94",ink,.55);
       c.rotate(tau/4);
     }
@@ -222,14 +260,14 @@ function makeMinimap(canvas,view){
   }
   function draw(game,now,bend){
     const s=game.state,p=s.player,goal=s.guide;
-    const elapsed=now-last;
-    if(s===owner&&tracking===goal&&elapsed<160){
+    const elapsed=now-last,yaw=view.yaw,level=s.court?.active?Math.round(s.court.level/MeridianCourt.plan.H):0;
+    if(yaw===lastYaw&&level===lastFloor&&s===owner&&tracking===goal&&elapsed<160){
       if(elapsed<32||px===p.x&&pz===p.z&&dx===p.dirX&&dz===p.dirZ)return;
     }
-    last=now;px=p.x;pz=p.z;dx=p.dirX;dz=p.dirZ;tracking=goal;
-    if(owner!==s||Math.abs(px-x)>chart.half-radius-2||Math.abs(pz-z)>chart.half-radius-2){
+    lastYaw=yaw;last=now;px=p.x;pz=p.z;dx=p.dirX;dz=p.dirZ;tracking=goal;
+    if(owner!==s||level!==lastFloor||Math.abs(px-x)>chart.half-radius-2||Math.abs(pz-z)>chart.half-radius-2){
       x=Math.round(px);z=Math.round(pz);owner=s;
-      chart.refresh(x,z);
+      lastFloor=level;chart.refresh(x,z,level);
       // Only heads are indexed. If the leader falls, follow a living packmate.
       heads=s.mobs.filter(m=>!m.member&&Math.abs(m.x-x)<110&&Math.abs(m.z-z)<110);
     }
@@ -260,6 +298,20 @@ function makeMinimap(canvas,view){
       const a=(n.x-px)*unit,b=(n.z-pz)*unit;
       if(near(a,b)&&n!==goal)circle(a,b,2.8,"#fff3cf",ink,1.35);
     }
+    // Nearby discoveries only. No permanent pins or full-map checklist.
+    if(game.supplies){
+      const {clerk,chests,visible}=game.supplies;
+      if(clerk&&visible(s,clerk)&&near((clerk.x-px)*unit,(clerk.z-pz)*unit))
+        circle((clerk.x-px)*unit,(clerk.z-pz)*unit,2.8,"#fff3cf",ink,1.35);
+      for(const chest of chests){
+        const a=(chest.x-px)*unit,b=(chest.z-pz)*unit;
+        if(s.worldEvents[chest.id]||a*a+b*b>30*30||!near(a,b)||!visible(s,chest))continue;
+        c.save();c.translate(a,b);c.rotate(-yaw);
+        mark([-3.6,2.8,-3.6,-1.5,-2.3,-3,2.3,-3,3.6,-1.5,3.6,2.8],gold,ink,1.35);
+        c.fillStyle=ink;c.fillRect(-3.6,-.9,7.2,1);c.fillRect(-.8,-.6,1.6,2);
+        c.restore();
+      }
+    }
     for(const w of Coast.waypoints){
       const a=(w.x-px)*unit,b=(w.z-pz)*unit;
       if(!near(a,b))continue;
@@ -279,6 +331,7 @@ function makeMinimap(canvas,view){
       if(d>45){
         const t=bend||goal;
         c.save();c.rotate(Math.atan2(t.z-pz,t.x-px));
+        if(Math.abs(t.x-px)<.23*Math.abs(t.z-pz))c.translate(-10,0);
         mark([50,0,42,-5,43.3,0,42,5],gold,ink,1.3);c.restore();
       }else if(d>6)jewel(a,b,5.25,gold);
     }
@@ -286,7 +339,7 @@ function makeMinimap(canvas,view){
     // The ivory tip remains legible over both pale paving and dark water.
     circle(0,0,7.6,"#0b333ee6","#97ece2",.8);
     mark([10,0,-4.8,-5.2,-2.3,0,-4.8,5.2],"#fffdf3",ink,1.1);
-    c.restore();c.rotate(yaw);rim();
+    c.restore();c.rotate(yaw);rim(yaw);
   }
   return {draw};
 }

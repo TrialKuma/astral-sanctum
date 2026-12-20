@@ -504,13 +504,13 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
   row("magic","进攻","魔力","%",growthMagic/100,{flat:[
     ...(st.startMagic?[{name:"章节起点",value:st.startMagic/100}]:[]),
     {name:weapon.name,value:st.weaponMagic/100},
-    ...(law==="mist"?[{name:"紫雾魔素潮",value:.35}]:[])
+    ...(law==="surge"||law==="clear"?[{name:"魔素涌流",value:.40}]:law==="mist"?[{name:"紫雾亲和",value:.15}]:[])
   ],min:-.99,
     note:"魔力同时提高卡片的攻击力和击溃力。技能出手时锁定。"});
   st.skillMult=1+st.magic;
   st.enemyDefense=profile.enemyDefense/100;
   row("range","进攻","普攻射程","m",weapon.range,{note:weapon.name+"的有效半径"});
-  const atkRate=row("atkRate","进攻","攻速系数","×",1,{add:[...(cfg?[{name:"迅捷",value:star("speed")*cfg.weaponSpeed/100}]:[]),drop("silk",g.silk/100),drop("gale",g.gale/100),{name:"寒渊同调",value:state.weapon==="blade"&&state.player?.hasteTime>0?state.player.haste/100:0}]});
+  const atkRate=row("atkRate","进攻","攻速系数","×",1,{add:[...(cfg?[{name:"迅捷",value:star("speed")*cfg.weaponSpeed/100}]:[]),drop("silk",g.silk/100),drop("gale",g.gale/100),{name:"寒渊同调",value:state.weapon==="blade"&&state.player?.hasteTime>0?state.player.haste/100:0},...(law==="surge"||law==="clear"?[{name:"魔素涌流",value:.20}]:[])]});
   const interval=row("attackInterval","进攻","攻击间隔","秒",profile.attackInterval,
     {more:[{name:weapon.name,value:weapon.tempo},{name:"攻速倒数",value:1/atkRate}],min:formula.minInterval});
   const vitality=drop("bud",g.bud);
@@ -549,7 +549,7 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live){
     const bonus=row(key+"Bonus",group,name+"增伤","%",profile[key+"Extra"]/100,{flat});
     row(key+"Mult",group,name+"伤害","%",profile[key+"Mult"],{flat:[{name:name+"增伤",value:bonus}],note});
   }
-  conditional("weak","元素与击溃","弱点","fault",g.fault,"冰火、风土互克，暗克光。按技能名前的伤害属性判定。");
+  conditional("weak","元素与击溃","弱点","fault",g.fault,"冰火、风土、光暗互克。按技能名前的伤害属性判定。");
   st.resistMult=1-row("resistBonus","元素与击溃","同属性减伤","%",1-profile.resistMult,{note:"同属性命中受到抵抗，技能染红量减半。"});
   conditional("break","元素与击溃","击溃","echo",g.echo,"打空击溃槽后，接下来 "+combat.breakTime+" 秒所有攻击共用。");
   st.critCap=Math.max(cfg?cfg.critCap:extra.critCap,profile.critChance)/100;

@@ -123,6 +123,7 @@ window.Prologue=(()=>{
   // Each actor has two common sheets and the leads also have character-specific reactions.
   const common=["neutral","wry","concern","resolve","dry","thoughtful","urgent","relieved"];
   const faces={
+    hunter:common,informant:common,herald:common,
     knibbs:[...common,"winded","dare","alert","fond"],
     ric:[...common,"weary","scorn","worried","tender"],
     haart:["neutral","wry","concern","resolve","dry","thoughtful","weary","relieved"],
@@ -181,7 +182,8 @@ window.Prologue=(()=>{
     const speaker=npcs.find(n=>n.id===who);
     const key=scene.lines===scene.reply?"reply-"+scene.id:scene.id;
     const id=(speaker||Object.hasOwn(faces,who))?who:hero;
-    const name=speaker?.name||(id==="ric"?"雷克老板":id==="haart"?"哈特蒙斯":"尼布斯拉姆");
+    const name=scene.duty&&id==="herald"?scene.duty:
+      speaker?.name||(id==="ric"?"雷克老板":id==="haart"?"哈特蒙斯":"尼布斯拉姆");
     // Written notes carry the location's name. A reply from the reader
     // restores their own atlas in the same scene.
     if((world||region)&&speaker&&!faces[id]){
@@ -293,7 +295,9 @@ window.Prologue=(()=>{
   function connect(game,view,clear){
     const by=id=>document.getElementById(id),s=game.state,p=s.player;
     const layer=by("story-layer"),line=by("line"),quest=by("quest"),talk=by("speak"),stage=by("app");
-    const bubbles=npcs.map(n=>{
+    const supplies=game.supplies,clerk=supplies?.clerk;
+    const roster=clerk?[...npcs,clerk]:npcs;
+    const bubbles=roster.map(n=>{
       const b=document.createElement("button");b.className="npc";b.hidden=true;b.textContent=n.name;b.setAttribute("aria-label",n.name);
       by("play-hud").append(b);
       b.onclick=()=>{
@@ -325,7 +329,7 @@ window.Prologue=(()=>{
       if(!s.running)return;
       clear();game.warpToZone(game.zone()==="guild"?"port":"guild");
     };
-    let active,page,near,nearEvent;
+    let active,page,near,nearEvent,facility,cache,receipt;
     const portrait=by("line-art"),speakerName=by("speaker-name"),speech=by("speech");
     const portraits=new Map();
     function loadPortrait(atlas){
@@ -381,6 +385,7 @@ window.Prologue=(()=>{
     }
     line.onclick=advance;layer.onclick=e=>{if(e.target===layer)advance();};
     function converse(n){
+      if(n===clerk){start(supplies.converse());return;}
       start({...n,lines:s.defeated[n.after]&&n.reply?n.reply:n.lines});
     }
     function triggerEvent(ev){
@@ -388,7 +393,19 @@ window.Prologue=(()=>{
       if(res?.lines?.length)start({id:"ev-"+ev.id,lines:res.lines});
     }
     talk.onclick=()=>{
-      if(s.aim)return;
+      if(s.aim||!s.running||s.travel||talk.hidden)return;
+      if(facility&&s.running&&facility===s.court?.room){
+        clear();
+        if(view.useFacility(s))supplies?.operate(facility);
+        return;
+      }
+      if(cache){
+        const event=supplies.open(cache.id);
+        if(event?.readAt){receipt=event;cache=null;talk.hidden=true;}
+        else if(event?.lines)start(event);
+        else if(event){cache=null;talk.hidden=true;}
+        return;
+      }
       if(nearEvent)triggerEvent(nearEvent);
       else if(near)converse(near);
     };
@@ -400,11 +417,11 @@ window.Prologue=(()=>{
       station.hidden=!(visible&&!s.aim&&(z==="port"||z==="guild")&&canCrossStation&&Math.hypot(p.x-x,p.z-y)<Coast.spring.radius);
       if(!station.hidden)station.textContent=z==="port"?(world&&!s.story.act2Started?"前往尼布斯拉姆":"前往联合工会"):"前往南埃比斯度";
       let nearest=4.6;
-      npcs.forEach((n,i)=>{
+      roster.forEach((n,i)=>{
         const b=bubbles[i],d=Math.hypot(n.x-p.x,n.z-p.z);
-        b.hidden=!(visible&&d<15);
+        b.hidden=!(visible&&d<15&&(n!==clerk||supplies.visible(s,n)));
         if(b.hidden)return;
-        if(d<nearest){nearest=d;near=n;}
+        if(d<nearest&&(n!==clerk||supplies.canTalk())){nearest=d;near=n;}
         const pt=view.screenPoint(n.x,view.ground(n.x,n.z)+2.85,n.z);
         // The field HUD lays out all nearby interactions against this same anchor.
         b.anchor=pt;
@@ -424,8 +441,17 @@ window.Prologue=(()=>{
         b.classList.toggle("known",!!st.done);
         if(d<nearest&&!game.inCombat?.()){nearest=d;nearEvent=ev;near=null;}
       }
-      talk.hidden=(!near&&!nearEvent)||!!s.aim;
-      if(nearEvent){
+      facility=visible&&s.running&&!s.aim&&!s.travel&&view.facilityLabel?s.court?.room:null;
+      cache=visible&&!facility?supplies?.nearby():null;
+      if(visible&&supplies&&!document.body.classList.contains("court-focus"))supplies.afterFocus();
+      talk.hidden=(!near&&!nearEvent&&!facility&&!cache)||!!s.aim;
+      if(facility){
+        const label=view.facilityLabel(facility);
+        if(talk.textContent!==label)talk.textContent=label;
+      }else if(cache){
+        const label=supplies.label(cache);
+        if(talk.textContent!==label)talk.textContent=label;
+      }else if(nearEvent){
         const st=game.worldEventStatus(nearEvent.id);
         if(st&&talk.textContent!==st.label)talk.textContent=st.label;
       }else if(near){
@@ -434,7 +460,7 @@ window.Prologue=(()=>{
         if(talk.textContent!==label)talk.textContent=label;
       }
       if(!visible)return;
-      const [title,goal,id]=task(game);
+      const [title,goal,id]=supplies?.objective()||task(game);
       if(quest.firstChild.textContent!==title||quest.lastChild.textContent!==goal){
         quest.firstChild.textContent=title;quest.lastChild.textContent=goal;
       }
@@ -443,9 +469,17 @@ window.Prologue=(()=>{
         const d=s.drops.find(a=>"drop/"+a.id===id);
         if(d)s.guide={x:d.x,z:d.z,name:d.kind==="core"?"共鸣晶髓":"锻材"};
       }
-      if(!s.aim&&!s.travel&&s.running)start(next(game));
+      if(!s.aim&&!s.travel&&s.running){
+        if(receipt&&s.time>=receipt.readAt){
+          // Let the lid finish lifting before dialogue freezes the scene.
+          // Walking away keeps the letter at reception and never re-grants loot.
+          if(supplies.canRead())start(receipt);
+          else game.news(receipt.reward);
+          receipt=null;
+        }else start(next(game));
+      }
     }
-    return {update,advance,talk:()=>(nearEvent||near)&&talk.click(),get active(){return !!active;}};
+    return {update,advance,talk:()=>(nearEvent||near||facility||cache)&&talk.click(),get active(){return !!active;}};
   }
   function passage(T,scene,scans){
     const bridge=Coast.bridges.find(b=>b.to==="guild"),mid=Coast.crossing(bridge,.5);

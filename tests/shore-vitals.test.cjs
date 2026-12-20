@@ -28,7 +28,9 @@ function field(){
   }
   const ui={},by=k=>ui[k]??=new Part();
   const layer=by("field-labels");layer.clientWidth=390;layer.clientHeight=700;
-  by("roll").bounds={left:280,top:570,width:110,height:108};
+  by("basic").bounds={left:280,top:570,width:110,height:108};
+  by("roll").bounds={left:208,top:609,width:56,height:56};
+  by("speak").hidden=true;
   by("quest").bounds={left:4,top:60,width:158,height:28};
   by("build-open").bounds={left:338,top:365,width:42,height:42};
   by("open-settings").bounds={left:274,top:124,width:106,height:36};
@@ -45,10 +47,18 @@ function field(){
     inCombat:()=>true,nearForge(){},reward:()=>({qty:1}),gainStats:()=>[{key:"attack",value:"+1"}],gainLabel(){},tagGain(){}};
   let end={x:195,y:361};
   const bearing=by("bearing");bearing.firstElementChild=new Part();bearing.lastElementChild=new Part();
-  const hud=c.makeShoreHUD({ground:()=>0,bearing:(x,z)=>Math.atan2(x,z),screenPoint:(x,h,z)=>z===0?{x:195+x*20,y:428-h*22}:{x:end.x,y:end.y+(h?0:68)}});
+  const hud=c.makeShoreHUD({ground:()=>0,groundVector:(x,z)=>({x,z}),bearing:(x,z)=>Math.atan2(x,z),screenPoint:(x,h,z)=>z===0?{x:195+x*20,y:428-h*22}:{x:end.x,y:end.y+(h?0:68)}});
   const run=(pt=end)=>{end=pt;hud.field(game);return layer.children.find(e=>e.dataset.mob==="stag"&&!e.removed);};
-  return {c,game,run,m,bearing,layer};
+  return {c,game,run,m,bearing,layer,ui};
 }
+test("敌人穿过操作区只淡化被挡住的按钮，离开或死亡就恢复",()=>{
+  const {run,m,ui}=field();
+  const dim=key=>ui[key].classes.has("over-enemy");
+  run({x:345,y:551});assert.ok(dim("basic"));assert.ok(!dim("roll"));
+  run({x:201,y:627});assert.ok(dim("roll"));assert.ok(!dim("basic"));
+  m.dead=true;run();assert.ok(!dim("roll"));
+  m.dead=false;m.site.resource=true;run({x:345,y:551});assert.ok(!dim("basic"));
+});
 test("14m 的最近活体不受武器射程、资源桩或死亡对象影响",()=>{
   const {c,game,m}=field();
   const other={...m,z:12};
@@ -180,4 +190,8 @@ test("最后一次没有虚假的倒计时，实体掉落优先且空槽短显",
   s.drops=[];s.time+=1;run(pos);const dial=active()[0];assert.ok(dial);
   assert.ok(dial.classes.has("empty"));assert.equal(dial.firstElementChild.textContent,"");
   s.time+=4;run(pos);assert.equal(active().length,0);
+  s.cooldowns.stag=Infinity;
+  run(pos);assert.equal(active().length,0,"无刷新时间的遭遇不挂空钟");
+  m.remaining=1;
+  run(pos);assert.equal(active().length,0,"不把无限冷却格式化为倒计时");
 });

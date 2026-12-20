@@ -319,7 +319,7 @@ function makeCombatArt(api){
   function ricochet(source,path,t,D){
     if(!path||t<0||t>D+.155)return;
     const nodes=path.nodes.map(n=>pos(n,n.y)),m=path.target;
-    const points=[source,...nodes,pos(m,Math.min(1.98,m.site.size*1.04))];
+    const points=[source,...nodes,pos(m,m.site?Math.min(1.98,m.site.size*1.04):m.y)];
     const clocks=[0,.31,.67,1],u=sat(t/D),a=fade(t,D,D+.155);
     muzzle(source,unit(sub(points[1],source)),t,purple,.81);
     for(let j=0;j<3&&u>=clocks[j];j++){
@@ -571,6 +571,7 @@ function makeCombatArt(api){
       streak(glow,source,tip,.64,0xff5711,a);
       streak(solid,source,tip,.178,0xff8f19,a);
       streak(shine,source,tip,.092,ivory,a);
+      if(e.miss)return;
       light(glow,tip,1.4,0xff771c,a);
       flare(tip,1.08,0xffd977,a,t*13);
       for(let i=0;i<8;i++){

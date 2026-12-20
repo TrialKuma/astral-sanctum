@@ -9,29 +9,29 @@
   const gallery=!!globalThis.document?.body?.hasAttribute?.("data-bestiary");
   if(globalThis.GrandeWorld){
     document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
-    document.write('<script src="./coast/vfx/haart.js"><\/script>');
+    document.write('<script src="./coast/vfx/haart.js?v=20a"><\/script>');
     return;
   }
   if(gallery&&(key==="plorant"||key==="north-ebisdo")){
     document.write('<script src="./vendor/gltf.file.js"><\/script>');
-    document.write('<script src="./coast/ric.js"><\/script>');
+    document.write('<script src="./coast/ric.js?v=18b"><\/script>');
   }
   if(key==="plorant"){
     if(!studio&&!gallery)document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
-    if(!studio&&!gallery)document.write('<script src="./coast/vfx/haart.js"><\/script>');
-    document.write('<script src="./coast/plorant.js?v=12i"><\/script>');
-    document.write('<script src="./coast/plorant-actors.js?v=12d"><\/script>');
-    if(!review&&!gallery)document.write('<script src="./coast/plorant-view.js"><\/script>');
+    if(!studio&&!gallery)document.write('<script src="./coast/vfx/haart.js?v=20a"><\/script>');
+    document.write('<script src="./coast/plorant.js?v=20a"><\/script>');
+    document.write('<script src="./coast/plorant-actors.js?v=18b"><\/script>');
+    if(!review&&!gallery)document.write('<script src="./coast/plorant-view.js?v=20a"><\/script>');
   }
   if(key==="north-ebisdo"&&params.get("hero")==="haart"){
     if(!gallery&&!studio){
       document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
-      document.write('<script src="./coast/vfx/haart.js"><\/script>');
+      document.write('<script src="./coast/vfx/haart.js?v=20a"><\/script>');
     }
-    document.write('<script src="./coast/plorant-actors.js?v=12d"><\/script>');
+    document.write('<script src="./coast/plorant-actors.js?v=18b"><\/script>');
   }
   if(!review&&key==="north-ebisdo"){
-    document.write('<script src="./coast/north-ebisdo.js?v=12i"><\/script>');
+    document.write('<script src="./coast/north-ebisdo.js?v=20a"><\/script>');
     document.write('<script src="./coast/north-ebisdo-actors.js"><\/script>');
     if(!gallery)document.write('<script src="./coast/north-ebisdo-scene.js?v=12i"><\/script>');
   }

@@ -176,14 +176,14 @@ for(const [hero,hold] of [["knibbs",false],["knibbs",true],["ric",false]])test("
     wasBroken=m.broken>0;
   }
   assert.equal(s.deaths,0);assert.equal(m.dead,true);
-  assert.equal(blocks,hero==="ric"?3:4);
+  assert.equal(blocks,4);
   if(hero==="knibbs")assert.ok(s.time<(hold?80:90),"单左轮击溃内完成");
   assert.ok(casts>2&&rolls>0);
   assert.equal(s.defeated[m.site.id],1);
   assert.equal(g.cardInfo(prize).canResonate,false);
   const drop=s.drops.find(d=>d.imprint===Rift.skills[prize].id);
   assert.ok(drop&&Coast.walkable(drop.x,drop.z));
-  s.manual={x:0,z:0};p.x=drop.x;p.z=drop.z;
+  s.manual={x:0,z:0};p.roll=0;p.x=drop.x;p.z=drop.z;
   for(let k=0;k<36;k++)g.step(1/30);
   assert.ok(g.cardInfo(prize).canResonate);
   assert.ok(g.resonate(prize));

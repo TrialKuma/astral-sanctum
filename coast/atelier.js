@@ -178,9 +178,14 @@
     if(!gearView&&!paused)play(dt);
     if(spin)yaw+=dt*.64;
     const k=+zoom.value/100,h=gearView?1.48:1.33+.92*k;
-    const d=gearView?radius*(4.67-2.63*k):(7.25-5.2*k)*Math.max(1,.63/camera.aspect);
-    camera.position.set(d*Math.cos(pitch)*Math.sin(yaw),h+d*Math.sin(pitch),d*Math.cos(pitch)*Math.cos(yaw));
-    camera.lookAt(0,h,0);
+    // Leave room for the floating folio on a narrow stage. Frame its home
+    // position so the camera stays still while the book moves during a cast.
+    const portrait=Grande.haart&&!gearView?Math.max(0,Math.min(1,(.98-camera.aspect)/.30))*(1-k)**2:0;
+    const d=gearView?radius*(4.67-2.63*k):(7.25-5.2*k)*Math.max(1,(.63+.133*portrait)/camera.aspect);
+    const side=-portrait*(.25*Math.cos(yaw)+.165*Math.sin(yaw));
+    const cx=side*Math.cos(yaw),cz=-side*Math.sin(yaw);
+    camera.position.set(cx+d*Math.cos(pitch)*Math.sin(yaw),h+d*Math.sin(pitch),cz+d*Math.cos(pitch)*Math.cos(yaw));
+    camera.lookAt(cx,h,cz);
     renderer.render(scene,camera);
     $("#status").hidden=true;
     requestAnimationFrame(frame);
