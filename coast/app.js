@@ -52,13 +52,13 @@
       const tag=active?"已出战":check.ok?"切换 ›":check.reason;
       button.innerHTML=`<img src="${portrait}" alt=""><div><strong>${name}</strong>${!active&&!check.ok?`<small>${tag}</small>`:""}</div>`+
         `<span>${active?"已出战":check.ok?"›":"🔒"}</span>`;
-      button.onclick=()=>selectHero(id);
+      button.onclick=()=>selectHero(id,false,button);
       heroOptions.append(button);
       if(!active&&heroFreeOptions){
         const freeBtn=document.createElement("button");
         freeBtn.type="button";
         freeBtn.textContent="直开试玩 · "+name;
-        freeBtn.onclick=()=>selectHero(id,true);
+        freeBtn.onclick=()=>selectHero(id,true,freeBtn);
         heroFreeOptions.append(freeBtn);
       }
     }
@@ -854,7 +854,7 @@
   }
   const sessionKey=Grande.storage+"gm-active";
   const partyBar=by("field-party"),readyModels=new Map([[game.hero,view.runner]]);
-  let lastParty="",switching=false;
+  let lastParty="",switching=null;
   const prepareHero=async id=>{
     const model=await view.loadRunner(id);
     readyModels.set(id,model);
@@ -872,7 +872,7 @@
       button.setAttribute("aria-label",button.title);
       const img=new Image();img.src=portrait;img.alt="";
       button.append(img);
-      button.onclick=()=>selectHero(id);
+      button.onclick=()=>selectHero(id,false,button);
       prepareHero(id).catch(()=>{}); // A tap retries a failed preload.
       return button;
     }));
@@ -889,16 +889,27 @@
     renderParty();renderDeck();updateActions();updateRegion();
     uiAt=0;gmRedraw=true;
   }
-  async function selectHero(id,freePlay=false){
-    if(switching||fallen)return;
-    const active=game;
-    const fromPicker=heroView.open;
-    switching=true;
-    partyBar.querySelector(`[data-hero="${id}"]`)?.setAttribute("aria-busy","true");
+  function cancelSwitch(){
+    if(!switching)return;
+    switching.button.removeAttribute("aria-busy");
+    switching=null;
+  }
+  function switchAvailable(request){
+    return request.active===game&&!fallen&&!s.travel&&!story.active&&!atlas&&!gmUI?.isOpen&&
+      !lab.isOpen&&!settings.open&&!tablesLab.isOpen&&!resetView.open&&
+      request.fromPicker===heroView.open&&(request.fromPicker||!buildView.open);
+  }
+  async function selectHero(id,freePlay,button){
+    if(fallen)return;
+    // Downloads stay warm. Only the latest tap can swap a live character.
+    const cancel=switching?.button===button;
+    cancelSwitch();
+    if(cancel)return;
+    const request=switching={active:game,fromPicker:heroView.open,button};
+    button.setAttribute("aria-busy","true");
     try{
       const model=readyModels.get(id)??await prepareHero(id);
-      if(active!==game||story.active||atlas||gmUI?.isOpen||lab.isOpen||settings.open||tablesLab.isOpen||
-        fromPicker!==heroView.open||(!fromPicker&&buildView.open))return;
+      if(switching!==request||!switchAvailable(request))return;
       const result=game.requestSwitchHero(id,{freePlay});
       if(!result.ok){
         if(heroView.open){heroNote.textContent=result.reason;heroNote.hidden=false;}
@@ -916,11 +927,11 @@
         try{history.replaceState(null,"",url);}catch{}
       }
     }catch(error){
+      if(switching!==request)return;
       console.error(error);
       game.news("切换角色失败，请重试");
     }finally{
-      switching=false;
-      partyBar.querySelector("[aria-busy]")?.removeAttribute("aria-busy");
+      if(switching===request)cancelSwitch();
     }
   }
   function rememberTrial(active) {
@@ -1030,6 +1041,7 @@
         uiAt=0;gmRedraw=true;
       }
     }
+    if(switching&&!switchAvailable(switching))cancelSwitch();
     if (!document.hidden&&!settings.open&&!resetView.open&&!heroView.open&&!buildView.open&&!lab.isOpen&&!tablesLab.isOpen) {
       const waiting=!atlas&&view.waiting(p);
       if(waiting){
