@@ -3,12 +3,12 @@
 // Load only the selected character and its own three props.
 const grandeAsset=(()=>{
   const pending=new Map();
-  return async (id,key)=>{
+  return async (id,key,prefetch=false)=>{
     if(!window[key]&&!pending.has(id)){
       const tag=document.createElement("script");
       tag.src="./coast/assets/"+id+".glb.js";
       if((id==="haart"||id==="haart-field")&&/^https?:$/.test(window.location?.protocol))tag.src+="?v=18b";
-      if(typeof CoastPacket==="function")return CoastPacket(tag.src,key);
+      if(typeof CoastPacket==="function")return CoastPacket(tag.src,key,prefetch);
       const load=new Promise((resolve,reject)=>{
         tag.onload=resolve;
         tag.onerror=()=>{
@@ -30,8 +30,8 @@ async function loadRic(decode,field=false){
   // bind step below reuses these promises, including on file:// previews.
   const [packed]=await Promise.all([
     grandeAsset(field?"ric-field":"ric",field?"RicFieldGLB":"RicGLB"),
-    ...grandeProps.ric.map(([id,key])=>grandeAsset(id,key)),
-    grandeAsset("ric-grips","RicGripsGLB")
+    ...grandeProps.ric.map(([id,key])=>grandeAsset(id,key,true)),
+    grandeAsset("ric-grips","RicGripsGLB",true)
   ]);
   return bindCoastRunner(decode,packed,true);
 }
@@ -93,7 +93,9 @@ function finishEnamel(mat){
 
 async function loadGrandeProp(T,decode,[id,key]){
   const bytes=decode(await grandeAsset(id,key));
-  const {scene}=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
+  const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
+  globalThis.CoastDelivery?.refine(glb);
+  const {scene}=glb;
   const item=scene.children[0];
   item.removeFromParent();
   item.castShadow=true;
@@ -180,7 +182,9 @@ function bindGloveBend(T,mesh,bone){
 
 async function makeGrandeHands(T,model,hand,mount,decode,ric){
   const source=await grandeAsset(ric?"ric-grips":"knibbs-grips",ric?"RicGripsGLB":"KnibbsGripsGLB");
-  const {scene}=await new CoastGLTFLoader().parseAsync(decode(source).buffer,"");
+  const glb=await new CoastGLTFLoader().parseAsync(decode(source).buffer,"");
+  globalThis.CoastDelivery?.refine(glb);
+  const {scene}=glb;
   const clenched=Object.create(null),open=[],offHand=[];
   let jacket=null;
   model.traverse(o=>{
@@ -203,17 +207,22 @@ async function makeGrandeHands(T,model,hand,mount,decode,ric){
   hand.parent.add(cuff);
   const tmp=new T.Vector3(),axis=new T.Vector3(0,1,0);
   for(const item of scene.children){
-    const g=item.geometry,{position}=g.attributes;
+    const g=item.geometry;
     const pose=new T.SkinnedMesh(g,leather),root=new T.Bone(),wrist=new T.Bone();
     const socket=new T.Vector3(...item.userData.wrist),tangent=new T.Vector3(...item.userData.axis);
-    const joints=new Uint8Array(position.count*4),weights=new Float32Array(position.count*4);
-    for(let i=0;i<position.count;i++){
-      const t=tmp.fromBufferAttribute(position,i).sub(socket).dot(tangent);
-      const w=T.MathUtils.smoothstep(t,.001,.064);
-      joints[4*i+1]=1;weights[4*i]=w;weights[4*i+1]=1-w;
+    function skinGrip(){
+      const {position}=g.attributes;
+      const joints=new Uint8Array(position.count*4),weights=new Float32Array(position.count*4);
+      for(let i=0;i<position.count;i++){
+        const t=tmp.fromBufferAttribute(position,i).sub(socket).dot(tangent);
+        const w=T.MathUtils.smoothstep(t,.001,.064);
+        joints[4*i+1]=1;weights[4*i]=w;weights[4*i+1]=1-w;
+      }
+      g.setAttribute("skinIndex",new T.BufferAttribute(joints,4));
+      g.setAttribute("skinWeight",new T.BufferAttribute(weights,4));
     }
-    g.setAttribute("skinIndex",new T.BufferAttribute(joints,4));
-    g.setAttribute("skinWeight",new T.BufferAttribute(weights,4));
+    skinGrip();
+    if(glb.parser.json.asset.extras?.firstMesh)g.addEventListener("detail",skinGrip);
     pose.name=item.name;
     pose.userData=item.userData;
     pose.visible=false;
@@ -258,6 +267,7 @@ async function makeGrandeHands(T,model,hand,mount,decode,ric){
     mount.position.copy(anchor).negate().applyQuaternion(pose.quaternion).applyQuaternion(mount.quaternion);
     pose.visible=true;
   }
+  let openEnd=jacket?.geometry.index.count;
   function finish(){
     const closed=mount.visible&&!!current;
     if(held===closed)return;
@@ -265,7 +275,7 @@ async function makeGrandeHands(T,model,hand,mount,decode,ric){
     if(jacket){
       // Ric's open glove is a suffix of the jacket's index buffer. Splitting
       // at the cuff preserves all skin weights and the original casting hand.
-      jacket.geometry.setDrawRange(0,closed?jacket.userData.sleeveIndices:jacket.geometry.index.count);
+      jacket.geometry.setDrawRange(0,closed?jacket.userData.sleeveIndices:openEnd);
     }else for(const part of open)part.visible=!closed;
   }
   // Knibbs already has an authored flex shape on both the hand and
@@ -274,6 +284,19 @@ async function makeGrandeHands(T,model,hand,mount,decode,ric){
     if(amount)for(const mesh of offHand)mesh.morphTargetInfluences[0]=amount;
   };
   const snap=ric?bindGloveBend(T,jacket,hand):null;
+  if(jacket?.userData.fullSleeveIndices){
+    jacket.geometry.addEventListener("detail",()=>{
+      // Regenerate the two position/normal morphs in bind space with the
+      // original vertex count. Preserve an in-progress cast across the swap.
+      const weights=jacket.morphTargetInfluences.slice();
+      jacket.userData.sleeveIndices=jacket.userData.fullSleeveIndices;
+      openEnd=jacket.geometry.index.count;
+      bindGloveBend(T,jacket,model.getObjectByName("handL"));
+      bindGloveBend(T,jacket,hand);
+      weights.forEach((w,i)=>{jacket.morphTargetInfluences[i]=w;});
+      held=null;finish();
+    });
+  }
   return {select,fit,finish,curl,snap};
 }
 

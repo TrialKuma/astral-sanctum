@@ -5,8 +5,10 @@ window.GrandePrismLamp=(()=>{
   let prototype,distant,pending;
   async function load(){
     const src=await grandeAsset("grande-prism-lamp","GrandePrismLampGLB");
-    const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),c=>c.charCodeAt(0));
-    const {scene}=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
+    const bytes=src instanceof Uint8Array?src:Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),c=>c.charCodeAt(0));
+    const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
+    globalThis.CoastDelivery?.refine(glb);
+    const {scene}=glb;
     const mesh=scene.getObjectByName("prism");
     if(!mesh?.isMesh)throw new Error("Missing prism mesh");
     mesh.castShadow=mesh.receiveShadow=true;

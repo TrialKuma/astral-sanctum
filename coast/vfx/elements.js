@@ -82,7 +82,18 @@ const ElementVFX=(()=>{
     const maps=surfaces?{...texKeys,haart:"haartMap"}:texKeys;
     for(const [key,slot] of Object.entries(maps)){
       tasks.push(new Promise((resolve,reject)=>{
-        const tex=loader.load(key==="haart"?surfaces.map:ElementFields[key],resolve,undefined,reject);
+        let tex;
+        if(typeof ElementFields==="undefined"&&globalThis.CoastDelivery){
+          // A small mip lets spells render while the exact atlas is in flight.
+          // Flow shares its first image with the shoreline.
+          tex=new T.Texture();
+          const field=CoastDelivery.catalog?.fields?.[key];
+          const src=field?.first||(key==="haart"?surfaces.map:"./coast/vfx/"+key+".png");
+          CoastDelivery.painted.then(()=>new T.ImageLoader().load(src,img=>{
+            if(field)CoastDelivery.whenUsed(field.url,[tex]);
+            tex.image=img;tex.needsUpdate=true;resolve(tex);
+          },undefined,reject)).catch(reject);
+        }else tex=loader.load(key==="haart"?surfaces.map:ElementFields[key],resolve,undefined,reject);
         tex.flipY=false;tex.colorSpace=T.NoColorSpace;
         if(key==="flow")tex.wrapS=tex.wrapT=T.RepeatWrapping;
         uniforms[slot]={value:tex};

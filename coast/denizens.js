@@ -612,7 +612,7 @@ window.GrandeFoes=(()=>{
     poses.set(m,{t,action:m.action,samples,trace});
   }
   function spawn(T,site){
-    preload();
+    if(!globalThis.CoastDelivery?.catalog)preload();
     if(!rigs.has(T))rigs.set(T,TideFauna.create(T));
     const fauna=rigs.get(T);
     const mesh=fauna.spawn({...site,kind:"guild-"+site.skin,isBoss:false,role:site.leader?"reef":"supply"});
@@ -627,6 +627,6 @@ window.GrandeFoes=(()=>{
   }
   let city;
   const preload=()=>city??=TideFauna.load("assets/guild-hide.js");
-  if(globalThis.Grande?.ric&&!globalThis.Grande?.region)preload();
+  if(!globalThis.CoastDelivery?.catalog&&globalThis.Grande?.ric&&!globalThis.Grande?.region)preload();
   return {spawn,update,get ready(){return preload();},pose:m=>poses.get(m)};
 })();

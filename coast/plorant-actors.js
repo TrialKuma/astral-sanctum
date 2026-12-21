@@ -16,8 +16,9 @@
       const field=tier==="light"?"-field":"";
       const id=group==="haart"?"haart"+field:group==="regalia"?"haart-grips"+field:"plorant/"+name;
       const src=await grandeAsset(id,"Plorant"+cap(group)+cap(tier)+"GLB");
-      const bytes=decode?decode(src):Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),s=>s.charCodeAt(0));
+      const bytes=src instanceof Uint8Array?src:decode?decode(src):Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),s=>s.charCodeAt(0));
       const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,""),art=new Map();
+      globalThis.CoastDelivery?.refine(glb);
       for(const item of [...glb.scene.children]){
         item.removeFromParent();
         item.traverse(mesh=>{

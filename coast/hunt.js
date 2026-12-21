@@ -694,32 +694,32 @@ const Expedition = (() => {
       const step = Math.min(1, maxReach / (Math.hypot(dx, dz) || 1)) / 10;
       for (let j = 0; j < 10; j++) move(body, dx * step, dz * step);
     }
+    function startChapter(zoneId){
+      if(!partyLedger||trial||state.story.freePlay)return false;
+      let hero;
+      if(zoneId==="guild"&&!state.story.act2Started&&defeated.chime>0){
+        state.story.act2Started=true;
+        hero="ric";
+      }else if(zoneId==="plorant"&&!state.story.act3Started&&defeated.rift>0){
+        state.story.act3Started=true;
+        hero="haart";
+      }else return false;
+      if(campaign.hero===hero)return false;
+      save(false,{nextHero:hero,nextCamp:zoneId,handoff:{hero,zone:zoneId}});
+      if(typeof location==="undefined"||typeof location.assign!=="function")return false;
+      campaign.select(hero,false);
+      // A final frame or pagehide must not replace the new chapter's camp.
+      state.leavingChapter=true;
+      abandonSave();
+      return true;
+    }
     function warpToZone(zoneId,gmPass=false){
       if(incapacitated())return false;
       if(career&&!gmPass&&(career.inCombat()||state.travel))return false;
       if(!canTravel(zoneId)&&!(trial&&gmPass))return false;
       const pt = Coast.warps[zoneId];
       if (!pt) return false;
-      if(partyLedger&&!trial&&!gmPass&&!state.story.freePlay){
-        if(zoneId==="guild"&&!state.story.act2Started&&defeated.chime>0){
-          state.story.act2Started=true;
-          if(campaign.hero!=="ric"){
-            save(false,{nextHero:"ric",nextCamp:"guild",handoff:null});
-            if(typeof location!=="undefined"&&typeof location.assign==="function"){
-              campaign.select("ric",false);return true;
-            }
-          }
-        }
-        if(zoneId==="plorant"&&!state.story.act3Started&&defeated.rift>0){
-          state.story.act3Started=true;
-          if(campaign.hero!=="haart"){
-            save(false,{nextHero:"haart",nextCamp:"plorant",handoff:null});
-            if(typeof location!=="undefined"&&typeof location.assign==="function"){
-              campaign.select("haart",false);return true;
-            }
-          }
-        }
-      }
+      if(!gmPass&&startChapter(zoneId))return true;
       p.x = pt[0];
       p.z = pt[1];
       p.inv = 1.0;
@@ -2075,23 +2075,7 @@ const Expedition = (() => {
 
       career?.step(dt);
       tickWorldEvents();
-      if(partyLedger&&!trial&&!state.story.freePlay){
-        const curZone=zone();
-        if(curZone==="guild"&&!state.story.act2Started&&defeated.chime>0){
-          state.story.act2Started=true;
-          if(campaign.hero!=="ric"){
-            save(false,{nextHero:"ric",nextCamp:"guild",handoff:null});
-            if(typeof location!=="undefined"&&typeof location.assign==="function"){campaign.select("ric",false);return;}
-          }
-        }
-        if(curZone==="plorant"&&!state.story.act3Started&&defeated.rift>0){
-          state.story.act3Started=true;
-          if(campaign.hero!=="haart"){
-            save(false,{nextHero:"haart",nextCamp:"plorant",handoff:null});
-            if(typeof location!=="undefined"&&typeof location.assign==="function"){campaign.select("haart",false);return;}
-          }
-        }
-      }
+      if(partyLedger&&startChapter(zone()))return;
       ageEffects();
     }
     const worldEventMap=new Map((Coast.worldEvents||[]).map(e=>[e.id,e]));

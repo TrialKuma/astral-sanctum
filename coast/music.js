@@ -36,6 +36,11 @@ const CoastMusic=(()=>{
   // Use lazy script payloads like the scene models. This also works when the
   // game is opened from disk, where fetch(file://...) is normally blocked.
   function loadBytes(zone,i){
+    const file=globalThis.CoastDelivery?.catalog?.music[zone+"-"+names[i]];
+    if(file)return fetch(file,{priority:"low",cache:"force-cache"}).then(res=>{
+      if(!res.ok)throw Error("Music HTTP "+res.status);
+      return res.arrayBuffer();
+    });
     return new Promise((resolve,reject)=>{
       const script=document.createElement("script");
       const timeout=setTimeout(()=>finish(false),25000);

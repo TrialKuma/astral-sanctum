@@ -1,7 +1,7 @@
 "use strict";
 
 // Scene objects only. Discovery, inventory, pickups and travel belong to the save.
-function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
+function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady}){
   const full=detail==="full", yaw=Grande.plan.yaw, sn=Math.sin(yaw), cs=Math.cos(yaw);
   const world=new T.Group(), models=new Map(), items=new Map();
   world.name="引路信标 · 营火与战利品";scene.add(world);
@@ -25,9 +25,19 @@ function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
     map.dispose();map.image?.close?.();
   }
   async function prepare(){
+    if(globalThis.CoastDelivery?.catalog)await CoastDelivery.painted;
     const packed=await grandeAsset(full?"waypoint/full":"waypoint/light",full?"WaypointFullGLB":"WaypointLightGLB");
-    const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(packed):Uint8Array.from(atob(packed),c=>c.charCodeAt(0));
+    const bytes=packed instanceof Uint8Array?packed:Uint8Array.fromBase64?Uint8Array.fromBase64(packed):Uint8Array.from(atob(packed),c=>c.charCodeAt(0));
     const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
+    globalThis.CoastDelivery?.refine(glb);
+    // Link the same transparent program used by every fixed shrine before
+    // publishing the templates to the live scene. No dummy draw is needed.
+    const first=glb.scene.children.find(o=>o.name==="beacon");
+    if(first&&camera&&!disposed&&globalThis.CoastDelivery?.catalog&&renderer.compileAsync){
+      first.material.transparent=true;
+      shade(first.material,{value:new T.Vector3()});
+      try{await renderer.compileAsync(first,camera,scene);}catch{}
+    }
     for(const template of glb.scene.children){
       const mat=template.material;
       if(disposed){release(template);continue;}
@@ -47,6 +57,12 @@ function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
     model.castShadow=model.receiveShadow=fixed;
     // If the player walks behind a relay, fade the casing with its glow.
     mat.transparent=fixed;
+    shade(mat,relay);
+    world.add(model);
+    return model;
+  }
+
+  function shade(mat,relay){
     mat.onBeforeCompile=shader=>{
       shader.uniforms.relay=relay;
       shader.fragmentShader="uniform vec3 relay;\n"+shader.fragmentShader.replace("#include <emissivemap_fragment>",`
@@ -68,8 +84,6 @@ function createWaypointArt({T,scene,renderer,surfaceAt,detail,onReady}){
         totalEmissiveRadiance += paint*relay.x;
       `);
     };
-    world.add(model);
-    return model;
   }
 
   const visible=(p,x,z)=>abs(p.x-x)<124&&abs(p.z-z)<136;

@@ -16,10 +16,23 @@ function guildModels(T,detail){
       document.head.append(script);
     });
   }
-  async function decode(id){
+  async function read(id){
+    if(globalThis.CoastDelivery?.catalog?.city){
+      try{
+        const scan=await CoastDelivery.city(detail,id);
+        if(scan)return scan;
+      }catch(error){
+        if(error.transferFailed)throw error;
+        // A stale CDN entry can still use the individual offline packet.
+      }
+    }
     await download(id);
     const [nv,nt,text,source]=GuildPackets[id];delete GuildPackets[id];
     const b=Uint8Array.fromBase64?Uint8Array.fromBase64(text):Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+    return {nv,nt,b,source};
+  }
+  async function decode(id){
+    const {nv,nt,b,source,map:original}=await read(id);
     const g=new T.BufferGeometry();
     const pos=new Uint16Array(b.buffer,0,nv*3),v=new Float32Array(3*nv);
     for(let i=0;i<v.length;i++)v[i]=pos[i]/65535-(i%3===1?0:.5);
@@ -32,6 +45,7 @@ function guildModels(T,detail){
     let map;
     try{map=await new T.TextureLoader().loadAsync(url);}finally{URL.revokeObjectURL(url);}
     map.colorSpace=T.SRGBColorSpace;map.anisotropy=detail==="full"?4:2;
+    if(original)CoastDelivery.whenUsed(original,[map]);
     const mat=new T.MeshStandardMaterial({map,roughness:.88,metalness:.015,emissiveMap:map,
       emissive:id==="sign"?0xeb93ff:0x737070,side:T.DoubleSide});
     mat.name=source+" · "+id;

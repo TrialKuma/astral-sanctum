@@ -7,10 +7,11 @@ async function loadKnibbs(decode,field=false) {
   // The offline packets declare a page-scoped constant. Reuse the load for
   // subsequent actors in this scene so a reset cannot redeclare it.
   const online=typeof CoastPacket==="function";
+  let body;
   if(online){
     const src=field?"knibbs-field":"knibbs";
-    knibbsPacket=CoastPacket("./coast/assets/"+src+".glb.js?v=11b","NavigatorGLB");
-  }else knibbsPacket??=new Promise((resolve,reject)=>{
+    body=CoastPacket("./coast/assets/"+src+".glb.js?v=11b","NavigatorGLB");
+  }else body=knibbsPacket??=new Promise((resolve,reject)=>{
     const asset=document.createElement("script");
     asset.src="./coast/assets/"+(field?"knibbs-field.glb.js":"knibbs.glb.js");
     if(/^https?:$/.test(window.location?.protocol))asset.src+="?v=11b";
@@ -21,17 +22,19 @@ async function loadKnibbs(decode,field=false) {
   // Begin loading the two props and gloves alongside the body. Sharing
   // grandeAsset's promises leaves offline previews and the bind step intact.
   if(typeof grandeProps!=="undefined"&&typeof grandeAsset==="function"){
-    await Promise.all([knibbsPacket,...grandeProps.knibbs.map(([id,key])=>grandeAsset(id,key)),
-      grandeAsset("knibbs-grips","KnibbsGripsGLB")]);
-  }else await knibbsPacket;
-  return bindCoastRunner(decode,online?await knibbsPacket:NavigatorGLB,false);
+    await Promise.all([body,...grandeProps.knibbs.map(([id,key])=>grandeAsset(id,key,true)),
+      grandeAsset("knibbs-grips","KnibbsGripsGLB",true)]);
+  }else await body;
+  return bindCoastRunner(decode,online?await body:NavigatorGLB,false);
 }
 
 // Both costumes have the same animation channels. Each GLB supplies its
 // own bind pose, ground contacts, gait length, and upper-body clips.
 async function bindCoastRunner(decode,packed,ric) {
   const T=window.RiftFileThree;
-  const {scene:model,animations,parser}=await new CoastGLTFLoader().parseAsync(decode(packed).buffer,"");
+  const glb=await new CoastGLTFLoader().parseAsync(decode(packed).buffer,"");
+  globalThis.CoastDelivery?.refine(glb);
+  const {scene:model,animations,parser}=glb;
   const scale=1.46, run=animations.find(c=>c.name==="Run");
   const stride=parser.json.asset.extras.Run.cycleTravelMeters*scale;
   const actor=new T.Group(), pivot=new T.Group();

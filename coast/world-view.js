@@ -62,7 +62,9 @@ function streamWorld({T,scene,sun,hemi,renderer,library,redraw}){
       console.warn("地图缩景加载未完成，将重试",err);
     }finally{atlasLoading=false;}
   }
-  idle(relief);
+  // Opening the local chart is the first opportunity to switch to the
+  // world chart. Avoid competing with the first street and combat assets.
+  if(!globalThis.CoastDelivery?.catalog)idle(relief);
   function blocked(p){
     const r=world.at(p),stage=r&&stages.get(r.id);
     if(!stage||stage.group)return "";
@@ -72,7 +74,7 @@ function streamWorld({T,scene,sun,hemi,renderer,library,redraw}){
   function update(frame){
     const {s,p,atlas,inView}=frame;
     const overview=atlas&&!s.localAtlas;
-    if(overview)relief();
+    if(atlas)relief();
     for(const group of models.values())group.visible=overview;
     let env=coast;
     for(const stage of stages.values()){

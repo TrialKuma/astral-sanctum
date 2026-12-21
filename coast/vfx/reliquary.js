@@ -88,10 +88,12 @@ function makeSpellReliefs(T,scene,atlas){
       pool("mineral",4,makeHaartArt.crystalMesh(T),atlas,24);
       if(!globalThis.GrandeWorld)return;
     }
+    if(globalThis.CoastDelivery?.catalog)await CoastDelivery.painted;
     const src=await grandeAsset("grande-wards","GrandeWardsGLB");
     if(dead)return;
-    const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),c=>c.charCodeAt(0));
+    const bytes=src instanceof Uint8Array?src:Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),c=>c.charCodeAt(0));
     const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
+    globalThis.CoastDelivery?.refine(glb);
     glb.scene.traverse(mesh=>{
       if(!mesh.isMesh)return;
       const id=mesh.name,kind=["earth","ice","wheel","chain"].indexOf(id);

@@ -335,21 +335,28 @@ window.Prologue=(()=>{
     let waitingId="",afterReward=0,quietUntil=0;
     const portrait=by("line-art"),speakerName=by("speaker-name"),speech=by("speech");
     const portraits=new Map();
-    function loadPortrait(atlas){
-      if(!portraits.has(atlas)){
+    function loadPortrait(atlas,cell){
+      const frame=globalThis.CoastDelivery?.catalog?.faces?.[atlas]?.[cell];
+      const key=frame||atlas;
+      if(!portraits.has(key)){
         const img=new Image();
         img.alt="";img.draggable=false;
-        img.src=atlas.startsWith("./coast/assets/")?atlas:"./coast/assets/dialogue/"+atlas+".webp";
-        portraits.set(atlas,img);
+        const sheet=atlas.startsWith("./coast/assets/")?atlas:"./coast/assets/dialogue/"+atlas+".webp";
+        if(frame){
+          img.className="expression";
+          img.onerror=()=>{img.onerror=null;img.className="";img.src=sheet;};
+        }
+        img.src=frame||sheet;
+        portraits.set(key,img);
       }
-      return portraits.get(atlas);
+      return portraits.get(key);
     }
     function show(){
       const {id,name,text,expression,atlas,cell}=readLine(active,page);
       const last=page===active.lines.length-1;
       speakerName.textContent=name;
       speech.textContent=text;
-      const img=atlas?loadPortrait(atlas):null;
+      const img=atlas?loadPortrait(atlas,cell):null;
       portrait.hidden=!img;portrait.classList.toggle("single",!!atlas?.startsWith("./coast/assets/"));
       if(portrait.firstChild!==img)portrait.replaceChildren(...(img?[img]:[]));
       portrait.dataset.speaker=id;
@@ -357,8 +364,8 @@ window.Prologue=(()=>{
       portrait.dataset.cell=cell;
       line.querySelector("small").textContent=last?"◆":"▾";
       line.setAttribute("aria-label",name+"，"+text+"　"+(last?"结束对话":"下一句"));
-      const upcoming=!last&&readLine(active,page+1).atlas;
-      if(upcoming)loadPortrait(upcoming);
+      const upcoming=!last&&readLine(active,page+1);
+      if(upcoming?.atlas)loadPortrait(upcoming.atlas,upcoming.cell);
     }
     function start(q){
       if(!q||active||!s.running)return;

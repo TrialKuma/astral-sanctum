@@ -8,6 +8,7 @@
   const key=studio&&params.get("compare")==="1"||(studio||review)&&params.get("hero")==="haart"&&!params.get("region")?"plorant":params.get("region");
   const gallery=!!globalThis.document?.body?.hasAttribute?.("data-bestiary");
   if(globalThis.GrandeWorld){
+    if(globalThis.HaartSurfaces&&typeof makeHaartArt==="function")return;
     document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
     document.write('<script src="./coast/vfx/haart.js?v=20a"><\/script>');
     return;

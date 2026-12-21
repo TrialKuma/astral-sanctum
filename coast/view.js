@@ -42,10 +42,9 @@ function makeCurtainCamera(){
   };
 }
 
-function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
+async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,assets,spawnPoint){
   const T=window.RiftFileThree;
   const world=globalThis.GrandeWorld;
-  let runner=library.runner;
   const {autumn}=library,region=world?null:window.Grande?.region;
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:"high-performance"});
   renderer.setPixelRatio(Math.min(devicePixelRatio,library.detail==="full"?2:autumn?1.25:1.65));
@@ -107,15 +106,16 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   const timber=stone.clone();timber.map=library.brushwork;
   const portGrass=new T.MeshStandardMaterial({...library.grass,vertexColors:true,side:T.DoubleSide,roughness:1,normalScale:new T.Vector2(.53,.53)});
   const portPath=new T.MeshStandardMaterial({...library.gravel,vertexColors:true,side:T.DoubleSide,roughness:.97,normalScale:new T.Vector2(.49,.49)});
-  if(runner){portGrass.normalScale.setScalar(.22);portPath.normalScale.setScalar(.24);}
+  const withRunner=!!(assets||library.runner);
+  if(withRunner){portGrass.normalScale.setScalar(.22);portPath.normalScale.setScalar(.24);}
   portGrass.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace("#include <color_fragment>",
-      runner?"diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.69,.97,1.65),vColor.rgb*vec3(.68,.86,.96),.61);":
+      withRunner?"diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.69,.97,1.65),vColor.rgb*vec3(.68,.86,.96),.61);":
         "diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.83,.97,1.55),vColor.rgb,.32);");
   };
   portPath.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace("#include <color_fragment>",
-      runner?"diffuseColor.rgb=vColor.rgb*vec3(1.,.966,.94)*(.65+diffuseColor.g*.89);":
+      withRunner?"diffuseColor.rgb=vColor.rgb*vec3(1.,.966,.94)*(.65+diffuseColor.g*.89);":
         "diffuseColor.rgb=vColor.rgb*(.405+diffuseColor.g*1.428);");
   };
   if(autumn&&!region)AutumnCoast.paint(T,portGrass,portPath);
@@ -136,10 +136,62 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     return port&&["trail","ground"].includes(part.kind)?terrainTiles(T,o):o;
   }
   const tiles=new Map(),landmarks=[],guides=[],frontProps=[];
-  const terrainAt=region?Coast.floor:makePortSurface(landscape.groups);
+  // Materials and the GPU can be prepared while the chart worker is
+  // building its terrain. The sampling callback runs only during play.
   let court;
   const surfaceAt=(x,z)=>court?.surface(x,z)??terrainAt(x,z);
-  let playDeath=runner&&makeDeathMotion(runner.actor,surfaceAt);
+  const matCache=new Map();
+  function material(hex,opacity=1){
+    const k=hex+opacity;
+    if(!matCache.has(k))matCache.set(k,new T.MeshBasicMaterial({color:hex,transparent:opacity<1,opacity,depthWrite:false,side:T.DoubleSide}));
+    return matCache.get(k);
+  }
+  // Register the spell light before linking lit shaders. Changing the number
+  // of lights after compile would make Three build a second set on first draw.
+  const spellView=makeSpellView(T,scene,surfaceAt,material,camera);
+  spellView.preload(renderer);
+  let releaseDepth;
+  function warmDepth(){
+    // The shadow pass links different programs from the colour pass. Queue
+    // its common terrain, vegetation, rig and morph variants while the
+    // character is in flight. No geometry is uploaded or drawn here.
+    const previous=renderer.getRenderTarget();
+    const depth=new T.WebGLRenderTarget(1,1),map=new T.Texture();
+    const m=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
+    const pass=new T.Group();
+    pass.traverse=visit=>{
+      const geometry=new T.BufferGeometry();
+      const node=new T.Mesh(geometry,m);
+      function variant(side,uv,skin=false,instanced=false,morph=false){
+        m.side=side;m.map=uv?map:null;
+        node.isSkinnedMesh=skin;node.isInstancedMesh=instanced;
+        geometry.morphAttributes=morph?{position:[{}],normal:[{}]}:{};
+        visit(node);
+      }
+      variant(T.DoubleSide,true);
+      variant(T.DoubleSide,true,false,true);
+      variant(T.BackSide,false);
+      variant(T.BackSide,true);
+      variant(T.BackSide,true,true);
+      variant(T.BackSide,false,true);
+      variant(T.DoubleSide,false,true);
+      variant(T.BackSide,true,true,false,true);
+    };
+    try{
+      renderer.setRenderTarget(depth);
+      renderer.compile(pass,camera,scene);
+    }finally{
+      renderer.setRenderTarget(previous);
+      depth.dispose();map.dispose();
+    }
+    return ()=>m.dispose();
+  }
+  if(!library.runner&&!library.arrival&&spawnPoint){
+    releaseDepth=warmDepth();
+    renderer.getContext().flush();
+  }
+  const landscape=await sceneryReady;
+  const terrainAt=region?Coast.floor:makePortSurface(landscape.groups);
   if(autumn&&!region)CoastFinish.surfaces(T,[portGrass,portPath,ground,trail],landscape,water,foam,tideClock);
   const flora=autumn&&!region?CoastFinish.flora(T,scene,landscape,tideClock):null;
   const contacts=autumn?CoastFinish.contacts(T,scene,surfaceAt):null;
@@ -150,13 +202,10 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   const curtain=region?null:window.GrandeCity?.curtain(T,scene,surfaceAt);
   const waterCamera=makeCurtainCamera();
   const people=region?null:window.GrandePeople?.build(T,scene,surfaceAt);
-  const expedition=region?.mount?.({T,scene,sun,hemi,detail:library.detail,renderer});
-  let dirty=true;
+  let dirty=true,lastTextures=0;
   const venue=library.meridian;
-  venue?.mount(scene,()=>{dirty=true;});
   const showSupplies=globalThis.createSupplyArt&&globalThis.GrandeSupplies?.makeView(T,scene,surfaceAt,library.detail==="light");
-  const stream=world&&streamWorld({T,scene,sun,hemi,renderer,library,redraw:()=>{dirty=true;}});
-  const shrines=window.createWaypointArt?.({T,scene,renderer,surfaceAt,detail:library.detail,onReady:()=>{dirty=true;}});
+  const shrines=window.createWaypointArt?.({T,scene,renderer,camera:playCamera,surfaceAt,detail:library.detail,onReady:()=>{dirty=true;}});
   const pinLayer=document.getElementById("beacon-pins");
   const beaconPins=pinLayer?Coast.waypoints.map(a=>{
     const tag=document.createElement("button");tag.type="button";tag.dataset.beacon=a.id;tag.hidden=true;
@@ -220,6 +269,32 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     batch.castShadow=true;batch.receiveShadow=true;batch.computeBoundingSphere();chartScenery.add(batch);
   }
   const windowCenter={value:new T.Vector3()},quarry={value:new T.Vector4()};
+  if(!library.runner&&!library.arrival&&spawnPoint){
+    const {x,z}=spawnPoint;
+    const reach=new T.Sphere(new T.Vector3(x,Coast.floor(x,z),z),34);
+    const bounds=new T.Sphere();
+    const stage=new T.Group();
+    stage.traverse=visit=>{
+      for(const o of scenery)o.traverseVisible(node=>{
+        const g=node.geometry;
+        if(g?.boundingSphere&&reach.intersectsSphere(g.boundingSphere))visit(node);
+      });
+      for(const o of scene.children){
+        if(o.isLight||!o.visible||o===chartScenery)continue;
+        if(o.isInstancedMesh||o.isMesh&&o.geometry.boundingSphere){
+          const sphere=o.boundingSphere||o.geometry.boundingSphere;
+          if(sphere&&reach.intersectsSphere(bounds.copy(sphere).applyMatrix4(o.matrixWorld)))visit(o);
+        }
+      }
+    };
+    renderer.compile(stage,camera,scene);
+    renderer.getContext().flush();
+  }
+  await assets;
+  let runner=library.runner,playDeath=runner&&makeDeathMotion(runner.actor,surfaceAt);
+  const expedition=region?.mount?.({T,scene,sun,hemi,detail:library.detail,renderer});
+  venue?.mount(scene,()=>{dirty=true;});
+  const stream=world&&streamWorld({T,scene,sun,hemi,renderer,library,redraw:()=>{dirty=true;}});
   function attachIslands(){
     const portCover={nets:[2.6,2.6],logpile:[1.8,1.55],cargo:[1.45,1.65],minecart:[1.5,1.8]};
     for(const p of landscape.props){
@@ -272,7 +347,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   }
   const pilot=runner?new T.Group():library.figure("pilot");pilot.scale.setScalar(1.12);scene.add(pilot);
   if(runner)scene.add(runner.actor);
-  const fauna=region?null:TideFauna.create(T);
+  const fauna=region?null:TideFauna.create(T,mesh=>renderer.compile(mesh,playCamera,scene));
   // These rigs already have explicit visibility bounds. Three still asks
   // for a sphere for depth sorting. Use the GLB's rest centre instead of
   // skinning every vertex on the CPU when a new enemy first enters view.
@@ -297,6 +372,50 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   const creatures=Array(Coast.sites.length).fill(null);
   // A retreating enemy can stand in front of a kneeling character. Fade
   // only its instance, and restore every shared material before the next pose.
+  function prepareCover(n){
+    if(n.userData.normal)return;
+    n.userData.normal=n.material;
+    n.userData.castsShadow=n.castShadow;
+    n.userData.ghost=n.material.clone();
+    Object.assign(n.userData.ghost,{transparent:true,opacity:.105,depthWrite:false});
+    if(runner){
+      n.userData.ghost.opacity=.055;
+      n.userData.ghost.onBeforeCompile=shader=>{
+        shader.uniforms.heroCenter=windowCenter;
+        shader.uniforms.quarry=quarry;
+        shader.fragmentShader="uniform vec3 heroCenter; uniform vec4 quarry;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+          vec2 offsetToRunner=vViewPosition.xy+(viewMatrix*vec4(heroCenter+vec3(0.,1.25,0.),1.)).xy;
+          diffuseColor.a*=smoothstep(1.1,1.85,length(offsetToRunner*vec2(.92,.70)));
+          if(quarry.w>0.){
+            vec2 offset=vViewPosition.xy+(viewMatrix*vec4(quarry.xyz+vec3(0.,quarry.w*.72,0.),1.)).xy;
+            diffuseColor.a*=smoothstep(quarry.w,quarry.w+.68,length(offset));
+          }
+          #include <opaque_fragment>`);
+      };
+    }
+  }
+  // The first tall landmark can switch to two transparent passes just
+  // as its target becomes visible. Link that building's real materials
+  // during the opening, without drawing it or touching its current state.
+  if(globalThis.CoastDelivery?.catalog&&runner&&spawnPoint&&frontProps.length){
+    CoastDelivery.painted.then(()=>{
+      let nearest=null,best=0;
+      for(const prop of frontProps){
+        const p=prop.o.position,d=Math.hypot(p.x-spawnPoint.x,p.z-spawnPoint.z);
+        if(!prop.o.visible||prop.h<4||d>24)continue;
+        const score=prop.h/(1+d);
+        if(score>best){best=score;nearest=prop.o;}
+      }
+      if(!nearest)return;
+      const pass=new T.Group();
+      nearest.traverseVisible(n=>{
+        if(!n.isMesh||!n.material||Array.isArray(n.material))return;
+        prepareCover(n);
+        pass.add(new T.Mesh(n.geometry,n.userData.ghost));
+      });
+      renderer.compile(pass,playCamera,scene);
+    }).catch(()=>{}); // Regular rendering will link any missing variant.
+  }
   const occluders=new Map(),ghosts=new WeakMap();
   function fadeOccluder(o){
     const ghost=mat=>{
@@ -352,7 +471,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       }
       const indices=new src.constructor(src.length+reduced.length);
       indices.set(src);indices.set(reduced,src.length);
-      geo.setIndex(new T.BufferAttribute(indices,1));geo.setDrawRange(0,src.length);
+      geo.setIndex(new T.BufferAttribute(indices,1));geo.setDrawRange(0,Math.min(src.length,geo.drawRange.count));
       shadowIndices.set(geo,{full:src.length,shadow:reduced.length});
     }
     mesh.onBeforeShadow=beforeShadow;
@@ -360,19 +479,22 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   }
   function beforeShadow(){
     const n=shadowIndices.get(this.geometry);
-    if(n)this.geometry.setDrawRange(n.full,n.shadow);
+    if(n){
+      n.visibleCount=Math.min(this.geometry.drawRange.count,n.full);
+      this.geometry.setDrawRange(n.full,n.shadow);
+    }
   }
   function afterShadow(){
     const n=shadowIndices.get(this.geometry);
-    if(n)this.geometry.setDrawRange(0,n.full);
+    if(n)this.geometry.setDrawRange(0,n.visibleCount??n.full);
   }
-  if(autumn&&runner)runner.actor.traverse(prepareShadow);
-  const matCache=new Map();
-  function material(hex,opacity=1){
-    const k=hex+opacity;
-    if(!matCache.has(k))matCache.set(k,new T.MeshBasicMaterial({color:hex,transparent:opacity<1,opacity,depthWrite:false,side:T.DoubleSide}));
-    return matCache.get(k);
-  }
+  if(autumn&&runner)runner.actor.traverse(mesh=>{
+    prepareShadow(mesh);
+    if(globalThis.CoastDelivery?.catalog&&mesh.isMesh)mesh.geometry.addEventListener("detail",()=>{
+      shadowIndices.delete(mesh.geometry);
+      prepareShadow(mesh);
+    });
+  });
   const ringGeometry=new T.RingGeometry(.91,1,42), discGeometry=new T.CircleGeometry(1,38);
   function flat(g,hex,alpha){
     const o=new T.Mesh(g,material(hex,alpha));o.rotation.x=-Math.PI/2;o.renderOrder=3;scene.add(o);return o;
@@ -444,9 +566,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   }));
   rose.renderOrder=2;scene.add(rose);return {rose,cx,cz};
   });
-  const spellView=makeSpellView(T,scene,surfaceAt,material,camera);
   spellView.bind(runner?.actor);
-  spellView.preload(renderer);
   const deathMotions=new Map([[runner,playDeath]]);
   function switchRunner(next){
     if(next===runner)return;
@@ -630,6 +750,18 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     dirty=true;
   }
   let frozen=null,groundRatio=.6,lastCityVersion=0,roomBlend=0;
+  let firstPass=true;
+  function linkVisible(){
+    const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(
+      camera.projectionMatrix,camera.matrixWorldInverse));
+    // Queue the visible shader variants together before the first draw.
+    // Avoid compiling the rest of the islands, indoor sets and map view.
+    const pass=new T.Group();
+    pass.traverse=visit=>scene.traverseVisible(o=>{
+      if(o.material&&(!o.frustumCulled||frustum.intersectsObject(o)))visit(o);
+    });
+    renderer.compile(pass,camera,scene);
+  }
   const groundVector=(x,z)=>({x:x*cs+z*sn,z:z*cs-x*sn});
   function moveVector(x,z){
     const len=Math.hypot(x,z);
@@ -646,6 +778,10 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     bearing:(x,z)=>Math.atan2((x*sn+z*cs)*groundRatio,x*cs-z*sn),
     ground:surfaceAt,screenPoint:(x,y,z)=>pos(x,y,z),render(game,atlas,selection,dt,dialogue=false){
     if(library.guild&&library.guild.version!==lastCityVersion){dirty=true;lastCityVersion=library.guild.version;}
+    // Dialogue normally freezes scenery. Upload restored textures as they
+    // arrive instead of batching them all into the first movement frame.
+    const textures=globalThis.CoastDelivery?.revision||0;
+    if(textures!==lastTextures){dirty=true;lastTextures=textures;}
     if(atlas!==lastMode)size();
     if(dialogue&&frozen===game.state&&!dirty&&lastMode===false&&!atlas)return;
     frozen=dialogue?game.state:null;
@@ -837,27 +973,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       prop.faded=fade;
       o.traverse(n=>{
         if(!n.isMesh) return;
-        if (!n.userData.normal) {
-          n.userData.normal=n.material;
-          n.userData.castsShadow=n.castShadow;
-          n.userData.ghost=n.material.clone();
-          Object.assign(n.userData.ghost,{transparent:true,opacity:.105,depthWrite:false});
-          if(runner){
-            n.userData.ghost.opacity=.055;
-            n.userData.ghost.onBeforeCompile=shader=>{
-              shader.uniforms.heroCenter=windowCenter;
-              shader.uniforms.quarry=quarry;
-              shader.fragmentShader="uniform vec3 heroCenter; uniform vec4 quarry;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
-                vec2 offsetToRunner=vViewPosition.xy+(viewMatrix*vec4(heroCenter+vec3(0.,1.25,0.),1.)).xy;
-                diffuseColor.a*=smoothstep(1.1,1.85,length(offsetToRunner*vec2(.92,.70)));
-                if(quarry.w>0.){
-                  vec2 offset=vViewPosition.xy+(viewMatrix*vec4(quarry.xyz+vec3(0.,quarry.w*.72,0.),1.)).xy;
-                  diffuseColor.a*=smoothstep(quarry.w,quarry.w+.68,length(offset));
-                }
-                #include <opaque_fragment>`);
-            };
-          }
-        }
+        prepareCover(n);
         n.material=fade?n.userData.ghost:n.userData.normal;
         n.castShadow=!fade && n.userData.castsShadow;
       });
@@ -896,6 +1012,9 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       let o=creatures[j];
       const pad=3*m.site.size;
       const dx=Math.abs(m.x-focus.x)-halfWidth,dz=m.z-focus.z;
+      if(!o&&!atlas&&dx<40&&Math.abs(dz)<halfDepth+40&&!m.site.resource&&!m.site.regionSite){
+        TideFauna.warm(m.site.skin?"guild-"+m.site.skin:m.site.kind);
+      }
       if(!o&&(atlas||dx>=Math.max(pad,18)||Math.abs(dz)>=halfDepth+Math.max(2*pad,18)))continue;
       const falling=m.dead&&m.fall!=null&&t-m.fall<.38;
       if(m.site.regionSite&&stream&&!stream.ready(m.site.home))continue;
@@ -1075,6 +1194,10 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     });
     for(const node of scene.children)if(node.visible)node.updateMatrixWorld();
     if(atlas)renderer.render(scene,mapCamera);
-    else spellView.render(renderer);
+    else{
+      if(firstPass){firstPass=false;linkVisible();}
+      spellView.render(renderer);
+      if(releaseDepth){releaseDepth();releaseDepth=null;}
+    }
   }};
 }

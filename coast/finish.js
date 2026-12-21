@@ -36,7 +36,10 @@ const CoastFinish=(()=>{
     return mask;
   }
   function surfaces(T,materials,landscape,water,foam,time){
-    const ink=new T.TextureLoader().load(ElementFields.flow);
+    const field=globalThis.CoastDelivery?.catalog?.fields?.flow;
+    const ink=new T.TextureLoader().load(field?.first||
+      (typeof ElementFields==="undefined"?"./coast/vfx/flow.png":ElementFields.flow));
+    if(field)CoastDelivery.whenUsed(field.url,[ink]);
     ink.wrapS=ink.wrapT=T.RepeatWrapping;ink.colorSpace=T.NoColorSpace;
     const ao=shadows(T,landscape.props);
     for(const [index,m] of materials.entries()){

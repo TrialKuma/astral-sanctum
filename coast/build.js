@@ -37,11 +37,15 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   // A chapter can ship its data before the plates. Remember a missing
   // image for this panel instead of retrying it on each equipment change.
   const unavailable=new Set();
-  const illustration=src=>src&&!unavailable.has(src)?
-    `<img alt="" draggable="false" src="${html(src)}">`:"";
+  const illustration=(src,variants)=>src&&!unavailable.has(src)?
+    `<img alt="" draggable="false" ${variants?`sizes="min(31vw, 212px)" srcset="${html(variants)}" `:""}src="${html(src)}">`:"";
   dialog.addEventListener("error",e=>{
     const img=e.target;
     if(img.tagName!=="IMG"||!img.closest(".bp-face,.bp-studio"))return;
+    if(img.hasAttribute("srcset")){
+      img.removeAttribute("srcset");
+      return;
+    }
     unavailable.add(img.getAttribute("src"));
     const frame=img.closest(".bp-face");
     if(frame)img.outerHTML=emblem(+frame.dataset.face);
@@ -108,14 +112,14 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     const label=recipe.map(k=>Rift.elements[k]||"虹").join("、");
     return `<span class="bp-orbs" role="img" aria-label="耗珠 ${html(label)}">${orbPips(recipe)}</span>`;
   }
-  const plate=id=>/^(N0[1-7]|R0[1-6]|H0[1-4])$/.test(id)?
-    illustration(`./coast/assets/cards/${id}.webp`):"";
+  const plate=(id,thumbnail=false)=>/^(N0[1-7]|R0[1-6]|H0[1-4])$/.test(id)?
+    illustration(`./coast/assets/cards/${id}.webp`,thumbnail&&globalThis.CoastDelivery?.catalog?.cards?.[id]):"";
   function emblem(i){
     return `<span class="bp-emblem">${icon.crest(Rift.skills[i].elements?.[0])}</span>`;
   }
   function face(i,c,collection=false){
     const sk=Rift.skills[i];
-    const art=plate(c.id)||emblem(i);
+    const art=plate(c.id,true)||emblem(i);
     const seal=collection&&!c.known?`<span class="bp-seal">${lock}</span>`:"";
     const title=html(sk.name).replace(/^(.{2,4}·)(.{2,4})$/u,"<span>$1</span><wbr><span>$2</span>");
     return `<span class="bp-face" aria-hidden="true" data-face="${i}" style="--focus:${focusY[c.id]??25}%">

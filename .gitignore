@@ -21,3 +21,8 @@ tools/
 !/tools/
 /tools/*
 !/tools/sync-tables.mjs
+!/tools/build-web.mjs
+!/tools/web-mesh.mjs
+!/tools/web-shell.js
+/node_modules/
+/web-dist/

@@ -17,7 +17,8 @@ const TideFauna=(()=>{
   }
   // The field swaps skins on the next tick. A one-shot thumbnail render
   // can instead wait for the local script and all its textures.
-  const base=typeof document!=="undefined"&&document.currentScript?.src;
+  const packs=globalThis.CoastDelivery?.catalog?.hides;
+  const base=typeof document!=="undefined"&&(packs?new URL("./coast/fauna.js",document.baseURI).href:document.currentScript?.src);
   function load(file){
     return new Promise(done=>{
       if(!base)return done();
@@ -30,8 +31,22 @@ const TideFauna=(()=>{
   }
   let sea;
   const preload=()=>sea??=load("assets/sea-hide.js");
+  const pending=new Map();
+  function warm(key){
+    if(!packs?.[key]||pending.has(key)||hides.has(key))return;
+    const job=CoastDelivery.painted.then(async()=>{
+      const response=await fetch(packs[key],{cache:"force-cache"});
+      if(!response.ok)throw Error("Missing skin "+key);
+      install(key,await response.json());
+    }).catch(()=>{
+      // Fall back to the original local atlas if an individual skin is unavailable.
+      if(key.startsWith("guild-"))return window.GrandeFoes?.ready;
+      return preload();
+    });
+    pending.set(key,job);
+  }
   // Expeditions ship their own rigged creatures. The bestiary can still request both packs.
-  if(!globalThis.Grande?.region&&!globalThis.Grande?.ric)preload();
+  if(!packs&&!globalThis.Grande?.region&&!globalThis.Grande?.ric)preload();
   const {sin,cos,PI,abs,min,max,sqrt,pow,hypot}=Math, TAU=2*PI;
   const clamp=(v,a=0,b=1)=>max(a,min(v,b));
   const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
@@ -373,8 +388,9 @@ const TideFauna=(()=>{
     return {geo,low,texture};
   }
 
-  function create(T){
+  function create(T,linkPaint){
     const shared=new Map(),actors=new WeakMap(),map=grain(T);
+    let paintQueued=false;
     const skins=new Map();
     function dress(rig){
       if(!skins.has(rig.asset))skins.set(rig.asset,unpack(T,hides.get(rig.asset)));
@@ -384,7 +400,8 @@ const TideFauna=(()=>{
     const flashes=[0xff852a,0x48caff,0x39ffc1,0x89bbff,0x55f6fb,0xffb239,0xff6415,0xff9b43];
     function spawn(site){
       const key=site.isBoss?site.type:site.kind, rank=site.resource?+(site.loot==='dew'):["reef","bonus","mine","echo"].includes(site.role)?1:0;
-      if(!site.skin)preload();
+      if(packs)warm(key);
+      else if(!site.skin)preload();
       const id=key+"-"+rank;
       if(!shared.has(id)){
         const rig=sculpt(T,kinds.get(key),rank,hides.has(key));
@@ -408,6 +425,18 @@ const TideFauna=(()=>{
       if(shared.get(id).texture)mesh.material.map=shared.get(id).texture;
       mesh.bind(new T.Skeleton(chain));
       mesh.name=site.id;mesh.castShadow=mesh.receiveShadow=true;
+      // The first downloaded skin adds USE_MAP to the same skinned shader.
+      // Link that variant while the image loads. Keep the unpainted material
+      // for live frames until the matching UVs and skin arrive together.
+      if(linkPaint&&!paintQueued&&packs?.[key]&&!mesh.material.map){
+        paintQueued=true;
+        CoastDelivery.painted.then(()=>{
+          if(mesh.material.map)return;
+          mesh.material.map=map;
+          try{linkPaint(mesh);}
+          finally{mesh.material.map=null;mesh.material.needsUpdate=true;}
+        }).catch(()=>{}); // A lost GL context can rebuild on normal use.
+      }
       mesh.boundingSphere=geo.boundingSphere.clone();mesh.boundingSphere.radius+=.75;
       actors.set(mesh,{feedback,rig:shared.get(id),chain,base:chain.map(b=>b.position.clone()),animate,last:-1});
       return mesh;
@@ -573,5 +602,5 @@ const TideFauna=(()=>{
     }
     return {spawn,update,canopy};
   }
-  return {create,install,load,get ready(){return preload();},register:(kind,fn)=>kinds.set(kind,fn),rgb,tint,blend,mix,clamp,smooth,TAU};
+  return {create,install,load,warm,get ready(){return preload();},register:(kind,fn)=>kinds.set(kind,fn),rgb,tint,blend,mix,clamp,smooth,TAU};
 })();

@@ -15,6 +15,7 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inl
     });
   }
   function decode(base64){
+    if(base64 instanceof Uint8Array)return base64;
     if(Uint8Array.fromBase64)return Uint8Array.fromBase64(base64);
     const bin=atob(base64),out=new Uint8Array(bin.length);
     for(let j=0;j<bin.length;j++)out[j]=bin.charCodeAt(j);
@@ -36,7 +37,11 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inl
       CoastPacket("./coast/assets/"+harbor,"HarborGLB")
     ]:[typeof CoastGLB!=="undefined"?CoastGLB:include("isles.glb.js").then(()=>CoastGLB),
       include(harbor).then(()=>HarborGLB)];
-    return Promise.all(packets.map(async data=>new CoastGLTFLoader().parseAsync(decode(await data).buffer,"")));
+    return Promise.all(packets.map(async data=>{
+      const glb=await new CoastGLTFLoader().parseAsync(decode(await data).buffer,"");
+      globalThis.CoastDelivery?.refine(glb);
+      return glb;
+    }));
   }
   const runners=new Map();
   function loadRunner(id){

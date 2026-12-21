@@ -46,6 +46,16 @@ const CoastPacket=(()=>{
     return text.slice(at,end);
   }
   async function read(url,key){
+    if(globalThis.CoastDelivery?.catalog){
+      try{
+        const model=await CoastDelivery.model(url,key,packet.progress,true);
+        if(model)return model;
+      }catch(error){
+        if(error.transferFailed)throw error;
+        // Retain compatibility with a partly refreshed CDN edge.
+        console.warn("压缩资源暂不可用，使用原始模型",key,error);
+      }
+    }
     const local=await cached(url,key);
     if(local)return local;
     // Fetch decodes Brotli before exposing chunks. Their byte count is the
@@ -102,9 +112,15 @@ const CoastPacket=(()=>{
       }finally{clearTimeout(timer);}
     }
   }
-  function packet(url,key){
+  function packet(url,key,prefetch=false){
     if(!shared.has(url))shared.set(url,read(url,key).catch(err=>{shared.delete(url);throw err;}));
-    return shared.get(url);
+    const job=shared.get(url);
+    // The renderer owns the parsed meshes. Keep early gear requests until
+    // the bind step, but never pin a second expanded world in this map.
+    if(!prefetch&&globalThis.CoastDelivery?.catalog){
+      job.then(()=>{if(shared.get(url)===job)shared.delete(url);},()=>{});
+    }
+    return job;
   }
   return packet;
 })();

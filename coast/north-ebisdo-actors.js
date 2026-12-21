@@ -11,7 +11,7 @@
   r.prepare=async function(T,detail){
     const tier=detail==="full"?"full":"light",key="NorthEbisdo"+(tier==="full"?"Full":"Light")+"GLB";
     const data=await grandeAsset("north-ebisdo/"+tier,key);
-    const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(data):Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+    const bytes=data instanceof Uint8Array?data:Uint8Array.fromBase64?Uint8Array.fromBase64(data):Uint8Array.from(atob(data),c=>c.charCodeAt(0));
     const source=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
     for(const o of source.scene.children){
       o.traverse(q=>{
@@ -32,6 +32,7 @@
       map.anisotropy=tier==="full"?4:2;
       r.tileTextures[record.name]=map;
     }));
+    globalThis.CoastDelivery?.refine(source,Object.values(r.tileTextures));
     r.templates=templates;
   };
   r.spawn=function(T,site){

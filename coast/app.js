@@ -19,7 +19,10 @@
   for(const file of Grande.haart?["collection/haart-gear","collection/haart-skills"]:["grande-gear","grande-abilities"]){
     const link=document.createElement("link");
     link.rel="preload";link.as="image";link.fetchPriority="high";
-    link.href="./coast/assets/"+file+".webp";document.head.append(link);
+    const catalog=globalThis.CoastDelivery?.catalog;
+    const sheets=matchMedia("(max-resolution:2dppx)").matches?catalog?.hud:catalog?.dense;
+    link.href=sheets?.[file]||"./coast/assets/"+file+".webp";
+    document.head.append(link);
   }
   const sound=BattleSound.create(by("combat-audio"),{automatic:true});
   const music=CoastMusic.create(by("music-audio"),sound.context);
@@ -84,6 +87,19 @@
     }catch{}
     detail=[requested,preferred].find(q=>q==="full"||q==="light")||(desktop?"full":"light");
     game=Expedition.create();
+    const faces=globalThis.CoastDelivery?.catalog?.faces;
+    if(faces){
+      const opening=Prologue.next(game);
+      if(opening?.lines?.length&&!opening.settlement){
+        const {atlas,cell}=Prologue.readLine(opening,0);
+        const href=faces[atlas]?.[cell];
+        if(href){
+          const link=document.createElement("link");
+          link.rel="preload";link.as="image";link.fetchPriority="high";link.href=href;
+          document.head.append(link);
+        }
+      }
+    }
     const visit=new URLSearchParams(location.search).get("visit");
     // A reproducible view along the curved bank, isolated from the main save.
     const northLookout=Grande.run&&Grande.kit&&region?.id==="north-ebisdo"&&visit==="curtain";
@@ -108,7 +124,13 @@
     const zoneName=Coast.byId.get(game.zone()).name;
     const loading=by("loading"),started=performance.now();
     loading.textContent="正在载入角色与"+zoneName+"地形…";
-    if(typeof CoastPacket==="function")CoastPacket.progress=(key,percent)=>{
+    if(globalThis.CoastDelivery?.catalog)CoastDelivery.onTransfer=(bytes,total,retrying)=>{
+      if(performance.now()-started<1800)return;
+      const percent=Math.min(99,Math.floor(bytes*100/total));
+      const text=(retrying?"正在重连":"正在载入"+zoneName)+" · "+percent+"%";
+      if(loading.textContent!==text)loading.textContent=text;
+    };
+    else if(typeof CoastPacket==="function")CoastPacket.progress=(key,percent)=>{
       if(performance.now()-started<1800||!/^(?:Ric(?:Field)?|Navigator|PlorantHaart(?:Light|Full))GLB$/.test(key))return;
       loading.textContent=percent===100?"正在载入"+zoneName+"地形…":"正在载入角色模型 · "+percent+"%";
     };
@@ -132,23 +154,30 @@
     }
     const arrival=globalThis.GrandeWorld?GrandeWorld.get(game.zone()):region;
     const meridian=globalThis.createGuildMeridian?.(window.RiftFileThree,guild,detail);
-    const [library,landscape]=await Promise.all([loadCoastLibrary(true,true,detail,inland||!!arrival),prepareScenery(),
+    const library={guild,arrival,meridian,autumn:true,detail};
+    const landscape=prepareScenery();
+    const assets=Promise.all([loadCoastLibrary(true,true,detail,inland||!!arrival),
       arrival?.prepare?.(window.RiftFileThree,detail,game),
       meridian?.preload(game.state.player),
-      inland?guild.prepare(GrandeCity.modelsNear(game.state.player.x-Grande.guildX,game.state.player.z,visit?69:22,visit?100:34)):null]);
-    if(typeof CoastPacket==="function")CoastPacket.progress=null;
-    library.guild=guild;library.arrival=arrival;library.meridian=meridian;
-    performance.mark("grande-assets-ready");
-    by("loading").textContent="正在绘制"+zoneName+"…";
-    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    view=makeCoastView(canvas,tags,by("numbers"),library,landscape);
+      inland?guild.prepare(GrandeCity.modelsNear(game.state.player.x-Grande.guildX,game.state.player.z,visit?69:22,visit?100:34)):null
+    ]).then(([models])=>{
+      Object.defineProperties(library,Object.getOwnPropertyDescriptors(models));
+      if(globalThis.CoastDelivery)CoastDelivery.onTransfer=null;
+      if(typeof CoastPacket==="function")CoastPacket.progress=null;
+      performance.mark("grande-assets-ready");
+      by("loading").textContent="正在绘制"+zoneName+"…";
+    });
+    // Build and link the landscape while the actor is still in flight.
+    [view]=await Promise.all([makeCoastView(canvas,tags,by("numbers"),
+      library,landscape,assets,game.state.player),assets]);
     if(northLookout)view.orbit(-98*Math.PI/180-view.yaw,game.state.player);
     window.__COAST_GAME__ = game;
   } catch (error) {
+    if(globalThis.CoastDelivery)CoastDelivery.onTransfer=null;
     if(typeof CoastPacket==="function")CoastPacket.progress=null;
     console.error(error);
     const veil=by("loading"),retry=document.createElement("button");
-    veil.textContent="场景载入失败，请检查网络和 WebGL 2 支持。";
+    veil.textContent=error.transferFailed?"网络连接中断。":"场景载入失败，请检查网络和 WebGL 2 支持。";
     retry.type="button";retry.textContent="重新载入";
     retry.onclick=()=>location.reload();veil.append(retry);
     return;
@@ -861,6 +890,7 @@
     return model;
   };
   function renderParty(){
+    if(s.leavingChapter)return;
     const members=Grande.roster.filter(r=>game.switchHeroCheck(r.id).ok);
     const key=members.map(r=>r.id).join(",");
     if(key===lastParty)return;
@@ -873,7 +903,14 @@
       const img=new Image();img.src=portrait;img.alt="";
       button.append(img);
       button.onclick=()=>selectHero(id,false,button);
-      prepareHero(id).catch(()=>{}); // A tap retries a failed preload.
+      const warm=()=>prepareHero(id).catch(()=>{}); // A tap retries a failed preload.
+      if(!globalThis.CoastDelivery?.catalog)warm();
+      else{
+        CoastDelivery.painted.then(()=>{
+          if(!CoastDelivery.slow&&button.isConnected)warm();
+        });
+        button.addEventListener("pointerdown",warm,{once:true});
+      }
       return button;
     }));
   }
@@ -1060,7 +1097,11 @@
       if(!atlas&&s.orbSerial!==orbSerial)renderDeck();
       if (!gmUI?.isOpen || s.running || gmRedraw) {
         view.render(game,atlas,selected,dt,story.active);
-        if(!by("loading").hidden){by("loading").hidden=true;performance.mark("grande-first-frame");}
+        if(!by("loading").hidden){
+          by("loading").hidden=true;
+          performance.mark("grande-first-frame");
+        }
+        globalThis.CoastDelivery?.firstFrame();
       }
       story.update(!fallen&&game===ordinaryGame&&!atlas&&!gmUI?.isOpen,
         !!(stick||orbit||cardPointer||switching||!peek.hidden||!orbInfo.hidden||now<bannerUntil));

@@ -87,6 +87,7 @@ test("三主角五阶段分合流：单人章独立记账、十字集市双人�
   assert.equal(g.canTravel("guild"),true);
   assert.ok(g.warpToZone("guild"));
   assert.ok(w.navigated.some(u=>u.includes("hero=ric")));
+  g.save(); // The departing page also runs its pagehide handler.
 
   // 阶段 2：尼布斯拉姆前半 · 雷克单人章（不带 URL 参数也能自动恢复 ric！）
   w=boot({storage});
@@ -154,6 +155,7 @@ test("三主角五阶段分合流：单人章独立记账、十字集市双人�
   assert.equal(g.canTravel("plorant"),true);
   assert.ok(g.warpToZone("plorant"));
   assert.ok(w.navigated.some(u=>u.includes("hero=haart")));
+  g.save();
 
   w=boot({storage});
   assert.equal(w.Grande.hero,"haart");

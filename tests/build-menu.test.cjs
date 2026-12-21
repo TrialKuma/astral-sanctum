@@ -58,6 +58,16 @@ test("三位角色和四地的每种属性收益都有同源图素，数字和�
   }
   for(const key of ["attack","hp","magic","regen","poise","crit"])assert.ok(keys.has(key),key);
 });
+test("卡册和出战槽共用缩图，打开详情加载原画",()=>{
+  const {ui,env,skills,order,body,click,detail}=book("knibbs");
+  const i=order[0],id=skills[i].id,full="assets/cards/"+id+".webp";
+  env.CoastDelivery={catalog:{cards:{[id]:"./packs/small.webp 256w, ./packs/large.webp 432w"}}};
+  ui.open("deck");
+  assert.equal((body.innerHTML.match(/srcset="\.\/packs\/small\.webp 256w/g)||[]).length,2);
+  click({card:String(i)});
+  assert.ok(detail.innerHTML.includes(full));
+  assert.doesNotMatch(detail.innerHTML,/srcset=/);
+});
 for(const hero of ["knibbs","ric"]){
   test(hero+" 出战四槽和全部术式使用同一套卡画与配方，点击方卡可查看详情",()=>{
     const {body,order,skills,detail,click}=book(hero);

@@ -73,6 +73,8 @@ globalThis.createSupplyArt = function createSupplyArt(T, light) {
     name: "行栈 · 铜饰与旧革", vertexColors: true, roughness: .76, metalness: .072, visible: false
   });
   const map = new T.TextureLoader().load(atlas, () => { mat.visible = true; });
+  const detail = globalThis.CoastDelivery?.catalog?.supply;
+  if (detail) CoastDelivery.whenUsed(detail, [map]);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = light ? 2 : 6;
   mat.map = map;
