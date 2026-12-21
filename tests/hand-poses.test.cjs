@@ -105,6 +105,43 @@ for(const ric of [false,true])for(const field of [true,false]){
   });
 }
 
+for(const field of [true,false])test("尼布斯"+(field?"轻量":"精细")+"档持枪跑动、急停和举枪时，腕轴与枪口随前臂运动",async()=>{
+  const {T,actor,update}=await loadHero(false,field);
+  const node=k=>actor.getObjectByName(k),point=k=>node(k).getWorldPosition(new T.Vector3());
+  const glove=node("Clasp_wand"),gun=node("gear_wand");
+  const p={x:0,z:0,dirX:0,dirZ:1,travel:0,roll:0,shotCd:0};
+  const s={player:p,weapon:"wand",time:0};
+  const pitch=[],reach=[];
+  let last;
+  for(let f=0;f<=190;f++){
+    s.time=f/60;
+    p.moving=f>=5&&f<77||f>=95&&f<139;
+    if(p.moving){p.travel+=.1;p.z+=.1;}
+    if(f===114)p.swing={at:s.time,delay:.22,period:1.056,pending:true,side:1,
+      weapon:s.weapon,yaw:0,distance:1.6,height:1.05,trail:[]};
+    if(f===128)Object.assign(p.swing,{impactAt:s.time,pending:false,connected:true,pulse:{}});
+    update(s);actor.updateMatrixWorld(true);
+    const arm=point("handR").sub(point("forearmR")).normalize();
+    // The open hand is hidden. Check the actual closed glove and the bore
+    // independently so a wrist pinned to a stationary barrel cannot pass.
+    const palm=new T.Vector3(...glove.userData.axis).transformDirection(glove.matrixWorld);
+    const bore=new T.Vector3(0,1,0).transformDirection(gun.matrixWorld);
+    assert.ok(arm.angleTo(palm)<.33,"腕关节反折，帧 "+f);
+    if(last)assert.ok(last.angleTo(bore)<.27,"枪口跳变，帧 "+f);
+    last=bore;
+    if(f>=16&&f<77){
+      pitch.push(Math.asin(bore.y));reach.push(point("handR").z);
+      assert.ok(bore.z>.68,"枪口偏离前方，帧 "+f);
+    }
+    if(f===128){
+      const tip=new T.Vector3(...gun.userData.tip).applyMatrix4(gun.matrixWorld);
+      assert.ok(tip.distanceTo(new T.Vector3(...p.swing.pulse.origin))<1e-5);
+    }
+  }
+  assert.ok(Math.max(...pitch)-Math.min(...pitch)>.4,"枪口未随步幅抬落");
+  assert.ok(Math.max(...reach)-Math.min(...reach)>.27,"持枪手臂僵在原地");
+});
+
 for(const ric of [false,true])test((ric?"雷克":"尼布斯")+"施法接普攻连续，定格重绘不会多采样手部轨迹",async()=>{
   const {actor,T,update}=await loadHero(ric,true);
   const hand=actor.getObjectByName("handR"),head=actor.getObjectByName("head");

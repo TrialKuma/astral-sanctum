@@ -106,6 +106,7 @@ test("单拉沙洲一只 · 一枪轰穿 20 红槽，后续普攻与聚爆弹吃
     for(let n=0;n<180&&m.hp>hp;n++)run(1);
     assert.equal(m.hp,hp);close(m.st,st);close(m.red,st);
     assert.ok(m.broken>0);
+    assert.ok(!s.orbs.includes("prism"),"普通击溃不发虹珠");
     assert.equal(p.swing.to,m);assert.ok(p.swing.connected);
   }
   use("N01",m);run(22);
@@ -252,7 +253,7 @@ for(const [hero,reg,site,dyeId,shockId] of [
   ["ric","","patrol-4","R03","R05"],
   ["haart","plorant","pl-10","H01","H02"]
 ]){
-  test(hero+" · 普通卡染红不破韧，【震荡】卡 "+shockId+" 在禁普攻下直接轰穿红条触发 BREAK 并产虹珠",()=>{
+  test(hero+" · 普通卡只染红，【震荡】卡 "+shockId+" 可直接击溃，击溃本身不送虹珠",()=>{
     const w=world(hero,reg),{Expedition:E,CoastArt:A,Coast:C,CoastTuning:T,Rift:R}=w;
     if(!reg)A.landscape(true);
     const g=E.create({trialProfile:{...T.defaults(),orbChance:0}}),s=g.state,p=s.player;
@@ -280,6 +281,7 @@ for(const [hero,reg,site,dyeId,shockId] of [
     for(let k=0;k<95;k++)g.step(1/60);
     assert.ok(m.broken>0,shockId+" should trigger BREAK directly");
     assert.equal(m.st,0);
-    assert.ok(s.orbs.includes("prism"),"BREAK rewards prism orb");
+    assert.ok(!s.prismSources.includes("break"));
+    assert.equal(s.orbs.filter(e=>e==="prism").length,s.prismSources.filter(e=>e==="refund").length);
   });
 }

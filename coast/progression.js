@@ -81,7 +81,7 @@ const GrandeProgression=(()=>{
       recovery:sk.recovery*(1-(extra.quick||0)/100)*(1-reduction/100)};
   }
   function create(ctx){
-    const {state:s,saved,trial,save,stats,ownsWeapon,weapons,enqueue,obtainOrb=enqueue,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,invalidate}=ctx;
+    const {state:s,saved,trial,save,stats,ownsWeapon,weapons,enqueue,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,invalidate}=ctx;
     const p=s.player;
     const mats=s.materials=Object.fromEntries(Object.keys(money).map(k=>[k,positive(saved.materials?.[k])]));
     const marks=s.imprints={},progress=s.cards={};
@@ -201,7 +201,6 @@ const GrandeProgression=(()=>{
       return 1+passives("draw").reduce((n,b)=>n+(b.color===color?b.amount:0),0)/100;
     }
     function onBreak(){
-      obtainOrb("prism","break");
       for(const b of passives("burst"))for(let j=0;j<b.amount;j++)draw();
     }
     function refund(sk){

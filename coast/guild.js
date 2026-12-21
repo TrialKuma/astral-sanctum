@@ -894,11 +894,17 @@ function makeGuild(){
       rail.turn(x,-1.56,z,[[0,w],[h*.72,w*.78,"#514d50"],[h*.88,w*.51,"#767672"],[h,w*.22,"#958975"],[h+.03,0,"#aba286"]],6,r());
     }
     world.add(rail.finish());
-    return (s,atlas)=>{
+    const update=(s,atlas)=>{
       const p=s.player;
       world.visible=atlas?(!s.localAtlas||s.localZone==="port"):(p.x>port.x-30&&p.x<port.x+257&&p.z>port.z-212&&p.z<port.z+26);
       if(world.visible){timer.value=s.time;motes.visible=!atlas;}
     };
+    // Keep the low channels at the two bridge crossings open to the camera.
+    update.cameraBank=crest.map((rise,i)=>{
+      const [x,z]=shore(i/cols);
+      return {x:x+1.2,z:z-1.6,top:-1.54+23*rise};
+    }).filter(p=>p.top>0);
+    return update;
   }
 
   return {build,curtain,height,obstacles,blocked,clear,approach,waypoint,pickup,inTavern,modelsNear};

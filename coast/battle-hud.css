@@ -6,12 +6,16 @@
 #skillbar button.skill::after,#play-hud #roll>span::after{
   content:"";position:absolute;inset:calc(-.1 * var(--key));border-radius:50%;pointer-events:auto;
 }
-#field-party{
-  display:flex;gap:8px;position:absolute;z-index:6;left:max(12px,env(safe-area-inset-left));
-  top:max(20%,calc(var(--inset) + 118px));flex-direction:column;
+/* The sheet has a stable thumb position, even before anyone joins. */
+#hero-rail{
+  --face:clamp(42px,min(12cqw,8cqh),60px);--sheet:clamp(44px,10.2cqw,50px);--gap:clamp(5px,1cqh,9px);
+  position:absolute;right:var(--edge);bottom:calc(45% - var(--sheet)/2);
+  display:flex;flex-direction:column;align-items:center;gap:var(--gap)
 }
+#tools #build-open{width:var(--sheet);color:#b8e5d8}
+#field-party{display:flex;gap:var(--gap);flex-direction:column}
 #field-party button{
-  width:clamp(44px,12cqw,60px);aspect-ratio:1;overflow:hidden;border-radius:50%;
+  width:var(--face);aspect-ratio:1;overflow:hidden;border-radius:50%;
   background:radial-gradient(ellipse at 50% 40%,#34546a,#111e2a);
   border:2px solid #ebd6a3;box-shadow:0 0 0 1.5px #132531,0 3px 8px #08162699;
 }
@@ -19,13 +23,29 @@
 #field-party button:hover{border-color:#fff4c5;filter:brightness(1.15)}
 #field-party button:active{transform:scale(.94)}
 #field-party button[aria-busy]{opacity:.58}
-@container sea (aspect-ratio > 6/5){
-  #field-party{flex-direction:row;top:calc(var(--inset) + 72px)}
-  #field-party button{width:clamp(43px,12.5cqh,64px)}
+@container sea (orientation:portrait) and (height<=760px){
+  #play-hud:has(#field-party:not([hidden])) #speak{right:calc(var(--edge) + 16px + clamp(42px,min(12cqw,8cqh),60px))}
 }
-@container sea (width<300px) and (height<480px){
-  #field-party{top:calc(var(--inset) + 75px);left:7px;gap:4px}
-  #field-party button{width:35px}
+@container sea (orientation:landscape){
+  #hero-rail{bottom:calc(50% - var(--sheet)/2);--sheet:clamp(44px,11.3cqh,50px)}
+}
+@container sea (max-aspect-ratio:6/5) and (540px<height<=720px){
+  #hero-rail:has(#field-party button+button){bottom:min(calc(45% - var(--sheet)/2),calc(100% - var(--map-bottom) - 64px - 2*var(--face) - 2*var(--gap) - var(--sheet)))}
+}
+@container sea (height<=540px){
+  #hero-rail{--face:clamp(38px,10.2cqh,44px);--sheet:var(--face)}
+  #hero-rail:has(#field-party button+button){
+    bottom:min(calc(48% - var(--sheet)/2),calc(100% - var(--map-bottom) - 8px - 2*var(--face) - 2*var(--gap) - var(--sheet)))
+  }
+}
+/* Short screens leave two portrait heights between compass and skills.
+   Keep the portraits vertical and tuck the sheet alongside them. */
+@container sea (height<370px) or ((height<=510px) and (max-aspect-ratio:6/5)){
+  #hero-rail{--face:clamp(33px,12cqh,44px);--sheet:var(--face)}
+  #hero-rail:has(#field-party button+button){
+    flex-direction:row-reverse;top:max(44%,calc(var(--map-bottom) + var(--face) + 10px));bottom:auto;
+    transform:translateY(-50%)
+  }
 }
 #orb-odds{margin-top:7px;padding-top:6px;border-top:1px solid #99b6b755;color:#a8e9e6}
 #play-hud :is(#basic,#roll){

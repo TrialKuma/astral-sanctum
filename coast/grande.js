@@ -357,7 +357,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
           ["ne-broker","哈哈，能在拟态蟹嘴底下掏出珠托，几位真是好彩头！","relieved"]
         ],
         spawns:{regionSite:true,skin:"shell",type:"shell",kind:"brute",name:"惊醒的拟态寄居蟹",element:"ice",count:1,hp:1850,poise:165,power:34,size:1.32,pattern:"slam",special:"slam",heavyMult:1.9,heavyCd:4.2,warning:.8}},
-      // 4 处【元素狂热共鸣祭坛】（45s 移速+15% + 普攻产珠必额外产虹珠，180s 冷却，首通赠整数成长）
+      // 4 处元素狂热共鸣祭坛，普攻成功产珠时再抽一颗已习得颜色。
       {id:"altar-port",home:"port",kind:"altar",name:"浅滩共鸣方碑",lx:58.8,lz:34.4,cooldown:180,duration:45,firstLoot:"mana",firstQty:8},
       {id:"altar-guild",home:"guild",kind:"altar",name:"西市共鸣方碑",lx:-41,lz:31.2,cooldown:180,duration:45,firstLoot:"focus",firstQty:6},
       {id:"altar-plorant",home:"plorant",kind:"altar",name:"紫雾共鸣方碑",lx:79.2,lz:12.4,cooldown:180,duration:45,firstLoot:"mana",firstQty:12},

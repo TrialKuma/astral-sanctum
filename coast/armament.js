@@ -570,12 +570,27 @@ async function makeArmament(T,model,actor,decode,ric=false){
       .sub(tuckPoint);
   }
   const bladeSide=V(),bladeNormal=V(),p1=V(),p2=V(),curve=Q();
-  function orient(yaw,tilt,bank){
+  const pistolAxis=grande&&!ric?V(...mount.getObjectByName("Clasp_wand").userData.axis):null;
+  const palmAxis=V(),foreAxis=V(),adjust=Q(),elbowRest=V(),wristRest=V();
+  const wristLimit=18*PI/180;
+  function orient(yaw,tilt,bank,stabilise=0){
     crossfade();
     dir.set(sin(yaw)*cos(tilt),sin(tilt),cos(yaw)*cos(tilt));
     bladeSide.set(cos(yaw),0,-sin(yaw)).applyAxisAngle(dir,bank);
     bladeNormal.crossVectors(bladeSide,dir);
     curve.setFromRotationMatrix(mat.makeBasis(bladeSide,dir,bladeNormal));
+    // The closed glove lives on the revolver. Measure its socket axis
+    // against the final forearm, after any spell/attack hand-off. Moving
+    // the open hand bone alone has no effect once grip.fit restores it.
+    if(stabilise>0){
+      foreAxis.copy(local(hand,work)).sub(local(fore,goal)).normalize();
+      palmAxis.copy(pistolAxis).applyQuaternion(curve);
+      const gap=palmAxis.angleTo(foreAxis);
+      if(gap>wristLimit){
+        adjust.setFromUnitVectors(palmAxis,foreAxis);
+        curve.premultiply(adjust.slerp(base.identity(),mix(1,wristLimit/gap,stabilise)));
+      }
+    }
     hand.getWorldQuaternion(inv);
     mount.quaternion.copy(inv.invert()).multiply(actor.quaternion).multiply(curve);
     grip?.fit();
@@ -736,7 +751,12 @@ async function makeArmament(T,model,actor,decode,ric=false){
     // transforms. A fixed point in actor space shortens a braced arm.
     const reach=!firing?0:burst?strength:strength*(beat<0?ease(1+beat/(gun?.52:.32)):
       gun?ease((.49-beat)/.22):seal?ease((.261-beat)/.18):ease((.128-beat)/.12));
-    if(gun&&reach>0){
+    const pistol=gun&&!ric&&!burst;
+    // Keep the shot on the original windup and impact clock. The elbow
+    // starts to unfold after the forearm has begun to bring up the bore.
+    const draw=pistol&&active?(released?ease((.69-beat)/.42):ease(elapsed/span)):0;
+    const sight=draw**.7;
+    if(gun&&(pistol?draw>0:reach>0)){
       const origin=local(right,nearShoulder);
       if(sky){
         goal.set(-.159,1,.299-.221*kick).applyAxisAngle(up,delta);
@@ -749,17 +769,49 @@ async function makeArmament(T,model,actor,decode,ric=false){
         goal.y+=(braced?.069:-.044)+(braced?.152:.048)*kick;
       }else{
         goal.set(distance*sin(delta),h-.16,distance*cos(delta)).sub(origin);
-        goal.y=clamp(goal.y,-.24*distance,.23*distance);
+        // Aim down at nearby targets with the whole arm.
+        if(pistol)goal.y=clamp(goal.y-.055*distance,-.85*distance,.35*distance);
+        else goal.y=clamp(goal.y,-.24*distance,.23*distance);
         goal.normalize().multiplyScalar(.82);
         goal.y+=burst?max(0,el)*.45:beat>0?.081*sin(PI*ease(beat/.224)):0;
       }
-      wrist.lerp(goal.add(origin),reach);
+      wrist.lerp(goal.add(origin),pistol?1:reach);
     }
     other.set(ox-.235*fidget*idle,oy+(.374*fidget+.012*breath)*idle,oz+.025*fidget*idle)
       .applyAxisAngle(up,delta*.77);
     const extension=blade?reach*(ric&&swing?.side>0?.94:.47):reach;
-    solve(right,fore,hand,wrist,pole.set(-.846,-.716,-.527).applyAxisAngle(up,delta),
-      mix(w,1,extension),extension);
+    pole.set(-.846,-.716,-.527).applyAxisAngle(up,delta);
+    let stride=0;
+    if(pistol&&draw<1){
+      const load=(1-roll)*(1-hurt);
+      if(run>0){
+        // Use the baked elbow travel (relative to the moving shoulder)
+        // as the gait clock. A loaded arm pumps less and stays outside
+        // the thigh, with the barrel and forearm sweeping together.
+        const shoulder=local(right,nearShoulder),elbow=local(fore,farShoulder);
+        stride=clamp((elbow.z-shoulder.z+.33)/.47,0,1);
+        direct(right,-.456+.108*stride,-.81-.123*stride,-.515+.483*stride,load);
+        direct(fore,.067+.12*stride,-.747+.659*stride,.658+.327*stride,load);
+      }
+      if(run<1){
+        goal.set(guard[7],guard[8]+.023*breath,guard[9]).applyAxisAngle(up,delta);
+        solve(right,fore,hand,goal,pole,(1-run)*load);
+      }
+      if(draw>0){
+        // Blend the two segments in actor space. Interpolating local
+        // elbow rotation would also add the shoulder's lift to the hand.
+        local(right,nearShoulder);
+        local(fore,farShoulder);
+        elbowRest.subVectors(farShoulder,nearShoulder);
+        wristRest.subVectors(local(hand,work),farShoulder);
+        solve(right,fore,hand,wrist,pole,1,1);
+        local(fore,farShoulder);
+        local(hand,work).sub(farShoulder);
+        wristRest.lerp(work,sight);
+        direct(right,elbowRest.x,elbowRest.y,elbowRest.z,1-draw);
+        direct(fore,wristRest.x,wristRest.y,wristRest.z,1);
+      }
+    }else solve(right,fore,hand,wrist,pole,mix(w,1,extension),extension);
     if(two){
       // Anchor to the solved wrist, not to an arbitrary point in the air.
       local(hand,goal);
@@ -779,7 +831,13 @@ async function makeArmament(T,model,actor,decode,ric=false){
     const tilt=sky?mix(-.773,1.36+.133*kick,strength):el+strike*strength*(slope+(blade?.125:0))+idle*.033*breath;
     dir.set(sin(yaw)*cos(tilt),sin(tilt),cos(yaw)*cos(tilt));
     direct(hand,dir.x*.61,(gun?-.145:-.26)+dir.y*.61,dir.z,.85*w);
-    orient(yaw,tilt,bank);
+    if(pistol){
+      const gunYaw=mix(guard[10],-.057+.123*stride,run);
+      const gunTilt=mix(guard[11]+.033*breath,-.68+.709*stride,run);
+      const recoil=beat>0?el*strike:0;
+      orient(mix(gunYaw,delta+corr-.008,sight),mix(gunTilt,slope+recoil,sight),
+        mix(guard[12]-.052*run,bank,sight),1-roll);
+    }else orient(yaw,tilt,bank);
     if(burst){
       gear.updateWorldMatrix(true,false);
       p2.fromArray(gear.userData.tip).applyMatrix4(gear.matrixWorld);

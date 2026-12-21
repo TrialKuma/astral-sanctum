@@ -197,10 +197,6 @@
  #play-hud #quest{max-width:31%}
  #hunt-route{top:calc(var(--inset) + 37px);left:34%;transform:none;max-width:min(42%,calc(66% - var(--compass) - var(--edge) - 58px))}
 }
-@container sea (max-width:529px) and (aspect-ratio > 6/5){
- #field-party{left:calc(var(--left) + 2px);top:calc(var(--inset) + 83px);gap:4px}
- #field-party button{width:clamp(30px,13.5cqh,40px)}
-}
 #quest b,#field-law{flex-shrink:0}
 @container sea (max-width:299px){
  #play-hud #quest,#hunt-route{max-width:calc(100% - 92px);gap:2px;padding-inline:3px}

@@ -62,11 +62,10 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 .playing #show-map{top:var(--map-top);right:var(--edge);width:var(--compass);height:var(--compass)}
 #mini-map{display:block;width:100%;height:100%;pointer-events:none}
 #tools{position:absolute;z-index:8;inset:0;pointer-events:none}
-#tools button{position:absolute;right:var(--edge);color:#f4ecd6;display:grid;place-items:center;
+#tools :where(#open-settings,#build-open){color:#f4ecd6;display:grid;place-items:center;
  width:clamp(40px,10.2cqw,50px);aspect-ratio:1;border-radius:50%;border:1px solid #dcc6929e;
  box-shadow:0 2px 5px #07141f59;background:#10232ed9;backdrop-filter:blur(6px)}
-#tools #open-settings{top:calc(var(--map-bottom) + 8px)}
-#tools #build-open{top:55%;transform:translateY(-50%);color:#b8e5d8}
+#tools #open-settings{position:absolute;right:var(--edge);top:calc(var(--map-bottom) + 8px)}
 #tools svg{width:55%;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.8}
 #tools button:hover{background:#234251}
 .aiming #tools{visibility:hidden}
@@ -122,15 +121,16 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
  .sk-cost .pip{width:min(25cqw,22px)}
  .sk-cost[data-cost="4"]{display:flex}
  .sk-cost[data-cost="4"] .pip{width:18cqw}
-}
 
-/* Keep the atlas toggle in the same corner, even on a shallow landscape. */
-.atlas #play-hud{display:block;background:none}
-.atlas #play-hud>:not(#show-map){display:none}
-.atlas #show-map{top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));
- width:42px;height:42px;background:#173e49e8;box-shadow:0 0 0 1px #bfa569}
-.atlas #mini-map,.atlas .map-north{display:none}
-.atlas #show-map::before{content:"×";font:26px/1 system-ui}
+/* Both maps stay closable while the entire field HUD is hidden. */
+#chart-close,.atlas .map-north{display:none}
+.atlas #chart-close{
+ display:grid;place-items:center;position:absolute;z-index:6;top:max(9px,env(safe-area-inset-top));
+ right:max(10px,env(safe-area-inset-right));width:46px;height:46px;touch-action:manipulation;
+ border-radius:50%;background:#102d36f5;color:#fff1ce;border:1px solid #d3b579;box-shadow:0 2px 8px #06252f63
+}
+#chart-close svg{width:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;pointer-events:none}
+.atlas #chart-close:is(:hover,:active){background:#345552}
 @container sea (max-height:510px) and (max-width:340px){
  #beads{--orb:13px}
  .rack{padding:4px 7px}
@@ -194,7 +194,5 @@ body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7
 .atlas .map-tag.locked {border-style:dashed;color:#d0dcd8}
 .atlas .map-tag.locked.chosen {color:#19312e}
 @container sea (height<=540px) or (aspect-ratio > 6/5){
- #tools button{width:39px}
- #tools #open-settings{top:var(--map-top);right:calc(var(--edge) + var(--compass) + 6px)}
- #tools #build-open{top:calc(var(--map-top) + 44px);right:calc(var(--edge) + var(--compass) + 6px);transform:none}
+ #tools #open-settings{width:39px;top:var(--map-top);right:calc(var(--edge) + var(--compass) + 6px)}
 }

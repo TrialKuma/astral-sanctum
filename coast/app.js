@@ -85,6 +85,12 @@
     detail=[requested,preferred].find(q=>q==="full"||q==="light")||(desktop?"full":"light");
     game=Expedition.create();
     const visit=new URLSearchParams(location.search).get("visit");
+    // A reproducible view along the curved bank, isolated from the main save.
+    const northLookout=Grande.run&&Grande.kit&&region?.id==="north-ebisdo"&&visit==="curtain";
+    if(northLookout){
+      const x=region.x-39.4,z=region.z-116;
+      if(Coast.walkable(x,z))Object.assign(game.state.player,{x,z,dirX:1,dirZ:0});
+    }
     if(Grande.run&&Grande.kit&&game.state.court&&["meridian","meridian-wide","meridian-robe","meridian-book","meridian-duty"].includes(visit)){
       const {court,player}=game.state;
       const portrait=visit==="meridian-robe";
@@ -136,6 +142,7 @@
     by("loading").textContent="正在绘制"+zoneName+"…";
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     view=makeCoastView(canvas,tags,by("numbers"),library,landscape);
+    if(northLookout)view.orbit(-98*Math.PI/180-view.yaw,game.state.player);
     window.__COAST_GAME__ = game;
   } catch (error) {
     if(typeof CoastPacket==="function")CoastPacket.progress=null;
@@ -312,13 +319,14 @@
     chartPointer.x=e.clientX;chartPointer.y=e.clientY;
   });
   canvas.addEventListener("lostpointercapture",e=>{if(e.pointerId===chartPointer?.id)chartPointer=null;});
+  const chartClose=by("chart-close");
+  let pressedClose=false;
   function setMode(openAtlas,local=true){
+    pressedClose=false;
     chartPointer=null;chartZoom(0);by("map-hint").hidden=true;
     clearInput();atlas=openAtlas;s.running=!openAtlas&&!gmUI?.isOpen;
     document.body.classList.toggle("atlas",openAtlas);
-    by("show-map").setAttribute("aria-expanded",String(openAtlas));
-    mapButton.setAttribute("aria-label",openAtlas?"返回猎场":"打开地图，左右拖动转动镜头");
-    mapButton.title=openAtlas?"返回猎场 (M)":"打开地图 (M) · 左右拖动转动镜头";
+    mapButton.setAttribute("aria-expanded",String(openAtlas));
     document.body.classList.toggle("playing",!openAtlas);
     document.body.classList.toggle("port-atlas",openAtlas&&local);
     view.resize();
@@ -329,9 +337,14 @@
     by("sail").textContent=local?"世界地图":"地区地图";
     by("depart").hidden=local;
     if(!local)selectZone(selected);
-    by("show-map").focus({preventScroll:true});
+    chartClose.focus({preventScroll:true});
   }
 
+  // The compass opens on pointerup. On a shallow touch screen the ensuing
+  // synthetic click can land on the newly visible close button underneath.
+  chartClose.onpointerdown=()=>{pressedClose=true;};
+  chartClose.onpointercancel=()=>{pressedClose=false;};
+  chartClose.onclick=e=>{if(pressedClose||!e.detail)setMode(false);};
   by("sail").onclick=()=>setMode(true,!s.localAtlas);
   by("depart").onclick=()=>{
     if(!s.localAtlas&&game.warpToZone(selected))setMode(false);
@@ -736,7 +749,7 @@
   });
   let lastInventory="",orbSerial=-1;
   const orbInfo=by("orb-info"),rack=by("beads");
-  const sourceNames={break:"击溃敌人",refund:"虹珠回响",altar:"激活祭坛",frenzy:"元素狂热",adventure:"城邦奇遇",gm:"GM 发放"};
+  const sourceNames={break:"旧版击溃",refund:"虹珠回响",altar:"激活祭坛",frenzy:"旧版元素狂热",adventure:"城邦奇遇",gm:"GM 发放"};
   function toggleOrbInfo(open){
     orbInfo.hidden=!open;
     rack.setAttribute("aria-expanded",String(open));
@@ -762,15 +775,16 @@
     const beads=by("beads"),slots=game.orbSlots(),ordered=slots.map(i=>s.orbs[i]);
     const gained=orbSerial>=0&&s.orbSerial>orbSerial;
     beads.innerHTML=orbPips(ordered.concat(Array(s.orbCapacity-slots.length).fill("empty")));
-    beads.setAttribute("aria-label",ordered.map(e=>e==="prism"?"虹":Rift.elements[e]).join(" ")+" "+slots.length+"/"+s.orbCapacity+" · 查看虹珠来源");
+    const wild=ordered.includes("prism");
+    beads.title=wild?"查看产珠概率和虹珠来源":"查看产珠概率";
+    beads.setAttribute("aria-label",ordered.map(e=>e==="prism"?"虹":Rift.elements[e]).join(" ")+" "+slots.length+"/"+s.orbCapacity+" · "+beads.title);
     const sources=new Map();
     for(const id of s.prismSources){
       const name=Object.hasOwn(sourceNames,id)?sourceNames[id]:"旧存档 · 来源未记录";
       sources.set(name,(sources.get(name)||0)+1);
     }
-    orbInfo.querySelector("p").textContent=sources.size?
-      [...sources].map(([name,n])=>name+" × "+n).join("　"):
-      "当前没有虹珠。击溃敌人、城邦奇遇、祭坛和「虹珠回响」可获得。";
+    orbInfo.querySelector("strong").textContent=wild?"虹珠 · 可代替任意一颗元素珠":"元素珠";
+    orbInfo.querySelector("p").textContent=[...sources].map(([name,n])=>name+" × "+n).join("　");
     slots.forEach((queueIndex,position)=>{
       const pip=beads.children[position];
       pip.dataset.queue=queueIndex;
@@ -962,7 +976,7 @@
     if (ordinaryAtlas) {
       if(s.localAtlas!==ordinaryAtlas.local)setMode(true,ordinaryAtlas.local);
       selectZone(ordinaryAtlas.zone);
-      by("show-map").focus({preventScroll:true});
+      chartClose.focus({preventScroll:true});
     }
   }
   function restartTrial(profile) {
@@ -1036,7 +1050,8 @@
         view.render(game,atlas,selected,dt,story.active);
         if(!by("loading").hidden){by("loading").hidden=true;performance.mark("grande-first-frame");}
       }
-      story.update(!fallen&&game===ordinaryGame&&!atlas&&!gmUI?.isOpen);
+      story.update(!fallen&&game===ordinaryGame&&!atlas&&!gmUI?.isOpen,
+        !!(stick||orbit||cardPointer||switching||!peek.hidden||!orbInfo.hidden||now<bannerUntil));
       if(!atlas && (!gmUI?.isOpen || gmRedraw)){
         const bend=shore.field(game);
         if(!story.active)minimap.draw(game,now,bend);

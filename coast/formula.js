@@ -202,7 +202,7 @@ function createFormulaEditor({table,game,nav,params,output,read}){
           ${select("bag","精华",[["owned","当前背包"],["empty","无精华"]],state.bag)}
         </div><div class="calc-result"></div><div class="calc-sheet"></div>`;
         form=group("普攻 · 全武器共用",["hero","orbChance"],["growth","orb"],["extra","orbCap"])+
-          `<p class="tune-hint">每次普攻命中只判定一次产珠。成功时从已习得技能消耗的颜色中独立随机抽取。出战卡首槽的元素牵引改变对应颜色的相对权重，元素狂热可追加虹珠。</p>
+          `<p class="tune-hint">每次普攻命中只判定一次产珠。成功时从已习得技能消耗的颜色中独立随机抽取。元素牵引改变对应颜色的相对权重，元素狂热期间成功产珠再抽一颗。虹珠来自虹珠回响、首岛以外的首次祭坛激活和奇遇结算。</p>
            <details><summary>旧驱策 · 仅 GM</summary>${group("滤球与障壁",["formula","wardBase wardExtra suppressTime suppressWeight"])}</details>`;
     }
     params.innerHTML=tabs+form;

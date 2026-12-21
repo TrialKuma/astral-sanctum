@@ -1,4 +1,47 @@
 "use strict";
+// Resolve the horizontal camera arm against both water curtains. A metre
+// sample can move 2.71 m under the northern vertex shader. Test the whole
+// player-to-eye path, including oblique approaches between its samples.
+function makeCurtainCamera(){
+  let previous,extension=1;
+  const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+  return function fit(bank,focus,sn,cs,lead,reach,rise,tilt,tangent,dt,snap){
+    if(!bank){previous=null;extension=1;return;}
+    const run=reach-lead,baseX=focus.x+sn*lead,baseZ=focus.z+cs*lead;
+    const slope=rise/run;
+    let limit=run;
+    for(const a of bank){
+      const x=a.x-baseX,z=a.z-baseZ,along=x*sn+z*cs;
+      if(along<=0||along>=limit+4)continue;
+      const side=Math.abs(x*cs-z*sn);
+      // Feather the edges before the turn clips the sheet. Low crests
+      // that lie below the sight line don't require a shorter arm.
+      const across=ease((side-3.55)/(1+along*.22));
+      if(across===1)continue;
+      const over=ease((focus.y+along*slope-a.top-4)/7);
+      const near=Math.max(.3,along-3.8);
+      limit=Math.min(limit,near+(run-near)*Math.max(across,over));
+    }
+    const fraction=limit/run;
+    // Retract on the very frame that would cross water. Ease back out,
+    // independent of the player's chosen distance or camera heading.
+    extension=snap||previous!==bank?fraction:Math.min(fraction,
+      extension+(fraction-extension)*(1-Math.exp(-dt*7)));
+    previous=bank;
+    if(extension>.99999){extension=1;return;}
+    const arm=run*extension;
+    // Widen the lens first. Only lift the view when almost against the
+    // bank, keeping the runner's original position on the screen.
+    const minRise=Math.min(rise,Math.max(6,Math.min(14,reach*tangent*.92)));
+    const up=Math.hypot(rise*extension,minRise*(1-extension)**2);
+    const pitch=Math.atan2(up,arm);
+    const projected=Math.tan(Math.atan2(rise,run)-tilt)/tangent;
+    const lens=Math.min(tangent*Math.hypot(run,rise)/Math.hypot(arm,up),
+      Math.tan(Math.min(.49,pitch*.56)));
+    return {reach:lead+arm,rise:up,tilt:pitch-Math.atan(projected*lens),tangent:lens};
+  };
+}
+
 function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   const T=window.RiftFileThree;
   const world=globalThis.GrandeWorld;
@@ -105,6 +148,7 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
   const pass=region?null:window.Prologue?.passage(T,scene,library.guild);
   const city=region?null:window.GrandeCity?.build(T,scene,library,surfaceAt);
   const curtain=region?null:window.GrandeCity?.curtain(T,scene,surfaceAt);
+  const waterCamera=makeCurtainCamera();
   const people=region?null:window.GrandePeople?.build(T,scene,surfaceAt);
   const expedition=region?.mount?.({T,scene,sun,hemi,detail:library.detail,renderer});
   let dirty=true;
@@ -660,9 +704,9 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
     // Frame an equal span at the focus plane. Actual perspective lets roofs
     // recede in play, while the surveyed map keeps a constant metre scale.
     camera=atlas?mapCamera:playCamera;
-    const tilt=T.MathUtils.degToRad(T.MathUtils.lerp(tall?36:35,26,close));
+    let tilt=T.MathUtils.degToRad(T.MathUtils.lerp(tall?36:35,26,close));
     const fov=T.MathUtils.lerp(tall?20:17,23,close);
-    const tangent=Math.tan(T.MathUtils.degToRad(fov*.5));
+    let tangent=Math.tan(T.MathUtils.degToRad(fov*.5));
     let distance=cameraHeight*.5/tangent;
     const streetLead=T.MathUtils.lerp((tall?normalHeight*.095+1.15:inCity?5.2-3.2*close:2)+pullback*.35,
       1.6,roomBlend*(hallView?1:0));
@@ -676,16 +720,6 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
       distance=Math.max(distance,minEye);
       camera.aspect=aspect;
     }
-    camera.updateProjectionMatrix();
-    const eyeRadius=distance*Math.cos(tilt);
-    const camOffset=atlas?[0,975,652.5]:[eyeRadius*sn,distance*Math.sin(tilt),eyeRadius*cs];
-    // The far edge of a perspective ground footprint is wider than the near
-    // edge. Give the streamers the full frustum, including uphill approaches.
-    const spread=atlas?1:1/(1-tangent/Math.tan(tilt));
-    const widthAtBack=cameraHeight*aspect*.5*spread;
-    const depthAtBack=cameraHeight*.5*spread/(atlas?chartSlope:Math.sin(tilt));
-    const halfWidth=atlas?widthAtBack:Math.abs(cs)*widthAtBack+Math.abs(sn)*depthAtBack;
-    const halfDepth=atlas?depthAtBack:Math.abs(cs)*depthAtBack+Math.abs(sn)*widthAtBack;
     desired.set(atlas?(chart.minX+chart.maxX)/2+panX:p.x-lead*sn,
       atlas?0:(court?.surface(p.x,p.z)??Coast.floor(p.x,p.z))+1.14*close,atlas?(chart.minZ+chart.maxZ)/2+panZ:p.z-lead*cs);
     if(inCity&&!atlas){
@@ -696,11 +730,30 @@ function makeCoastView(canvas,mapLabels,numberLayer,library,landscape){
         desired.z=T.MathUtils.lerp(desired.z,78+(p.z-78)*.11,roomBlend);
       }
     }
-    if(atlas||lastMode!==atlas||focus.distanceToSquared(desired)>25*25)focus.copy(desired);else focus.lerp(desired,1-Math.exp(-dt*9));
+    const snap=atlas||lastMode!==atlas||focus.distanceToSquared(desired)>25*25;
+    if(snap)focus.copy(desired);else focus.lerp(desired,1-Math.exp(-dt*9));
+    let reach=distance*Math.cos(tilt),eyeHeight=distance*Math.sin(tilt);
+    const bank=atlas?null:area?area.landscape?.cameraBank:game.zone()==="port"?curtain?.cameraBank:null;
+    const fitted=waterCamera(bank,focus,sn,cs,lead,reach,eyeHeight,tilt,tangent,dt,snap);
+    if(fitted){
+      ({reach,rise:eyeHeight,tilt,tangent}=fitted);
+      camera.fov=T.MathUtils.radToDeg(2*Math.atan(tangent));
+    }
+    camera.updateProjectionMatrix();
+    const camOffset=atlas?[0,975,652.5]:[reach*sn,eyeHeight,reach*cs];
+    // The far edge of a perspective ground footprint is wider than the near
+    // edge. Give the streamers the full frustum, including uphill approaches.
+    const spread=atlas?1:1/(1-tangent/Math.tan(tilt));
+    const span=fitted?2*eyeHeight*tangent/Math.sin(tilt):cameraHeight;
+    const widthAtBack=span*aspect*.5*spread;
+    const depthAtBack=span*.5*spread/(atlas?chartSlope:Math.sin(tilt));
+    const halfWidth=atlas?widthAtBack:Math.abs(cs)*widthAtBack+Math.abs(sn)*depthAtBack;
+    const halfDepth=atlas?depthAtBack:Math.abs(cs)*depthAtBack+Math.abs(sn)*widthAtBack;
     const shake=!shakeEnabled||atlas||s.aim?0:Math.min(.25,s.shake)*cameraHeight/height*26;
     const shakeX=Math.sin(s.time*114)*shake,shakeZ=Math.cos(s.time*79)*shake*.62;
     camera.position.set(focus.x+camOffset[0]+shakeX,focus.y+camOffset[1],focus.z+camOffset[2]+shakeZ);
-    camera.lookAt(focus.x+shakeX,focus.y,focus.z+shakeZ);camera.updateMatrixWorld();
+    const aimShift=fitted?reach-eyeHeight/Math.tan(tilt):0;
+    camera.lookAt(focus.x+shakeX+aimShift*sn,focus.y,focus.z+shakeZ+aimShift*cs);camera.updateMatrixWorld();
     if(!atlas){
       const eye=camera.position,alt=eye.y-surfaceAt(p.x,p.z);
       const depth=alt*Math.sin(tilt)+((eye.x-p.x)*sn+(eye.z-p.z)*cs)*Math.cos(tilt);

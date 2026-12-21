@@ -108,10 +108,15 @@ test("the court puzzle works in either order without quest gating, survives relo
     assert.equal(box.kind,"seal");
     const opened=w.q.open(box.id);
     assert.equal(opened.id,"receipt-open");
+    assert.equal(opened.lines,undefined,"loot does not force dialogue");
+    assert.equal(w.q.receipt(),undefined,"the lid is still opening");
+    w.s.time+=1.3;
+    assert.equal(w.q.receipt().id,"receipt-open");
     assert.equal(w.s.materials.alloy,1);assert.equal(w.s.materials.scroll,1);
     assert.equal(w.q.open(box.id),undefined);
     w=boot(storage);w.hall(7.8,9,2);
     assert.equal(w.s.materials.alloy,1);
+    assert.equal(w.q.receipt().id,"receipt-open","unread letter stays with the opened chest");
     assert.equal(w.q.nearby(),undefined);
     assert.equal(w.q.open(box.id),undefined);
     w.hall(1,7.2);

@@ -325,8 +325,13 @@ test("4 处城邦风物奇遇将珠槽上限从 10 扩至 14、全队共享，�
     }
     assert.equal(g.state.activeEvent,null);
     assert.equal(g.state.orbCapacity,11+idx,id+" expanded capacity");
-    assert.ok(g.state.pendingEventStory?.lines?.length>=2,id+" outro queued");
-    g.state.pendingEventStory=null;
+    const follow=w.Prologue.next(g);
+    assert.equal(follow?.id,"outro-"+id);
+    assert.ok(follow.settlement&&follow.lines.length>=2);
+    assert.equal(w.Prologue.next(g).id,follow.id,"查看待播对白不消耗它");
+    g.state.story[follow.id]=true;
+    if(id==="adv-port")assert.ok(!g.state.orbs.includes("prism"));
+    else assert.ok(g.state.prismSources.includes("adventure"));
   });
   assert.equal(g.state.orbCapacity,14);
 
@@ -378,19 +383,20 @@ test("元素狂热共鸣祭坛与古战试炼碑 / 大型净雾导魔塔独立�
   const g=w.Expedition.create();
   g.state.story["pl-door"]=true; // 三人全员合流态
 
-  // 1. 元素狂热共鸣祭坛：首通双/三人同加属性 + 45s 移速+15% + 普攻产珠必额外产虹珠 + 180s 冷却
+  // 1. 首岛祭坛：首通全队同加属性，45s 移速+15%，产珠时多抽一颗普通珠，180s 冷却。
   const baseSpeed=g.stats().moveSpeed;
   g.applyBalance({orbChance:100});
   g.state.orbs=[];
   const resAltar=g.interactWorldEvent("altar-port");
   assert.ok(resAltar.ok);
+  assert.deepEqual([...g.state.orbs],["fire"]);
   assert.equal(g.state.heroBags.knibbs.mana,8);
   assert.equal(g.state.heroBags.ric.mana,8);
   assert.equal(g.state.heroBags.haart.mana,8);
   assert.ok(Math.abs(g.stats().moveSpeed-baseSpeed*1.15)<1e-6,"移速提升 15%");
   assert.equal(g.interactWorldEvent("altar-port"),false,"180s 冷却内不可重复激活");
 
-  // 狂热期间普攻一次：本身产 1 颗主色珠 + 必额外产 1 颗 prism 虹珠！
+  // 只学过火技能，两颗均为火珠。
   const tree=g.state.mobs.find(m=>m.site.id==="harvest-0");
   tree.hp=tree.maxHp=1e5;
   g.state.player.x=tree.x;g.state.player.z=tree.z+2;
@@ -399,7 +405,8 @@ test("元素狂热共鸣祭坛与古战试炼碑 / 大型净雾导魔塔独立�
   g.state.player.swing=null;g.state.player.shotCd=0;
   advance(g,.22);
   assert.equal(g.state.orbs.length,2,"狂热期间单次普攻产出 2 颗珠子");
-  assert.ok(g.state.orbs.includes("prism"),"额外产出一颗万能虹珠");
+  assert.deepEqual([...g.state.orbs],["fire","fire"]);
+  assert.deepEqual([...g.state.prismSources],[]);
 
   // 推进超过 45 秒后狂热到期，移速恢复原值，单次普攻恢复只产 1 颗珠子
   g.state.player.x=w.Coast.warps.port[0];g.state.player.z=w.Coast.warps.port[1];
@@ -453,6 +460,86 @@ test("元素狂热共鸣祭坛与古战试炼碑 / 大型净雾导魔塔独立�
   assert.ok(Math.abs(g.stats().orbChance-(orbBefore+.05))<1e-6,"南图古碑：普攻产珠率 +5%");
   assert.ok(Math.abs(g.stats().breakMult-(brkBefore+.15))<1e-6,"工会古碑：击溃伤害 +15%");
   assert.ok(g.stats().sCritRate>0,"北图古碑：超暴击值 +15 实装生效");
+});
+
+test("击杀后的对白留出结算时间，移动、战斗、操作、领奖期间不抢输入",()=>{
+  const {Expedition,Prologue,ctx:{document}}=boot();
+  const g=Expedition.create(),s=g.state,nodes=new Map();
+  const element=()=>({
+    firstChild:{},lastChild:{},dataset:{},classList:{toggle(){},add(){},remove(){}},
+    append(){},replaceChildren(){},focus(){},setAttribute(){},querySelector:()=>({})
+  });
+  document.getElementById=id=>{
+    if(!nodes.has(id))nodes.set(id,element());
+    return nodes.get(id);
+  };
+  document.createElement=element;
+  let interruptions=0;
+  const story=Prologue.connect(g,{ground:()=>0,screenPoint:()=>({x:100,y:120})},()=>interruptions++);
+  for(const z of Prologue.zones)s.story[z.id]=true;
+  const tick=(time,occupied=false)=>{s.time=time;story.update(true,occupied);};
+  s.running=true;s.defeated["west-pack"]=1;
+  tick(0);tick(2.49);
+  assert.equal(story.active,false);
+  tick(2.51);
+  assert.ok(story.active);
+  assert.equal(interruptions,1);
+  assert.ok(!s.story["end-west-pack"]);
+  while(story.active)story.advance();
+  assert.ok(s.story["end-west-pack"]);
+  s.defeated["east-pack"]=1;
+  tick(3);
+  s.player.moving=true;tick(8);s.player.moving=false;
+  s.aim={};tick(10);s.aim=null;
+  s.shots.push({});tick(12);s.shots.length=0;
+  s.banners.push({});tick(14);s.banners.length=0;
+  tick(16,true);tick(17.19);
+  assert.equal(interruptions,1);
+  assert.equal(s.running,true);
+  tick(17.21);
+  assert.ok(story.active);
+  while(story.active)story.advance();
+  tick(30);
+  assert.equal(interruptions,2);
+  assert.ok(s.story["end-east-pack"]);
+});
+
+test("未读事件结尾在切区和读档后保留，重查场景不重发奖励",()=>{
+  const storage=new Map();
+  const w=boot({storage}),g=w.Expedition.create(),s=g.state;
+  s.worldEvents["adv-port"]=true;
+  s.defeated["west-pack"]=1;
+  const scene=w.Prologue.next(g);
+  assert.equal(scene.id,"outro-adv-port");
+  assert.ok(scene.settlement);
+  g.save();
+  const next=boot({storage}),live=next.Expedition.create(),bag={...live.state.bag};
+  assert.equal(next.Prologue.next(live).id,scene.id);
+  const [x,z]=next.Coast.warps.guild;
+  Object.assign(live.state.player,{x,z});
+  assert.equal(live.zone(),"guild");
+  assert.notEqual(next.Prologue.next(live)?.id,scene.id);
+  const [a,b]=next.Coast.warps.port;
+  Object.assign(live.state.player,{x:a,z:b});
+  assert.equal(next.Prologue.next(live).id,scene.id);
+  live.state.story[scene.id]=true;
+  assert.equal(next.Prologue.next(live).id,"end-west-pack");
+  assert.deepEqual({...live.state.bag},bag);
+});
+
+test("开局和首岛只给已学颜色，后续地区祭坛首次才给虹珠",()=>{
+  const {Expedition}=boot(),g=Expedition.create(),s=g.state;
+  assert.deepEqual([...s.orbs],["fire","fire"]);
+  assert.equal(s.forge.NW1.crit,0);
+  assert.equal(g.stats().critRate,.04);
+  assert.ok(g.interactWorldEvent("altar-port").ok);
+  assert.deepEqual([...s.orbs],["fire","fire","fire"]);
+  assert.ok(g.interactWorldEvent("altar-guild").ok);
+  assert.deepEqual([...s.prismSources],["altar"]);
+  s.time=s.altarCooldowns["altar-guild"]+1;
+  assert.ok(g.interactWorldEvent("altar-guild").ok);
+  assert.deepEqual([...s.prismSources],["altar"]);
+  assert.equal(s.orbs.filter(e=>e==="prism").length,1);
 });
 
 test("新版四幕精修对白、敌人更名、北港开放式截货钩子与远洋群岛任务引导校验",()=>{

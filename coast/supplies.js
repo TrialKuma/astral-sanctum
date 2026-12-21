@@ -48,7 +48,7 @@ globalThis.GrandeSupplies=(()=>{
   };
   function create(game,fx){
     const s=game.state,p=s.player,found=s.worldEvents;
-    let pending="";
+    let pending="",readAt=0;
     const unlocked=()=>!!(found[hasTime]&&found[hasRoute]);
     const blocked=()=>!s.running||!!s.travel||!!s.aim||!!s.activeEvent||s.fallenAt!=null||
       s.recoverUntil!=null||p.hp<=0||!!p.roll||p.stunUntil>s.time||game.inCombat();
@@ -109,6 +109,10 @@ globalThis.GrandeSupplies=(()=>{
         voice("船长这笔字，还是这么难认。","怪不得收不到酒钱。……算了，算我的。","原来如此。它把最后一趟航程拆成了八段。","wry")
       ];
     }
+    const canRead=()=>!!(seal&&found[seal.id]&&!s.story["receipt-open"]&&s.time>=readAt&&reachable(seal));
+    function receipt(){
+      if(canRead())return {id:"receipt-open",lines:letter()};
+    }
     function converse(){
       if(!clerk||!reachable(clerk))return;
       const say=(text,face="neutral")=>["herald",text,face];
@@ -168,14 +172,15 @@ globalThis.GrandeSupplies=(()=>{
       game.save();
       const reward=Object.keys(items).map(k=>names[k]+" +1").join(" · ");
       fx("release",a.x,a.z,{radius:1.14,color:"#ffe59c",life:.65});
-      if(final){
-        return {id:"receipt-open",reward,route:"小满号的回执",readAt:s.time+lidTime,lines:letter()};
-      }
       game.news(reward);
+      if(final){
+        readAt=s.time+lidTime;
+        return {id:"receipt-open",items};
+      }
       return {items};
     }
     return {clerk,chests,visible,blocks,nearby,label,open,converse,operate,afterFocus,unlocked,objective,
-      canTalk:()=>reachable(clerk),canRead:()=>reachable(seal)};
+      canTalk:()=>reachable(clerk),canRead,receipt};
   }
 
   function makeView(T,scene,ground,light){

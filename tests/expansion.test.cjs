@@ -322,13 +322,13 @@ test("首槽元素牵引按当前出战卡独立随机，换卡即时生效，�
   assert.ok(g.equip(2,0));assert.deepEqual(odds(),{fire:.4,wind:.6});
   assert.deepEqual(draws(10),{fire:0,wind:10});
 });
-test("真实击溃在破槽瞬间奖励虹珠并触发涌珠被动，普通伤害与维持 BREAK 不重复触发",()=>{
+test("击溃只触发已装备的涌珠被动，抽取两颗普通珠，维持 BREAK 不重复触发",()=>{
   const {trial}=world(),g=trial({orbChance:0}),m=station(g),s=g.state;
   g.gm.unlockCards();g.gm.emptyOrbs();g.gm.setFlag("stopBasic",false);
   m.st=m.red=1;m.heat=6;
-  advance(g,.55);assert.ok(m.broken>0);assert.equal(s.orbs.length,3);assert.equal(s.orbs[0],"prism");
+  advance(g,.55);assert.ok(m.broken>0);assert.equal(s.orbs.length,2);assert.ok(!s.orbs.includes("prism"));
   const serial=s.orbSerial;
-  advance(g,1.15);assert.equal(s.orbSerial,serial);assert.equal(s.orbs.length,3);
+  advance(g,1.15);assert.equal(s.orbSerial,serial);assert.equal(s.orbs.length,2);
 });
 for(const hero of ["knibbs","ric"]){
   test(hero+" 五座信标均可步行点亮、精确传送，战斗中不允许折跃",()=>{

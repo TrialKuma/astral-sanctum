@@ -1,6 +1,45 @@
 "use strict";
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
 const root=path.join(__dirname,"..");
+function checkCurtainCamera(r){
+  const source=require("node:fs").readFileSync(path.join(root,"coast/view.js"),"utf8");
+  const fit=require("node:vm").runInNewContext(source+"\nmakeCurtainCamera()");
+  const bank=r.landscape.cameraBank;
+  assert.ok(bank.length>400);
+  for(const [x,z] of [[-39.4,-116],[8,-106],[168,-136],[183.7,-80.5],[-163.8,-54.6]]){
+    for(const [reach,lead,deg,fov] of [[80,4.5,36,20],[54,2,35,17],[16,2,26,23]]){
+      const tilt=deg*Math.PI/180,rise=reach*Math.tan(tilt),tangent=Math.tan(fov*Math.PI/360);
+      const screenY=(run,h,angle,lens)=>Math.tan(Math.atan2(h,run)-angle)/lens;
+      const original=screenY(reach-lead,rise,tilt,tangent);
+      const sample=(yaw,snap=false,water=bank)=>{
+        const sn=Math.sin(yaw),cs=Math.cos(yaw);
+        const focus={x:x+r.x-lead*sn,z:z+r.z-lead*cs,y:r.height(x,z)};
+        return fit(water,focus,sn,cs,lead,reach,rise,tilt,tangent,1/60,snap);
+      };
+      for(let i=0;i<360;i+=2){
+        const yaw=i*Math.PI/180,sn=Math.sin(yaw),cs=Math.cos(yaw);
+        const eye=sample(yaw,i===0)||{reach,rise,tilt,tangent},run=eye.reach-lead;
+        assert.ok(run>0&&eye.reach<=reach);
+        assert.ok(Math.abs(screenY(run,eye.rise,eye.tilt,eye.tangent)-original)<1e-7);
+        for(const p of bank){
+          const dx=p.x-r.x-x,dz=p.z-r.z-z;
+          const t=Math.max(0,Math.min(run,dx*sn+dz*cs));
+          assert.ok((dx-sn*t)**2+(dz-cs*t)**2>3**2,"water crossed the sight line at "+[x,z,i]);
+        }
+      }
+      if(x===-39.4&&reach===80){
+        assert.ok(sample(-98*Math.PI/180,true)?.reach<reach);
+        const tucked=sample(Math.PI,true);
+        const out=sample(0);
+        assert.ok(out.reach>tucked.reach&&out.reach<reach);
+        for(let n=0;n<120;n++)sample(0);
+        assert.equal(sample(0),undefined);
+        assert.equal(sample(Math.PI,true,null),undefined);
+        assert.equal(sample(Math.PI,true,[{x:r.x+x,z:r.z+z-40,top:1}]),undefined);
+      }
+    }
+  }
+}
 test("The north scene uses the actual Three and GLTF loaders and the market stops at the upper window",async()=>{
   const saved=new Map();
   function globalForScene(name,obj){
@@ -21,6 +60,7 @@ test("The north scene uses the actual Three and GLTF loaders and the market stop
     const scene=new T.Scene(),sun=new T.DirectionalLight(),hemi=new T.HemisphereLight();
     const renderer={shadowMap:{enabled:true},getRenderTarget(){},setRenderTarget(){},render(){}};
     const view=r.mount({T,scene,sun,hemi,renderer,detail});
+    checkCurtainCamera(r);
     const camera=new T.PerspectiveCamera(20,9/16,.35,1750),focus=new T.Vector3();
     const p={x:0,z:0},s={mobs:r.sites.map(site=>({site,x:site.x+r.x,z:site.z+r.z,
       step:0,dir:0,anim:0,flash:0,broken:0,neBurst:-10,aggressive:false}))};

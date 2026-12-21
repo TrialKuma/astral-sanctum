@@ -314,6 +314,10 @@
     const coastPath=r.landscape.wallPath;
     const arc=new T.CatmullRomCurve3(coastPath.map(([x,z])=>new T.Vector3(x,0,z)));
     const distance=arc.getLength(),n=full?346:224,m=full?78:43;
+    // Share the rendered spline with the chase camera. Sampling by metre
+    // keeps the wave clearance independent of the render quality setting.
+    r.landscape.cameraBank=arc.getSpacedPoints(Math.ceil(distance))
+      .map(p=>({x:p.x+r.x,z:p.z+r.z,top:142}));
     const g=new T.BufferGeometry(),pos=[],uvs=[],indices=[],facing=[];
     for(let i=0;i<=n;i++){
       const point=arc.getPointAt(i/n),direction=arc.getTangentAt(i/n);

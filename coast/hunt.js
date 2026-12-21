@@ -161,7 +161,7 @@ const Expedition = (() => {
       weapon:ownsWeapon(saved.weapon)?saved.weapon:primary,hitstop:0,orbSerial:0,
       stage:start,deck,slots,firstBreak:!!saved.firstBreak,guideTime:0,burst:null,
       dangerUntil:0,deaths:0,fallenAt:null,respawnAt:null,recoverUntil:null,lastGain:null,
-      bag,heroBags,worldEvents,eventPerks,altarCooldowns:{},frenzyUntil:0,activeEvent:null,pendingEventStory:null,
+      bag,heroBags,worldEvents,eventPerks,altarCooldowns:{},frenzyUntil:0,activeEvent:null,
       defeated,cooldowns,unlockedSkills,worldTier,bestHit,drops:[],
       orbs:trial?CoastTuning.startingOrbs(profile):Array.isArray(saved.orbs)?saved.orbs.filter(e=>elementNames.includes(e)||campaign&&e==="prism").slice(-initialOrbCap):[],
       prismSources:[],orbCapacity:initialOrbCap,bolts:[],projectiles:[],fields:[],shots:[],
@@ -499,7 +499,7 @@ const Expedition = (() => {
     }
     function loadCareer(record,switching=false){
       return GrandeProgression.create({
-        state,saved:record,trial,switching,save,stats,ownsWeapon,weapons,enqueue,obtainOrb,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,
+        state,saved:record,trial,switching,save,stats,ownsWeapon,weapons,enqueue,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,
         invalidate:()=>{cacheKey=null;},sheet:id=>coastSheet(profile,state,weapons[id],rules)
       });
     }
@@ -953,8 +953,7 @@ const Expedition = (() => {
       if(m.dead)return;
       const group=m.group||[m],head=group[0],s=head.site;
       m.dead=true;m.aggressive=false;m.warn=null;m.fall=state.time;
-      // Clear the last hostile immediately. A following dialogue may pause
-      // simulation on this tick. Audio can still fade under its own clock.
+      // Let the combat score fade as soon as the last hostile drops.
       // Retreat and monster regeneration retain the full disengage timer.
       if(campaign&&!m.site.resource&&!mobs.some(b=>!b.dead&&!b.site.resource&&b.aggressive)){
         state.dangerUntil=state.time;
@@ -1832,7 +1831,7 @@ const Expedition = (() => {
       if(bead){
         fx("bead",victim.x,victim.z,{y,bead,slot:state.orbs.length-1,life:.34});
         if(state.frenzyUntil>state.time){
-          const extra=obtainOrb("prism","frenzy")||obtainOrb(Rift.palette[0]);
+          const extra=draw();
           if(extra)fx("bead",victim.x,victim.z,{y:y+.28,bead:extra,slot:state.orbs.length-1,life:.38});
         }
       }
@@ -2155,6 +2154,11 @@ const Expedition = (() => {
       }
       return spawned;
     }
+    // Only a one-time discovery outside the starting island grants a wild orb.
+    // Repeatable bonuses draw from the same learned colours as a normal hit.
+    function eventOrb(ev,first){
+      return first&&ev.home!=="port"?obtainOrb("prism",ev.kind):draw();
+    }
     function interactWorldEvent(id){
       const status=worldEventStatus(id);
       if(!status||incapacitated()||state.aim||state.travel)return false;
@@ -2163,16 +2167,16 @@ const Expedition = (() => {
         if(!status.ready){news(status.label);return false;}
         state.frenzyUntil=state.time+(ev.duration||45);
         state.altarCooldowns[id]=state.time+(ev.cooldown||180);
-        obtainOrb("prism","altar");
+        eventOrb(ev,!worldEvents[id]);
         fx("ring",ev.x,ev.z,{color:"#d896ff",radius:3.6,life:.65});
         if(!worldEvents[id]){
           worldEvents[id]=true;
           grantBag(ev.firstLoot,ev.firstQty);
           const gainText=gainLabel(ev.firstLoot,ev.firstQty);
-          pushBanner("元素狂热激活 · 45秒","移速 +15% · 普攻额外产虹珠 · 首通 "+gainText);
+          pushBanner("元素狂热激活 · 45秒","移速 +15% · 普攻产珠时多抽一颗 · 首通 "+gainText);
           fx("number",p.x,p.z,{text:"首通 "+gainText,color:"#ffe399",size:16,life:1.3});
         }else{
-          news("✦ 元素狂热 45s · 移速 +15% · 普攻产珠时追加虹珠");
+          news("元素狂热 45秒 · 移速 +15% · 普攻产珠时多抽一颗");
         }
         cacheKey=null;save();
         return {ok:true,kind:"altar"};
@@ -2214,9 +2218,8 @@ const Expedition = (() => {
           worldEvents[id]=true;
           state.orbCapacity=calcOrbCapacity();
           state.orbSerial++;
-          obtainOrb("prism","adventure");
+          eventOrb(ev,true);
           pushBanner("城邦奇遇完成 · 元素珠槽上限 +1","全队珠槽容量已永久提升至 "+state.orbCapacity+" 格");
-          if(ev.outro?.length)state.pendingEventStory={id:"outro-"+id,lines:ev.outro};
           save();
         }else if(kind==="trial"){
           state.altarCooldowns[id]=state.time+90;
