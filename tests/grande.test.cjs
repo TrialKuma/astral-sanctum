@@ -11,7 +11,7 @@ function campaign(hero="knibbs",store={},seed=1,run="",kit=""){
   math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const c={Math:math,localStorage,URLSearchParams,location:{search:"?hero="+hero+"&run="+encodeURIComponent(run)+"&kit="+encodeURIComponent(kit)}};
   c.window=c;vm.createContext(c);
-  for(const id of ["config/tables-data","config/table-codec","grande","guild","spells","chart","tuning","model","progression","hunt","prologue"]){
+  for(const id of ["platform","config/tables-data","config/table-codec","grande","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs"),"prologue"]){
     const file=join(__dirname,"..","coast",id+".js");
     vm.runInContext(readFileSync(file,"utf8"),c,{filename:file});
   }
@@ -64,11 +64,11 @@ test("每轮投放、前庭预算、首领系数和可达性",()=>{
   }
   const port=c.sites.filter(a=>a.home==="port"),guild=c.sites.filter(a=>a.home==="guild");
   assert.deepEqual([port.length,guild.length],[88,189]);
-  assert.deepEqual(budget(port),[110,655,16]);
-  assert.deepEqual(budget(guild),[154,810,32]);
+  assert.deepEqual(budget(port),[110,1200,20]);
+  assert.deepEqual(budget(guild),[122,1930,26]);
   assert.equal(port.filter(s=>s.resource).length,46);
   assert.equal(guild.filter(s=>s.resource).length,122);
-  assert.deepEqual(budget(port.filter(s=>/^harvest-[0-5]$|^dock-/.test(s.id)),false),[6,30,0]);
+  assert.deepEqual(budget(port.filter(s=>/^harvest-[0-5]$|^dock-/.test(s.id)),false),[6,40,0]);
   for(const m of [...port,...guild,...Prologue.npcs,...Prologue.zones]){
     assert.ok(c.walkable(m.x,m.z),m.id);
     if(!m.home)continue;
@@ -77,8 +77,8 @@ test("每轮投放、前庭预算、首领系数和可达性",()=>{
     assert.equal(m.recharge,boss?1800:m.elite?1200:300);
   }
   const boss=b.site(port.find(s=>s.id==="chime")),west=b.site(port.find(s=>s.id==="west-pack"));
-  assert.deepEqual([boss.hp,boss.poise,boss.power,boss.power*boss.heavyMult],[3200,270,48,120]);
-  assert.deepEqual([west.hp,west.poise,west.power],[920,112,18]);
+  assert.deepEqual([boss.hp,boss.poise,boss.power,Math.round(boss.power*boss.heavyMult)],[6800,225,65,163]);
+  assert.deepEqual([west.hp,west.poise,west.power],[980,105,21]);
   const pass=c.bridges.find(b=>b.to==="guild");
   for(let j=0;j<=100;j++){const p=c.crossing(pass,j/100);assert.ok(c.walkable(p.x,p.z),"road "+j);}
 });
@@ -210,12 +210,13 @@ test("同一钟蟹的裸装与推荐配装实战（空袋、默认 60% 产珠、
   // Compare the same orb roll with and without dodging the telegraphed slam.
   for(const [rich,dodge] of [[false,false],[true,false],[false,true],[true,true]]){
     const g=campaign("knibbs",{},1).trial(),s=g.state,p=s.player;
-    if(rich)for(const [k,n] of Object.entries({salt:41,bud:41,mana:81,focus:52,dew:12}))assert.ok(g.gm.setResource(k,n));
+    if(rich)for(const [k,n] of Object.entries({salt:41,bud:41,mana:81,focus:52,dew:3}))assert.ok(g.gm.setResource(k,n));
     g.gm.unlockCards();g.gm.emptyOrbs();
     assert.equal(s.weapon,"wand");
     const m=jump(g,"chime",2.3);
     let breaks=0,broken=0,next=0;
-    for(let j=0;j<60*60&&!s.deaths&&!m.dead;j++){
+    if(rich)for(const i of s.deck)s.cards[g.catalogue.rift.skills[i].id].level=3;
+    for(let j=0;j<120*60&&!s.deaths&&!m.dead;j++){
       if(dodge){
         const dx=m.x-p.x,dz=m.z-p.z,d=Math.hypot(dx,dz);
         if(m.warn&&m.windup<.16&&!p.rollCd)g.roll({x:dx,z:dz});
@@ -232,14 +233,13 @@ test("同一钟蟹的裸装与推荐配装实战（空袋、默认 60% 产珠、
       g.step(1/60);
       if(!broken&&m.broken)breaks++;broken=m.broken;
     }
-    if(!rich||!dodge){
-      assert.equal(s.deaths,1);
-      assert.equal(breaks,0);
-      assert.ok(rich?s.time>5:s.time<8);
-      continue;
-    }
-    assert.equal(s.deaths,0);assert.ok(m.dead);assert.equal(breaks,3);
-    assert.ok(s.time>=25&&s.time<=45,s.time);
+    // Kiting keeps even a starting hero alive. It does not replace investing
+    // in a burst, and this is a measurement horizon, not an in-game enrage.
+    assert.equal(s.deaths,dodge?0:1);
+    assert.equal(m.dead,rich&&dodge);
+    if(!rich){assert.equal(breaks,0);assert.ok(m.hp>m.maxHp*.8);continue;}
+    assert.equal(breaks,dodge?5:3);
+    if(dodge)assert.ok(s.time>=45&&s.time<=75,s.time);
   }
 });
 
@@ -250,7 +250,7 @@ test("普通启动直入南港，东湾与西市只解锁技能，跨章不发�
   assert.equal(k.zone(),"port");assert.equal(k.state.weapon,"wand");
   assert.equal(k.ownsWeapon("blade"),false);
   const intro=api.Prologue.next(k);
-  assert.deepEqual(Array.from(intro.lines,row=>row[0]),["hunter","knibbs","hunter","knibbs","knibbs"]);
+  assert.deepEqual(Array.from(intro.lines,row=>row[0]),["hunter","knibbs","knibbs"]);
   const rehearsal=api.trial();beat(rehearsal,"east-pack");rehearsal.save();
   const guild=campaign("ric",store);
   const fresh=guild.Expedition.create();
@@ -326,7 +326,7 @@ test("对话逐句切换说话人与神情，往返交谈及逐句表情覆盖�
     return id+"."+expression;
   });
   const shoot=a.zones.find(q=>q.id==="shoal");
-  assert.deepEqual(sequence(a,shoot),["hunter.relieved","knibbs.wry","hunter.urgent","knibbs.thoughtful","knibbs.resolve"]);
+  assert.deepEqual(sequence(a,shoot),["hunter.urgent","knibbs.thoughtful","knibbs.resolve"]);
   const memory=a.encounters.find(q=>q.id==="east-pack");
   assert.deepEqual(sequence(a,{id:"end-east-pack",lines:memory.after}),["knibbs.thoughtful","knibbs.fond"]);
   assert.deepEqual(sequence(b,b.zones.find(q=>q.id==="bar")),["informant.urgent","ric.dry","informant.concern","ric.thoughtful"]);
@@ -355,6 +355,10 @@ test("短任务保留目的地，战斗中不循环展示操作说明",()=>{
     const [npc,id]=hero==="knibbs"?["hunter","west-pack"]:["informant","alley"];
     assert.equal(target()[2],npc);
     g.state.story[npc]=true;
+    if(hero==="knibbs"){
+      assert.equal(target()[2],"harvest-0");
+      g.state.story.firstBurst=true;
+    }
     assert.equal(target()[2],id);
     assert.doesNotMatch(target()[1],/红段|自动普攻|右下|BREAK|两颗/);
   }

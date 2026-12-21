@@ -6,8 +6,8 @@ const path=require("node:path"), fs=require("node:fs"), vm=require("node:vm");
 const root=path.join(__dirname,"..");
 const c={URLSearchParams,location:{search:"?run=routes"}};
 c.window=c;vm.createContext(c);
-for(const file of ["config/tables-data","config/table-codec","grande","guild-kit","guild-frontier",
-  "guild-guide","guild","spells","chart","tuning","model","progression","hunt","prologue","table-lab"]){
+for(const file of ["platform","config/tables-data","config/table-codec","grande","guild-kit","guild-frontier",
+  "guild-guide","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs"),"prologue","table-lab"]){
   vm.runInContext(fs.readFileSync(path.join(root,"coast",file+".js"),"utf8"),c,{filename:file+".js"});
 }
 const {Coast,Grande,CoastBalance,CoastArt,CoastTables,Expedition,GrandeTablesLab,GrandeCity}=vm.runInContext(
@@ -15,8 +15,8 @@ const {Coast,Grande,CoastBalance,CoastArt,CoastTables,Expedition,GrandeTablesLab
 CoastArt.landscape(true);
 const authored=c.GrandeData;
 const daily={
-  port:{salt:110,bud:131,dew:16,mana:274,focus:120},
-  guild:{salt:154,bud:162,dew:32,mana:400,focus:150}
+  port:{salt:110,bud:240,dew:20,mana:412,focus:144},
+  guild:{salt:122,bud:386,dew:26,mana:799,focus:166,keen:46,guard:48,dodge:40,resist:20}
 };
 
 function direct(a,b,z){
@@ -110,9 +110,9 @@ test("怪物表逐行驱动实战，全区域精英均有元素，未破韧减�
       [r.name+(helper?" · 侍从":""),Math.round(r.hp*(swarm?.25:helper?.20:1)),Math.round(swarm?r.poise/r.count:helper?r.poise*30/(100*(r.count-1)):r.poise),r.power*factor,r.element],s.id);
     if(s.special)assert.equal(s.heavyMult,r.heavyMult,s.id);
   }
-  for(const [id,v] of Object.entries({"dock-stag":[210,46,6],"dock-salt":[210,46,6],"west-line-1":[540,80,15],
-    "west-pack":[920,112,18],"east-pack":[1100,126,21],chime:[3200,270,48,120],
-    "patrol-0":[260,54,8],"patrol-6":[720,95,16],rift:[5600,360,68,170]})){
+  for(const [id,v] of Object.entries({"dock-stag":[250,65,13],"dock-salt":[290,100,12],"west-line-1":[380,72,17],
+    "west-pack":[980,105,21],"east-pack":[1450,140,29],chime:[6800,225,65,163],
+    "patrol-0":[270,44,16],"patrol-6":[740,92,24],rift:[16000,240,100,230]})){
     const s=CoastBalance.site(Coast.bySite.get(id));
     assert.deepEqual([s.hp,s.poise,s.power,Math.round(s.power*s.heavyMult)].slice(0,v.length),v,id);
   }

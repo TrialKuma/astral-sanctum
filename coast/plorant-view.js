@@ -10,14 +10,13 @@
   let ground,library,catalogue;
   async function readGround(T,detail){
     const tier=detail==="full"?"Full":"Light",key="PlorantGround"+tier;
-    if(!window[key])await new Promise((resolve,reject)=>{
-      const tag=document.createElement("script");
-      tag.src="./coast/assets/plorant/ground-"+tier.toLowerCase()+".js";
-      tag.onload=resolve;tag.onerror=()=>reject(new Error("博洛伦地砖资源未就绪"));
-      document.head.append(tag);
-    });
+    if(!globalThis[key]){
+      const src="./coast/assets/plorant/ground-"+tier.toLowerCase()+".js";
+      try{await CoastPlatform.browser.assets.script(src,{keep:true});}
+      catch(cause){throw new Error("博洛伦地砖资源未就绪",{cause});}
+    }
     const loader=new T.TextureLoader(),maps={};
-    await Promise.all(Object.entries(window[key]).map(async([name,bytes])=>{
+    await Promise.all(Object.entries(globalThis[key]).map(async([name,bytes])=>{
       const tex=await loader.loadAsync("data:image/webp;base64,"+bytes);
       tex.colorSpace=T.SRGBColorSpace;
       if(name!=="court"&&name!=="altar")tex.wrapS=tex.wrapT=T.MirroredRepeatWrapping;

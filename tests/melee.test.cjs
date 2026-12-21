@@ -12,7 +12,7 @@ function rehearsal(){
     document:{createElement:()=>({}),head:{append:asset=>asset.onload()}}});
   ctx.window=ctx.self=ctx;
   for(const file of ["vendor/three.file.min","vendor/gltf.file","coast/assets/knibbs-field.glb",
-      "coast/spells","coast/chart","coast/tuning","coast/hunt","coast/assets/tide-relics.glb","coast/relics","coast/armament",
+      "coast/platform","coast/spells","coast/chart","coast/tuning",...require("./helpers/engine.cjs").map(id=>"coast/"+id),"coast/assets/tide-relics.glb","coast/relics","coast/presentation","coast/armament",
       "coast/knibbs","coast/fauna","coast/stag","coast/crustacea"]){
     vm.runInContext(readFileSync(join(__dirname,"..",file+".js"),"utf8"),ctx,{filename:file});
   }
@@ -85,13 +85,18 @@ test("近战两次扣血帧均穿过蟹的蒙皮，顿帧不漂移，反手不�
     assert.ok(contact(runner,mesh,"blade")>0);
     assert.ok(world(hip).y<idle.y-.1);
     assert.ok(world(hip).z>idle.z+.22);
-    const palm=world(hand),boot=world(foot),samples=p.swing.trail.length,now=s.time;
+    const trail=runner.sockets.swing.trail;
+    const palm=world(hand),boot=world(foot),samples=trail.length,now=s.time;
     assert.ok(samples>1);
+    const slash=runner.sockets.project(s).effects.find(e=>e.kind==="blade"&&e.swing===p.swing);
+    assert.equal(slash.trail,trail);
+    assert.equal(p.swing.trail,undefined);
+    assert.ok(s.effects.every(e=>!e.trail));
     for(let n=0;n<5;n++)step(runner);
     assert.equal(s.time,now);
     assert.ok(world(hand).distanceTo(palm)<1e-6);
     assert.ok(world(foot).distanceTo(boot)<1e-6);
-    assert.equal(p.swing.trail.length,samples);
+    assert.equal(runner.sockets.swing.trail.length,samples);
     if(side===1){
       const a=p.swing;
       while(p.swing===a&&s.time<1.1)step(runner);
@@ -113,7 +118,7 @@ test("长矛前送时支撑手贴杆，出手命中鹿，腿部不累积偏移",
   const root=world(actor.getObjectByName("pelvis"));
   for(let i=0;i<15;i++)draw(runner);
   assert.ok(world(actor.getObjectByName("pelvis")).distanceTo(root)<1e-6);
-  assert.ok(p.swing.trail.length<40);
+  assert.ok(runner.sockets.swing.trail.length<40);
 });
 
 test("双手握枪覆盖起势、两侧连击和回收，前手沿杆滑动",async()=>{
@@ -146,7 +151,9 @@ test("法杖两次从相反方向挥过，光弹起点跟随杖头宝石",async(
     if(a?.pending&&Math.abs(gem().x)>.8)windUp=gem().x;
     if(!p.pulse||p.pulse===prev)continue;
     prev=p.pulse;
-    assert.ok(V(...prev.origin).distanceTo(gem())<1e-5);
+    const pulse=runner.sockets.project(game.state).effects.find(e=>e.kind==="pulse"&&e.at===prev.at);
+    assert.ok(V(...pulse.origin).distanceTo(gem())<1e-5);
+    assert.equal(prev.origin,undefined);
     assert.ok(windUp*prev.side<-.8);
     sides.push(prev.side);
     if(sides.length===1){firstShot=prev.at;assert.equal(m.hp,1000);}

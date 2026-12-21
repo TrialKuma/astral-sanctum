@@ -3,24 +3,9 @@
 // GLB is embedded in a classic script so a double-clicked copy can use the
 // same meshes and animation clips as an HTTP deployment.
 async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inland=false) {
-  const T = window.RiftFileThree;
+  const T=globalThis.RiftFileThree,assets=CoastPlatform.browser.assets;
   const full=detail==="full",field=autumn&&detail==="light";
-  function include(file) {
-    if([...document.scripts].some(s=>s.src.endsWith("/assets/"+file)))return Promise.resolve();
-    return new Promise((resolve,reject)=>{
-      const el=document.createElement("script");
-      el.src="./coast/assets/"+file;
-      el.onload=resolve;el.onerror=()=>reject(new Error("无法读取 "+file));
-      document.head.append(el);
-    });
-  }
-  function decode(base64){
-    if(base64 instanceof Uint8Array)return base64;
-    if(Uint8Array.fromBase64)return Uint8Array.fromBase64(base64);
-    const bin=atob(base64),out=new Uint8Array(bin.length);
-    for(let j=0;j<bin.length;j++)out[j]=bin.charCodeAt(j);
-    return out;
-  }
+  const decode=assets.base64,include=file=>assets.script("./coast/assets/"+file,{keep:true});
   async function stoneAndGrass(name) {
     const loader=new T.TextureLoader();
     const [map,normalMap]=await Promise.all([name,name+"_normal"].map(k=>loader.loadAsync("data:image/jpeg;base64,"+ShoreMaps[k])));
@@ -36,7 +21,7 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inl
       CoastPacket("./coast/assets/isles.glb.js","CoastGLB"),
       CoastPacket("./coast/assets/"+harbor,"HarborGLB")
     ]:[typeof CoastGLB!=="undefined"?CoastGLB:include("isles.glb.js").then(()=>CoastGLB),
-      include(harbor).then(()=>HarborGLB)];
+      typeof HarborGLB!=="undefined"?HarborGLB:include(harbor).then(()=>HarborGLB)];
     return Promise.all(packets.map(async data=>{
       const glb=await new CoastGLTFLoader().parseAsync(decode(await data).buffer,"");
       globalThis.CoastDelivery?.refine(glb);
@@ -46,17 +31,21 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inl
   const runners=new Map();
   function loadRunner(id){
     if(!runners.has(id)){
-      const loader=id==="haart"?(window.HaartArt||Grande.region).loadRunner:id==="ric"?loadRic:loadKnibbs;
+      const loader=id==="haart"?(globalThis.HaartArt||Grande.region).loadRunner:id==="ric"?loadRic:loadKnibbs;
       runners.set(id,loader(decode,autumn&&!full).catch(error=>{
         runners.delete(id);throw error;
       }));
     }
     return runners.get(id);
   }
+  async function loadTerrain(){
+    if(typeof ShoreMaps==="undefined")await include("shore_tex.js");
+    return Promise.all(["grass","gravel"].map(stoneAndGrass));
+  }
   const [terrain,libraries,runner]=await Promise.all([
-    autumn ? [] : include("shore_tex.js").then(()=>Promise.all(["grass","gravel"].map(stoneAndGrass))),
+    autumn ? [] : loadTerrain(),
     inland?[]:loadIslands(),
-    withRunner?loadRunner(window.Grande?.hero):null
+    withRunner?loadRunner(globalThis.Grande?.hero):null
   ]);
   const templates = new Map(), poses = new WeakMap();
   let brushwork;
@@ -145,5 +134,5 @@ async function loadCoastLibrary(withRunner=false,autumn=false,detail="light",inl
     return group;
   }
   const [grass,gravel]=terrain;
-  return {figure, pose, instances, get brushwork(){return brushwork;}, preloadIslands:inland&&(globalThis.GrandeWorld||!window.Grande?.region)?preloadIslands:null, grass, gravel, runner, loadRunner, autumn,detail};
+  return {figure, pose, instances, get brushwork(){return brushwork;}, preloadIslands:inland&&(globalThis.GrandeWorld||!globalThis.Grande?.region)?preloadIslands:null, grass, gravel, runner, loadRunner, autumn,detail};
 }

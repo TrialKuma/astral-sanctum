@@ -11,13 +11,7 @@ const GrandeTablesLab=(()=>{
     const skills=reset||previous.skills!==next.skills||previous.formulas.skillCrit!==next.formulas.skillCrit;
     const monsters=reset||previous.monsters!==next.monsters;
     if(monsters)CoastTables.checkMonsters(next.monsters,Coast.sites);
-    globalThis.GrandeData=next;
-    Grande.hot=next!==compiled;
-    if(weapons||formulas)Grande.refreshWeapons();
-    if(skills)Rift.tuning.reload();
-    if(monsters)Grande.applyMonsters(Coast.sites);
-    else if(formulas)Coast.sites.forEach(Grande.daily);
-    return CoastBalance.reload({weapons,formulas,monsters});
+    return CoastRuntime.refreshTables(next,{weapons,formulas,skills,monsters,hot:!reset});
   }
   async function parse(files){
     if(!files.length)throw Error("请选择 CSV 文件");
@@ -38,7 +32,7 @@ const GrandeTablesLab=(()=>{
       for(const a of Coast.sites){
         if(a.resource||a.monsterId)continue;
         const row=rows[a.id],current=CoastBalance.live[CoastBalance.siteKey(a)];
-        for(const key of ["hp","poise","power","heavyMult","element","interval"])if(current[key]!=null)row[key]=current[key];
+        for(const key of ["hp","poise","power","heavyMult","element","interval","windup","heavyCd","warning","breakWindow"])if(current[key]!=null)row[key]=current[key];
       }
       CoastTables.checkMonsters(rows,Coast.sites);
     }else if(k==="skills"){
@@ -60,7 +54,8 @@ const GrandeTablesLab=(()=>{
     CoastTables.compile({[k]:csv},GrandeData);
     return csv;
   }
-  function mount({changed}){
+  function mount({changed,pause}){
+    let resume;
     const dialog=document.createElement("dialog");
     dialog.id="table-lab";dialog.setAttribute("aria-labelledby","table-name");
     dialog.innerHTML='<header><h2 id="table-name">外部配置表</h2><code></code><button data-close aria-label="返回">×</button></header>'+
@@ -117,6 +112,7 @@ const GrandeTablesLab=(()=>{
     function open(){
       if(dialog.open)return;
       ++serial;render();say("当前角色 · "+Grande.title+"　技能 "+Rift.order.length+" 张　武器 "+Object.keys(Grande.weapons).length+" 件");
+      resume??=pause?.();
       dialog.showModal();by("section").scrollTop=0;
     }
     for(const host of [document.getElementById("gm-dialog"),document.getElementById("spell-editor"),dialog]){
@@ -150,8 +146,66 @@ const GrandeTablesLab=(()=>{
     };
     by("[data-close]").onclick=()=>dialog.close();
     // A queued close event may arrive after the next drag has already reopened the dialog.
-    dialog.addEventListener("close",()=>{if(!dialog.open)++serial;});
-    return {open,get isOpen(){return dialog.open;}};
+    dialog.addEventListener("close",()=>{
+      if(dialog.open)return;
+      ++serial;
+      resume?.();resume=null;
+    });
+    // Keep the editor and its grid styles out of the initial game download.
+    let resources,grid,position;
+    function loadGrid(){
+      if(resources)return resources;
+      const style=document.createElement("link");
+      style.rel="stylesheet";style.href="./coast/table-grid.css?v=1";
+      const css=new Promise((resolve,reject)=>{
+        style.onload=resolve;style.onerror=()=>reject(Error("无法载入配表样式"));
+        document.head.append(style);
+      });
+      const script=src=>CoastPlatform.browser.assets.script("./coast/"+src+".js?v=1",{timeout:15000});
+      const js=script("config/table-sheet").then(()=>script("table-grid"));
+      resources=Promise.all([css,js]).catch(e=>{style.remove();resources=null;throw e;});
+      return resources;
+    }
+    async function openGrid(){
+      if(grid||dialog.open)return;
+      const panel=document.createElement("dialog"),release=pause?.();
+      grid=panel;
+      panel.id="table-grid";
+      panel.setAttribute("aria-label","配表 · 本页试调");
+      panel.innerHTML='<div class="coast-sheet">正在读取配置…</div>';
+      document.body.append(panel);
+      let ui;
+      const close=()=>panel.close();
+      panel.addEventListener("cancel",e=>{
+        if(ui?.reviewing){e.preventDefault();ui.dismiss();}
+        else if(ui&&(ui.saving||!ui.mayClose()))e.preventDefault();
+      });
+      panel.addEventListener("close",()=>{
+        ui?.cleanup();panel.remove();grid=null;release?.();
+      },{once:true});
+      panel.showModal();
+      try{
+        await loadGrid();
+        if(!panel.open)return;
+        const sources=Object.fromEntries(keys.map(k=>[k,exported(k)]));
+        const original=Object.fromEntries(keys.map(k=>[k,CoastTables.stringify(k,compiled[k])]));
+        ui=CoastGrid.mount(panel.firstElementChild,{sources,original,close,initial:position,remember:value=>position=value,
+          save({files,changes}){
+            const next=CoastTables.compile(files,GrandeData);
+            install(next,"本页配表已应用。");
+            return "已在本页应用 "+changes.length+" 格。刷新后恢复。";
+          }
+        });
+        panel.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+      }catch(e){
+        const msg=document.createElement("p"),back=document.createElement("button");
+        msg.textContent="配表暂时无法打开 · "+e.message;
+        back.textContent="返回";back.onclick=close;
+        panel.replaceChildren(msg,back);
+      }
+    }
+    document.getElementById("gm-grid").onclick=openGrid;
+    return {open,openGrid,get isOpen(){return dialog.open||!!grid;}};
   }
   return {mount,apply,exported,parse};
 })();

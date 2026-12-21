@@ -109,7 +109,7 @@ function makeSpellView(T,scene,surfaceAt,material,camera){
   const chevron=strip(1,v=>-Math.abs(v)*.82);
   const facing=new T.Mesh(chevron,material("#ffe6a1",.98));
   facing.scale.set(.57,1,.43);scene.add(facing,lock);
-  const show=(s,p,prey,atlas)=>{
+  const show=(s,p,prey,atlas,sockets)=>{
     const ready=!atlas&&s.fallenAt==null;
     preview(ready&&s.aim,p);
     facing.visible=ready&&!s.aim;lock.visible=ready&&!!prey;
@@ -122,7 +122,8 @@ function makeSpellView(T,scene,surfaceAt,material,camera){
       lock.material.uniforms.charge.value=1-Math.min(1,p.shotCd/(p.swing?.period||1));
       lock.material.uniforms.heat.value=prey.heat>0?1:0;
     }
-    elements.draw(atlas?[]:s.effects,atlas?null:s);
+    const frame=atlas?null:sockets.project(s);
+    elements.draw(frame?.effects||[],frame);
   };
   return Object.assign(show,{bind:elements.bind,render:elements.render,
     preload(renderer){

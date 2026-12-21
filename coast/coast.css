@@ -108,4 +108,6 @@ kbd { font: 600 10px/1.35 Consolas, monospace; color: #f3e9cc; }
 
 #joystick { display: none; position: absolute; width: 66px; height: 66px; transform: translate(-50%, -50%); border: 1px solid var(--brass); border-radius: 50%; background: #172f345c; }
 #joystick i { position: absolute; left: calc(50% - 9px); top: calc(50% - 9px); width: 18px; height: 18px; border-radius: 50%; background: #ebd7a0b8; }
-#loading { position: absolute; inset: 0; display: grid; place-content: center; background: var(--sea); color: var(--brass); z-index: 8; }
+/* Let the compositor rasterize the real controls while the scene loads.
+   A fully opaque cover defers their first paint until the prologue closes. */
+#loading { position: absolute; inset: 0; display: grid; place-content: center; background: var(--sea); background: color-mix(in srgb, var(--sea) 99.5%, transparent); color: var(--brass); z-index: 8; }

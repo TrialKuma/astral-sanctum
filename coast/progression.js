@@ -5,7 +5,6 @@
 const GrandeProgression=(()=>{
   const positive=n=>Math.max(0,Math.min(1e9,Math.trunc(Number(n))||0));
   const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-  const f=()=>GrandeData.formulas;
   const money={alloy:"星纹锻材",scroll:"术式残卷",
     fire:"火共鸣晶髓",ice:"冰共鸣晶髓",earth:"土共鸣晶髓",wind:"风共鸣晶髓",dark:"暗共鸣晶髓"};
   // This journal uses the northern forge and its local scrolls. The same
@@ -13,19 +12,19 @@ const GrandeProgression=(()=>{
   if(!globalThis.GrandeWorld&&globalThis.Grande?.region?.id==="north-ebisdo"){
     money.alloy="高阶武器改造核心";money.scroll="深海术式残卷";
   }
-  function coreColor(a){
+  function coreColor(a,Rift){
     if(a.elite&&a.coreSlot!=null)return Rift.palette[a.coreSlot];
     return Rift.skills[a.unlockSkill]?.cost[0]||(Rift.palette.includes(a.element)?a.element:Rift.palette[a.materialIndex||0]);
   }
   // Several former elite stops now share one encounter. GM previews and
   // pickups use the same number of complete material sets.
-  function eliteMaterials(a){
-    const cfg=f(),sets=a.materialSets??1;
+  function eliteMaterials(a,Rift,cfg){
+    const sets=a.materialSets??1;
     return a.eliteReward==="metal"?{alloy:cfg.eliteMetal*sets}:
-      {color:coreColor(a),cores:cfg.coreDrop*sets,scroll:cfg.eliteScroll*sets};
+      {color:coreColor(a,Rift),cores:cfg.coreDrop*sets,scroll:cfg.eliteScroll*sets};
   }
-  function eliteLabel(a,short=false){
-    const {alloy,color,cores,scroll}=eliteMaterials(a);
+  function eliteLabel(a,short=false,Rift=globalThis.Rift,cfg=globalThis.Grande.tables.formulas){
+    const {alloy,color,cores,scroll}=eliteMaterials(a,Rift,cfg);
     if(alloy!==undefined)return short?"锻材":money.alloy+" × "+alloy;
     return short?Rift.elements[color]+"晶髓 · 残卷":money[color]+" × "+cores+" · "+money.scroll+" × "+scroll;
   }
@@ -38,7 +37,7 @@ const GrandeProgression=(()=>{
     return:"施放后返还 "+n+" 颗首色元素珠。",exploit:"命中已击溃的目标时，伤害提高 "+n+"%。",
     weakBreak:"命中弱点时，击溃力提高 "+n+"%。",sunder:"这张卡的暴击率提高 "+n+"%。",quick:"这张卡的施法后摇缩短 "+n+"%。"
   })[k];
-  function passiveInfo(p){
+  function passiveInfo(p,Rift){
     if(!p)return null;
     const c=Rift.elements[p.color],n=p.amount;
     const [name,description]={
@@ -47,15 +46,15 @@ const GrandeProgression=(()=>{
       prism:["虹珠回响 "+n+"%","消耗元素珠时有 "+n+"% 概率返还等量万能虹珠。"],
       burst:["破防涌珠 +"+n,"将目标击溃时立刻抽取 "+n+" 颗元素珠。"]
     }[p.id];
-    const bonus=p.bonus?passiveInfo(p.bonus):null;
+    const bonus=p.bonus?passiveInfo(p.bonus,Rift):null;
     return {...p,name,description:description+(bonus?"\n"+bonus.name+"　"+bonus.description:"")};
   }
-  function dayKey(now=Date.now()){
+  function dayKey(now=CoastPlatform.browser.now(),cfg=globalThis.Grande.tables.formulas){
     const d=new Date(now);
-    if(d.getHours()<f().resetHour)d.setDate(d.getDate()-1);
+    if(d.getHours()<cfg.resetHour)d.setDate(d.getDate()-1);
     return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate();
   }
-  function gear(s,slot){
+  function gear(s,slot,Grande=globalThis.Grande){
     const row=Grande.weapons[slot]?.[8];
     if(!row)return null;
     const bank=s.forge?.[row.id]||{},stars={},perks={},traits=[];
@@ -69,19 +68,37 @@ const GrandeProgression=(()=>{
     }
     return {id:row.id,row,stars,perks,traits};
   }
-  function card(s,i,sk=Rift.skills[i],weapon=s.weapon,level=s.cards?.[sk?.id]?.level){
+  function card(s,i,sk=Rift.skills[i],weapon=s.weapon,level=s.cards?.[sk?.id]?.level,hero=globalThis.Grande){
     if(!sk?.id||!sk.extras)return sk;
     const rec=s.cards?.[sk.id],lv=Math.min(sk.maxLevel,positive(level)||1),extra={};
     for(const e of sk.extras)if(rec?.lit?.[e.id])extra[e.id]=e.value;
-    const reduction=gear(s,weapon)?.perks.recovery||0;
+    const reduction=gear(s,weapon,hero)?.perks.recovery||0;
     const levelPercent=CoastTables.skillScale[lv-1];
     return {...sk,level:lv,levelPercent,extra,
       baseDamage:sk.baseDamage*levelPercent/100,breakPower:sk.breakPower*levelPercent/100,
       critChanceBonus:(sk.critChanceBonus||0)+(extra.sunder||0),
       recovery:sk.recovery*(1-(extra.quick||0)/100)*(1-reduction/100)};
   }
+  function countCast(progress,token){
+    if(!token||token.counted||!token.paid)return;
+    token.counted=true;
+    const a=token.card,rec=progress[a.id];
+    if(!rec)return;
+    let changed=false;
+    for(const e of a.extras){
+      if(rec.lit[e.id]||a.level<e.level)continue;
+      rec.casts[e.id]=Math.min(e.required,positive(rec.casts[e.id])+1);
+      changed=true;
+    }
+    return changed;
+  }
   function create(ctx){
     const {state:s,saved,trial,save,stats,ownsWeapon,weapons,enqueue,draw,zone,news,fx,resetMob,canTravel,clearSpells,endEncounters,invalidate}=ctx;
+    // These references belong to this career, even when the HUD changes heroes.
+    const {runtime:{campaign:Grande,rift:Rift,world:Coast},platform}=ctx;
+    const f=()=>Grande.tables.formulas;
+    const currentCard=(i,sk=Rift.skills[i],weapon=s.weapon,level)=>card(s,i,sk,weapon,level,Grande);
+    const sites=s.mobs.filter(m=>!m.member&&!m.eventMob);
     const p=s.player;
     const mats=s.materials=Object.fromEntries(Object.keys(money).map(k=>[k,positive(saved.materials?.[k])]));
     const marks=s.imprints={},progress=s.cards={};
@@ -111,16 +128,16 @@ const GrandeProgression=(()=>{
     const pay=offer=>{for(const c of offer.costs)mats[c.id]-=c.need;};
     function cardInfo(i){
       if(!valid(i))return null;
-      const a=card(s,i),rec=progress[a.id],known=!!s.unlockedSkills[i];
+      const a=currentCard(i),rec=progress[a.id],known=!!s.unlockedSkills[i];
       const here=zone();
-      const ritual=Coast.sites.find(v=>v.home===here&&v.unlockSkill===i)||Coast.sites.find(v=>v.unlockSkill===i);
+      const ritual=sites.find(m=>m.site.home===here&&m.site.unlockSkill===i)?.site||sites.find(m=>m.site.unlockSkill===i)?.site;
       const source=ritual?ritual.name:"初始术式";
       const up=costs([["scroll",f().scrollBase+f().scrollStep*(a.level-1)],[a.cost[0],f().coreBase+f().coreStep*(a.level-1)]]);
       if(!known||a.level>=a.maxLevel)up.ready=false;
       return {id:a.id,level:a.level,maxLevel:a.maxLevel,levelPercent:a.levelPercent,known,canResonate:!!marks[a.id]&&!known,source,
         ...Rift.cardTotals(stats(),a),
         attack:a.baseDamage,breakPower:a.breakPower,shock:!!a.shock,stars:a.stars,description:a.description,upgrade:up,
-        passive:passiveInfo(a.passive),extras:a.extras.map(e=>({...e,name:extraNames[e.id],description:extraText(e.id,e.value),
+        passive:passiveInfo(a.passive,Rift),extras:a.extras.map(e=>({...e,name:extraNames[e.id],description:extraText(e.id,e.value),
           active:!!rec.lit[e.id],progress:Math.min(e.required,rec.casts[e.id]||0)}))};
     }
     function resonate(i){
@@ -139,9 +156,9 @@ const GrandeProgression=(()=>{
     }
     function upgradePreview(i){
       if(!valid(i))return null;
-      const current=card(s,i);
+      const current=currentCard(i);
       if(current.level>=current.maxLevel)return null;
-      const next=card(s,i,Rift.skills[i],s.weapon,current.level+1);
+      const next=currentCard(i,Rift.skills[i],s.weapon,current.level+1);
       const sheet=stats();
       const numbers=sk=>({
         attack:sk.baseDamage,breakPower:sk.breakPower,levelPercent:sk.levelPercent,...Rift.cardTotals(sheet,sk),
@@ -154,7 +171,7 @@ const GrandeProgression=(()=>{
     const nearForge=()=>Coast.forges.find(a=>dist(a,p)<=f().forgeRadius);
     function gearInfo(slot){
       if(!Object.hasOwn(weapons,slot))return null;
-      const w=weapons[slot],v=gear(s,slot),{row,stars,traits}=v,owned=ownsWeapon(slot);
+      const w=weapons[slot],v=gear(s,slot,Grande),{row,stars,traits}=v,owned=ownsWeapon(slot);
       const atForge=!!nearForge()&&!inCombat()&&!s.travel;
       const modify=costs([[row.cost,row.costQty]]);
       modify.ready&&=atForge&&owned&&
@@ -205,19 +222,11 @@ const GrandeProgression=(()=>{
     }
     function refund(sk){
       for(let j=0;j<(sk.extra.return||0);j++)enqueue(sk.cost[0]);
-      if(passives("prism").some(b=>Math.random()<b.amount/100))for(let j=0;j<sk.cost.length;j++)enqueue("prism","refund");
+      if(passives("prism").some(b=>platform.random()<b.amount/100))for(let j=0;j<sk.cost.length;j++)enqueue("prism","refund");
     }
     let pending=Rift.order.some(i=>progress[Rift.skills[i].id].level>1);
     function recordCast(token){
-      if(!token||token.counted||!token.paid)return;
-      token.counted=true;
-      const a=token.card,rec=progress[a.id];
-      if(!rec)return;
-      for(const e of a.extras){
-        if(rec.lit[e.id]||a.level<e.level)continue;
-        rec.casts[e.id]=Math.min(e.required,positive(rec.casts[e.id])+1);
-        if(rec.casts[e.id]>=e.required)pending=true;
-      }
+      if(countCast(progress,token))pending=true;
     }
     function awaken(){
       if(!pending||inCombat())return;
@@ -232,7 +241,7 @@ const GrandeProgression=(()=>{
         }
       }
     }
-    const validSite=new Map(Coast.sites.map(a=>[a.id,a]));
+    const validSite=new Map(sites.map(m=>[m.site.id,m]));
     let serial=0;
     function addDrop(source,kind,home,x,z,items,imprint){
       if(!Object.keys(items).length&&!imprint)return;
@@ -242,11 +251,11 @@ const GrandeProgression=(()=>{
       const a=m.site,cfg=f();
       if(!a.isBoss&&!a.leader&&!a.elite)return;
       const i=a.unlockSkill,sk=Rift.skills[i],mark=sk&&!s.unlockedSkills[i]?sk.id:null;
-      const elite=a.elite?eliteMaterials(a):null;
+      const elite=a.elite?eliteMaterials(a,Rift,cfg):null;
       const islandBoss=["grove-gate","keeper-23","skipper-29","warden-32"].includes(a.id);
       const mult=a.id==="warden-32"?3:islandBoss?2:1;
       const bundles=elite?.alloy!==undefined?[["metal",{alloy:elite.alloy}]]:
-        [["core",{[elite?.color??coreColor(a)]:(elite?.cores??cfg.coreDrop)*mult},mark],["scroll",{scroll:(elite?.scroll??cfg.lordScroll)*mult}]];
+        [["core",{[elite?.color??coreColor(a,Rift)]:(elite?.cores??cfg.coreDrop)*mult},mark],["scroll",{scroll:(elite?.scroll??cfg.lordScroll)*mult}]];
       if(a.leader||a.isBoss){
         const items={alloy:cfg.metalDrop*mult};
         bundles.push(["metal",items]);
@@ -262,7 +271,7 @@ const GrandeProgression=(()=>{
       if(!Array.isArray(list))return;
       for(const d of list){
         if(!d||!["core","scroll","metal"].includes(d.kind))continue;
-        const site=validSite.get(d.source);
+        const site=validSite.get(d.source)?.site;
         if(!site){
           // Retired elites have no position to restore their uncollected
           // drops to. Settle only materials backed by a recorded clear.
@@ -295,7 +304,7 @@ const GrandeProgression=(()=>{
       return true;
     }
     function refreshDay(force=false){
-      const day=dayKey();
+      const day=dayKey(platform.now(),f());
       if(!force&&day===s.day)return false;
       s.day=day;
       for(const m of s.mobs){
@@ -312,7 +321,8 @@ const GrandeProgression=(()=>{
       invalidate();s.orbSerial++;s.aim=null;
       for(const m of s.mobs){
         if(m.eventMob)continue;
-        const a=validSite.get(m.site.id);
+        // Refresh counts come from the current table. Skill rewards stay hero-local.
+        const a=Coast.bySite.get(m.site.id);
         m.site.charges=a.charges;
         m.remaining=Math.max(0,a.charges-m.used);
         if(!m.remaining)m.dead=true;
@@ -338,15 +348,17 @@ const GrandeProgression=(()=>{
       if(s.travel.remaining>1e-9)return;
       const prior=zone();
       s.travel=null;
-      s.manual={x:0,z:0};p.x=a.x;p.z=a.z;
+      s.manual={x:0,z:0};
+      let destination=a;
       // Keep the crystal beside the player and avoid the nearest wall.
       for(const [dx,dz] of [[-1.59,.43],[1.59,-.43],[.43,1.59],[-.43,-1.59]]){
         const x=a.x+dx,z=a.z+dz;
         if(!Coast.walkable(x,z,true))continue;
         if(Coast.clear&&!Coast.clear(a,{x,z}))continue;
         if(a.home==="guild"&&globalThis.GrandeCity?.clear&&!GrandeCity.clear(a.x-Grande.guildX,a.z,x-Grande.guildX,z))continue;
-        p.x=x;p.z=z;break;
+        destination={x,z};break;
       }
+      ctx.relocate(destination.x,destination.z);
       clearSpells();endEncounters();s.shots=[];
       p.inv=1;p.moving=false;
       if(prior!==a.home)starter();
@@ -402,8 +414,14 @@ const GrandeProgression=(()=>{
     }
     if(!ctx.switching&&!saved.handoff)entered(zone());
     const api={cardInfo,gearInfo,upgradeCard,upgradePreview,resonate,modifyWeapon,nearForge,inCombat,canTeleport,teleport,
-      activeSkill:i=>card(s,i),refreshDaily:()=>refreshDay()};
+      nextSkillSite(home){
+        for(const i of Rift.order.slice(1)){
+          const target=sites.find(({site:a})=>a.home===home&&a.unlockSkill===i&&!s.defeated[a.id]);
+          if(target)return target.site;
+        }
+      },
+      activeSkill:i=>currentCard(i),refreshDaily:()=>refreshDay()};
     return {api,snapshot,scatter,collect,step,travel,entered,reconcile,refreshDay,drawWeight,refund,onBreak,recordCast,inCombat};
   }
-  return {create,gear,card,dayKey,money,eliteLabel};
+  return {create,gear,card,dayKey,money,eliteLabel,countCast};
 })();

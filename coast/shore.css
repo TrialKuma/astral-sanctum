@@ -40,9 +40,16 @@
  -webkit-text-stroke:2.4px #ffd05d;paint-order:stroke fill;
  text-shadow:0 0 2px #3c2106,0 1px 3px #150d04,0 2px 5px #071420;
 }
-#numbers .travelling-bead.prism{background:conic-gradient(#ff9b93,#ffe066,#81ffd0,#80cdff,#d0a3ff,#ff9b93)}
-#numbers .travelling-bead{width:16px;height:16px;border-radius:50%;box-shadow:0 0 6px 2px var(--ink),0 0 14px var(--ink);border:1px solid #fff6dc;
- background:radial-gradient(circle at 31% 25%,white 9%,var(--ink) 38%,#203856 89%)}
+/* 16px core plus the original 20px glow on each side. Only the composite
+   transform changes during flight, including the first drop of each colour. */
+#numbers .travelling-bead{width:56px;height:56px;will-change:transform,opacity;
+ background:url("./assets/ui/orb-trail.webp") var(--flight-x,0%) center/700% 100% no-repeat}
+.travelling-bead[data-element=ice]{--flight-x:16.6667%}
+.travelling-bead[data-element=wind]{--flight-x:33.3333%}
+.travelling-bead[data-element=earth]{--flight-x:50%}
+.travelling-bead[data-element=dark]{--flight-x:66.6667%}
+.travelling-bead[data-element=light]{--flight-x:83.3333%}
+.travelling-bead[data-element=prism]{--flight-x:100%}
 /* The local viewport is the source of truth for stage size, labels and gestures. */
 body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7%,#183f48,#071e2b 48%,#03101b 94%)}
 #app{position:relative;width:min(100vw,56.25dvh);height:100dvh;container:stage / size;box-shadow:0 0 0 1px #a8c1ae44,0 0 64px #010d14}

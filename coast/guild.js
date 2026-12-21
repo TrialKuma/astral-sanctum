@@ -692,7 +692,7 @@ function makeGuild(){
       });
     }
     let lastColumn,lastRow,lastScale,atlasLoaded=false;
-    return (s,atlas,dt,hx=23,hz=24,focus,observation)=>{
+    return (s,atlas,dt,hx=23,hz=24,focus,observation,inFrame)=>{
       const p=s.player,centre=observation||(atlas&&focus?focus:p),x=centre.x-origin,z=centre.z;
       world.visible=atlas?(!s.localAtlas||s.localZone==="guild"):Math.abs(x)<plan.rx+hx+67&&Math.abs(z)<plan.rz+hz+67;
       if(!world.visible)return;
@@ -731,7 +731,7 @@ function makeGuild(){
         // disappear at the threshold. The counter stays in the same position.
         interior.visible=nearby;
       }
-      buildings.update(x,z,hx,hz,atlas,inside&&!!interior);
+      buildings.update(x,z,hx,hz,atlas,inside&&!!interior,s.time,inFrame);
       if(atlas)return pending;
       if(!pulse)streetLife();
       for(const b of pieces)b.part.visible=Math.abs(b.x-x)<hx+b.r+6&&Math.abs(b.z-z)<hz+b.r+9;

@@ -678,9 +678,10 @@ globalThis.GrandeRegion = (() => {
     const attack=b.strength+(magic?(m.hp>m.maxHp*.5?2:6)+(b.mist?3:0):0)+(b.fragile?4:0);
     m.warn=b.cast=null;m.windup=0;m.step++;
     b.hitAt=state.time;b.last=key;
-    const roundSize=b.stage===4?3:b.stage>=2?2:1;
+    // The giant uses its own cast clock. A faster walk after a fracture
+    // should not make its last phase a chain of near-simultaneous hits.
     m.cd=key==="split"?1.41*factor(m.site,"heavyCd"):
-      (m.step%roundSize===0?1.07/b.speed:.33)*factor(m.site,"interval");
+      Math.max(.1,m.site.interval*.8/(1+.04*b.stage));
     const grounded=w.radius>0&&c.dist(p,w)<=w.radius&&clear(m.x-x0,m.z-z0,p.x-x0,p.z-z0);
     if(w.radius&&key!=="mine")pulse(w,c,w.radius,magic?violet:ochre);
     switch(key){
@@ -703,7 +704,7 @@ globalThis.GrandeRegion = (() => {
         c.hurt(power,null,m);
         if(!m.aggressive||p.hp>=before)break;
         if(!magic)b.resonance=min(5,b.resonance+1);
-        if(key==="fist"&&Math.random()<.5||key==="mute"&&Math.random()<.2*k)lockout(m,c,key);
+        if(key==="fist"&&c.random()<.5||key==="mute"&&c.random()<.2*k)lockout(m,c,key);
         if(key==="split")p.shotCd=max(p.shotCd,.52);
       }
     }

@@ -171,7 +171,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     if (orb) {
       ok=gm.addOrb(orb); text=ok?(orb==="prism"?"虹":Rift.elements[orb])+"珠 +1。":"珠槽已满。";
     } else if (step) {
-      g.state.running=false;
+      g.setRunning(false);
       gm.advance(Number(step)); text="战斗已推进 "+step+" 秒。";
     } else if (enemy) {
       ok=gm.encounter(by("gm-enemy").value,enemy);
@@ -192,7 +192,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     refresh();
   });
   by("gm-clock").onclick=()=>{
-    current().state.running=!current().state.running;
+    current().setRunning(!current().state.running);
     invalidate(); refresh();
   };
   by("gm-close").onclick=by("gm-resume").onclick=resume;

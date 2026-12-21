@@ -4,7 +4,7 @@ const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const base=path.join(__dirname,"..","coast");
 const c={URLSearchParams,location:{search:"?hero=ric&kit=dual&run=frontier"}};
 c.window=c;vm.createContext(c);
-for(const file of ["config/tables-data","config/table-codec","meridian/plan","meridian/court","grande","guild-kit","guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression","hunt","prologue"]){
+for(const file of ["platform","config/tables-data","config/table-codec","meridian/plan","meridian/court","grande","guild-kit","guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs"),"prologue"]){
   vm.runInContext(fs.readFileSync(path.join(base,file+".js"),"utf8"),c,{filename:file+".js"});
 }
 const {Grande,Coast,Prologue,GrandeCity}=vm.runInContext("({Grande,Coast,Prologue,GrandeCity})",c);

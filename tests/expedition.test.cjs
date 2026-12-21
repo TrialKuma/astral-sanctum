@@ -17,7 +17,7 @@ function loadExpedition() {
   });
   context.window = context;
   vm.runInContext("Math.random=()=>rand()",context);
-  for (const file of ["spells","chart","tuning","hunt"]) {
+  for (const file of ["platform","spells","chart","tuning",...require("./helpers/engine.cjs")]) {
     vm.runInContext(readFileSync(path.join(__dirname,"../coast",file+".js"),"utf8"),context,{filename:file});
   }
   const {create,coast,tuning,cards}=vm.runInContext(

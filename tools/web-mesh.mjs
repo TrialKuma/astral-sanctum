@@ -1,7 +1,58 @@
-// Derive a transient first-view mesh from the original tier. Do not weld UV
-// seams, reskin, change the bones, or bake a posed copy. The exact geometry
-// replaces this LOD after the player can already move.
+// Derive a travel mesh from the chosen tier. Keep the UV seams, skeleton
+// and animation channels so the close-up can reuse the current pose.
 import {MeshoptSimplifier as simplify} from "meshoptimizer";
+
+// Reorder an authored creature so its existing distance mesh is a prefix
+// of the close-up. The second file only needs the missing vertex records
+// and the full triangle list. UVs, joint ids and weights stay byte-exact.
+export function splitHide(asset){
+  const {count,full,mesh,coat,paint}=asset,source=Buffer.from(mesh,"base64");
+  const index=new Uint16Array(source.buffer,source.byteOffset+count*16);
+  if(count>=65536||full%3||index.length<=full||index.length%3)throw Error("Invalid creature topology");
+  const far=index.subarray(full),remap=new Int32Array(count).fill(-1);
+  const vertices=Buffer.alloc(count*16);
+  let n=0;
+  function move(i){
+    if(i>=count)throw Error("Invalid creature vertex");
+    if(remap[i]!==-1)return remap[i];
+    source.copy(vertices,n*16,i*16,i*16+16);
+    return remap[i]=n++;
+  }
+  const travel=Uint16Array.from(far,move),prefix=n;
+  const near=Uint16Array.from(index.subarray(0,full),move);
+  // Preserve the shading of the original full surface. Recalculating the
+  // normals from the distance triangles would flatten faces and shells.
+  const coords=new Int16Array(source.buffer,source.byteOffset,count*8);
+  let radius=0,height=0;
+  for(let j=0;j<count*8;j+=8){
+    radius=Math.max(radius,Math.hypot(coords[j],coords[j+2])/8192);
+    height=Math.max(height,coords[j+1]/8192);
+  }
+  const normals=new Float32Array(prefix*3);
+  for(let j=0;j<full;j+=3){
+    const a=index[j]*8,b=index[j+1]*8,c=index[j+2]*8;
+    const x=coords[b]-coords[a],y=coords[b+1]-coords[a+1],z=coords[b+2]-coords[a+2];
+    const u=coords[c]-coords[a],v=coords[c+1]-coords[a+1],w=coords[c+2]-coords[a+2];
+    for(let k=j;k<j+3;k++){
+      const i=near[k]*3;
+      if(i>=normals.length)continue;
+      normals[i]+=y*w-z*v;
+      normals[i+1]+=z*u-x*w;
+      normals[i+2]+=x*v-y*u;
+    }
+  }
+  const snorm=new Int8Array(normals.length);
+  for(let i=0;i<normals.length;i+=3){
+    const len=Math.hypot(normals[i],normals[i+1],normals[i+2])||1;
+    for(let j=i;j<i+3;j++)snorm[j]=Math.round(normals[j]*127/len);
+  }
+  const pack=(a,b,list)=>Buffer.concat([vertices.subarray(a*16,b*16),Buffer.from(list.buffer)]).toString("base64");
+  return {
+    bounds:[Math.ceil(radius*100)/100,Math.ceil(height*100)/100],
+    field:{count:prefix,full:travel.length,mesh:pack(0,prefix,travel),coat,paint,normals:Buffer.from(snorm.buffer).toString("base64")},
+    detail:{count:n,full:near.length,mesh:pack(prefix,n,near)}
+  };
+}
 
 const typed={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array};
 const lanes={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};

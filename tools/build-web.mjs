@@ -8,7 +8,7 @@ import {fileURLToPath} from "node:url";
 import {gzipSync} from "node:zlib";
 import sharp from "sharp";
 import {transformSync} from "esbuild";
-import {firstMesh} from "./web-mesh.mjs";
+import {firstMesh,splitHide} from "./web-mesh.mjs";
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
 const out=join(root,"web-dist");
@@ -19,8 +19,19 @@ const signature="astral-sanctum web export\n";
 const tracked=existsSync(join(root,".git"))?new Set(execFileSync("git",["ls-files","-z"],{
   cwd:root,encoding:"utf8"
 }).split("\0")):null;
+// Standalone pages run classic scripts directly. Include their declared runtime
+// modules in local builds even before staging, but never scan untracked art.
+const pages=readdirSync(root).filter(f=>f.endsWith(".html")&&f!=="index.html"&&(!tracked||tracked.has(f)));
+// These GM resources are requested on demand, including in local builds before staging.
+const standalone=new Set(["coast/config/table-sheet.js","coast/table-grid.js","coast/table-grid.css"]);
+for(const page of pages){
+  const source=readFileSync(join(root,page),"utf8");
+  for(const [,file] of source.matchAll(/<script\b[^>]*?\bsrc=["']\.\/(coast\/(?:core\/|controllers\/)?[\w-]+\.js)(?:\?[^"']*)?["']/g)){
+    standalone.add(file);
+  }
+}
 function shipped(file){
-  if(tracked)return tracked.has(file)||file==="coast/delivery.js";
+  if(tracked)return tracked.has(file)||file==="coast/delivery.js"||standalone.has(file);
   return !file.includes("/concepts/")||/\/north-ebisdo\/concepts\/(broker|envoy)\.webp$/.test(file);
 }
 if(existsSync(out)){
@@ -37,10 +48,14 @@ for(const dir of ["vendor","coast","demo-rift","demo-sanctum","tables"]){
     return !stat.isSymbolicLink()&&!file.split("/").some(p=>p.startsWith("."))&&(stat.isDirectory()||shipped(file));
   }});
 }
-for(const file of readdirSync(root).filter(f=>f.endsWith(".html")&&f!=="index.html"&&shipped(f))){
-  cpSync(join(root,file),join(out,file));
+for(const page of pages){
+  const source=readFileSync(join(root,page),"utf8");
+  for(const [,file] of source.matchAll(/<(?:script\b[^>]*?\bsrc|link\b[^>]*?\bhref)=["']\.\/([^?"']+)(?:\?[^"']*)?["']/g)){
+    if(!existsSync(join(out,file)))throw Error(page+" needs missing web asset "+file);
+  }
+  cpSync(join(root,page),join(out,page));
 }
-const catalog={models:{},music:{},hides:{}};
+const catalog={models:{},music:{},hides:{},hideBounds:{}};
 const read=file=>readFileSync(join(root,file),"utf8");
 function emit(id,ext,bytes){
   const digest=createHash("sha256").update(bytes).digest("hex").slice(0,20);
@@ -57,7 +72,7 @@ for(const [name,edge] of [["grande-abilities",544],["collection/haart-skills",27
   catalog.hud[name]=emit(name,"webp",await sheet.clone().resize(edge).webp({quality:89}).toBuffer());
   catalog.dense[name]=emit(name,"webp",await sheet.resize(edge*1.5).webp({quality:88}).toBuffer());
 }
-for(const name of ["grande-gear","collection/haart-gear"]){
+for(const name of ["grande-gear","collection/haart-gear","ui/orb-faces","ui/orb-trail"]){
   catalog.hud[name]=catalog.dense[name]=emit(name,"webp",readFileSync(join(root,"coast/assets/"+name+".webp")));
 }
 // These are shader data, including independent alpha channels. Only use
@@ -195,6 +210,8 @@ async function buildModel(id){
   if(glb.length!==glb.readUInt32LE(8))throw Error("Truncated GLB "+id);
   const doc=JSON.parse(glb.toString("utf8",20,20+size)),bin=glb.subarray(28+size);
   const terrain=["isles","harbor","harbor-field"].includes(id);
+  const player=/^(knibbs|ric|haart|tide)(-|$)/.test(id);
+  if(player)doc.asset.extras={...doc.asset.extras,playerPack:id};
   if(terrain)terrainOnly(doc,id);
   // Both geometry levels reuse the same small mip. A second, intermediate
   // set of textures in the geometry upgrade would never be displayed.
@@ -211,6 +228,14 @@ async function buildModel(id){
     maps.set(img.bufferView,preview);
     img.mimeType="image/webp";
     img.extras={...img.extras,originalMap:url};
+    if(player){
+      // An atlas mapped to an entire person needs more texels than the
+      // projected face. Supply a middle mip for travel, never upscale it.
+      const edge=id.startsWith("tide-")||id.includes("grips")?384:id.endsWith("-field")?640:896;
+      const mid=await sharp(source).resize({width:edge,height:edge,fit:"inside",withoutEnlargement:true})
+        .webp({quality:91}).toBuffer();
+      if(mid.length<source.length*.8)img.extras.fieldMap=emit("field", "webp",mid);
+    }
   }
   const first=await firstMesh(id,doc,bin);
   const base=pack(doc,bin,false);
@@ -219,7 +244,8 @@ async function buildModel(id){
     if(quick.bytes<base.bytes*.84){
       base.first=quick;
       // The only non-terrain LODs are party members and their equipment.
-      if(!terrain)base.standby=true;
+      if(player)base.player=true;
+      if(terrain)base.scenery=true;
     }
   }
   catalog.models[id]=base;
@@ -319,7 +345,10 @@ for(const file of ["sea-hide","guild-hide"]){
   for(const line of source.split(/\r?\n/)){
     if(!line.startsWith("TideFauna.install("))continue;
     const [kind,asset]=JSON.parse("["+line.slice(18,-2)+"]");
-    catalog.hides[kind]=emit("skin-"+kind,"json",JSON.stringify(asset));count++;
+    const {field,detail,bounds}=splitHide(asset);
+    catalog.hideBounds[kind]=bounds;
+    field.near=emit("close-"+kind,"json",JSON.stringify(detail));
+    catalog.hides[kind]=emit("skin-"+kind,"json",JSON.stringify(field));count++;
   }
   if(!count)throw Error("No creature skins in "+file);
 }

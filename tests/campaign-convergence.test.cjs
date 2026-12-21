@@ -2,53 +2,7 @@
 
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
-
-const root=path.resolve(__dirname,"..");
-const scripts=new Map();
-
-function boot({hero="",run="",kit="",storage=new Map(),seed=42}={}){
-  const math=Object.create(Math);
-  math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const params=new URLSearchParams();
-  if(hero)params.set("hero",hero);
-  if(run)params.set("run",run);
-  if(kit)params.set("kit",kit);
-  const search=params.toString()?"?"+params.toString():"";
-  const navigated=[];
-  const location={
-    search,
-    href:"https://example.test/index.html"+search,
-    assign(url){navigated.push(String(url));},
-    replace(url){navigated.push(String(url));}
-  };
-  const c={
-    Math:math,Date,URL,URLSearchParams,location,
-    document:{write(){}},Image:class{},
-    localStorage:{
-      getItem:k=>storage.get(k)??null,
-      setItem:(k,v)=>storage.set(k,String(v)),
-      removeItem:k=>storage.delete(k)
-    }
-  };
-  c.window=c;
-  vm.createContext(c);
-  const order=[
-    "config/tables-data","config/table-codec","world","region-entry",
-    "plorant","north-ebisdo","grande","guild-kit","guild-frontier",
-    "guild-guide","guild","spells","chart","tuning","model",
-    "progression","hunt","insignia","build","prologue"
-  ];
-  for(const id of order){
-    if(!scripts.has(id)){
-      const file=path.join(root,"coast",id+".js");
-      scripts.set(id,new vm.Script(fs.readFileSync(file,"utf8"),{filename:file}));
-    }
-    scripts.get(id).runInContext(c);
-  }
-  const api=vm.runInContext("({Coast,CoastArt,Grande,GrandeWorld,GrandeProgression,CoastTuning,CoastBalance,Expedition,Rift,Prologue})",c);
-  return {...api,storage,navigated,ctx:c};
-}
+const boot=require("./helpers/campaign.cjs");
 
 function advance(g,sec){
   const steps=Math.max(1,Math.round(sec*60));
@@ -465,7 +419,7 @@ test("元素狂热共鸣祭坛与古战试炼碑 / 大型净雾导魔塔独立�
 });
 
 test("击杀后的对白留出结算时间，移动、战斗、操作、领奖期间不抢输入",()=>{
-  const {Expedition,Prologue,ctx:{document}}=boot();
+  const {Expedition,Prologue,CoastStoryView,ctx:{document}}=boot();
   const g=Expedition.create(),s=g.state,nodes=new Map();
   const element=()=>({
     firstChild:{},lastChild:{},dataset:{},classList:{toggle(){},add(){},remove(){}},
@@ -477,7 +431,7 @@ test("击杀后的对白留出结算时间，移动、战斗、操作、领奖�
   };
   document.createElement=element;
   let interruptions=0;
-  const story=Prologue.connect(g,{ground:()=>0,screenPoint:()=>({x:100,y:120})},()=>interruptions++);
+  const story=CoastStoryView.connect(g,{ground:()=>0,screenPoint:()=>({x:100,y:120})},()=>interruptions++);
   for(const z of Prologue.zones)s.story[z.id]=true;
   const tick=(time,occupied=false)=>{s.time=time;story.update(true,occupied);};
   s.running=true;s.defeated["west-pack"]=1;

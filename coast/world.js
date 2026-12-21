@@ -66,10 +66,10 @@ globalThis.GrandeWorld=(()=>{
     return "astral-grande-v7-"+(kit?"preview-"+kit+"-":"")+(run?"play-"+run+"-":"")+"campaign-party";
   }
 
-  function currentHero(run="",kit=""){
+  function currentHero(run="",kit="",platform=CoastPlatform.browser){
     if(kit)return "";
     try{
-      const raw=globalThis.localStorage?.getItem(worldSlot(run,kit));
+      const raw=platform.store.getItem(worldSlot(run,kit));
       if(!raw)return "";
       const data=JSON.parse(raw);
       return ["knibbs","ric","haart"].includes(data?.currentHero)?data.currentHero:"";
@@ -136,12 +136,12 @@ globalThis.GrandeWorld=(()=>{
   // Import area-specific history once. Old linked saves contain copies of
   // the same inventory. Select one ledger, never sum the copies. An old
   // independent visit cannot overwrite a character's main build.
-  function resume(campaign,read,day){
+  function resume(campaign,read,day,platform=CoastPlatform.browser){
     const hero=campaign.hero;
     const wKey=worldSlot(campaign.run,campaign.kit);
     const ledger=campaign.kit?{}:read(wKey);
     let rawHero="";
-    try{rawHero=globalThis.localStorage?.getItem(campaign.storage+"save")||"";}catch{}
+    try{rawHero=platform.store.getItem(campaign.storage+"save")||"";}catch{}
     const primary=read(campaign.storage+"save");
     const externalEdit=!!(rawHero&&(!ledger.campaignLedger||ledger.heroDigests?.[hero]!==hashText(rawHero)));
 
@@ -151,7 +151,7 @@ globalThis.GrandeWorld=(()=>{
       const bag=heroBags[hero]||rec.bag||{};
       return {
         version:9,worldSave:1,campaignLedger:1,
-        day:ledger.day||day,savedAt:ledger.savedAt||Date.now(),
+        day:ledger.day||day,savedAt:ledger.savedAt||platform.now(),
         story:ledger.story||{},defeated:ledger.defeated||{},
         spent:ledger.spent||{},respawn:ledger.respawn||{},
         beacons:ledger.beacons||{},relics:ledger.relics||[],pending:ledger.pending||[],
@@ -181,7 +181,7 @@ globalThis.GrandeWorld=(()=>{
       (primary.version||primary.bag?primary:saves[0]);
     // Very old pre-journal saves still use fractional growth migration.
     if(!chosen.version)return chosen;
-    const merged={...chosen,day,savedAt:Date.now(),learned:[],imprints:{},
+    const merged={...chosen,day,savedAt:platform.now(),learned:[],imprints:{},
       story:{},beacons:{},defeated:{},respawn:{},spent:{},relics:[],pending:[]};
     // One encounter may leave several identical drops. Keep that whole set
     // from the newest copy of its journal, never a second copy from a linked slot.
@@ -211,13 +211,13 @@ globalThis.GrandeWorld=(()=>{
     return merged;
   }
 
-  function write(campaign,storeKey,heroPayload,sharedPayload){
+  function write(campaign,storeKey,heroPayload,sharedPayload,platform=CoastPlatform.browser){
     const heroJson=JSON.stringify(heroPayload);
-    localStorage.setItem(storeKey,heroJson);
+    platform.store.setItem(storeKey,heroJson);
     if(campaign.kit)return;
     const wKey=worldSlot(campaign.run,campaign.kit);
     let prev={};
-    try{prev=JSON.parse(localStorage.getItem(wKey)||"{}")||{};}catch{}
+    try{prev=JSON.parse(platform.store.getItem(wKey)||"{}")||{};}catch{}
     const hero=campaign.hero;
     const heroes={...(prev.heroes||{}),[hero]:{
       learned:heroPayload.learned,imprints:heroPayload.imprints,cards:heroPayload.cards,
@@ -225,6 +225,10 @@ globalThis.GrandeWorld=(()=>{
       orbs:heroPayload.orbs,prismSources:heroPayload.prismSources,suppressed:heroPayload.suppressed,
       weapon:heroPayload.weapon,camp:heroPayload.camp
     }};
+    // Preserve the parked caster without changing the active hero or camp.
+    for(const [id,{owner,record}] of sharedPayload.lateCards||[]){
+      if(owner!==hero&&heroes[owner]?.cards?.[id])heroes[owner].cards[id]=record;
+    }
     const heroBags={...(prev.heroBags||{}),...(sharedPayload.heroBags||{}),[hero]:heroPayload.bag};
     const heroDigests={...(prev.heroDigests||{}),[hero]:hashText(heroJson)};
     const next={
@@ -240,7 +244,7 @@ globalThis.GrandeWorld=(()=>{
       worldTier:heroPayload.worldTier,bestHit:heroPayload.bestHit,firstBreak:heroPayload.firstBreak,
       heroes,heroBags,heroDigests
     };
-    localStorage.setItem(wKey,JSON.stringify(next));
+    platform.store.setItem(wKey,JSON.stringify(next));
   }
 
   function connected(id,origin,hero){

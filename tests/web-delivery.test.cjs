@@ -16,14 +16,96 @@ function fixture(){
   return {entry,blob,model};
 }
 const url="./coast/assets/demo.glb.js?v=12";
+const client=["platform","delivery","packet"].map(source).join("\n")+"\nthis.packet=CoastPacket;";
 function boot(entry,extra){
   const c={location:new URL("https://example.invalid/"),CoastCatalog:{models:{demo:entry}},
     URL,Blob,Uint8Array,DataView,TextDecoder,AbortController,ReadableStream,Response,DecompressionStream,
     console,atob,clearTimeout,setTimeout,requestAnimationFrame:cb=>setImmediate(cb),requestIdleCallback:cb=>setImmediate(cb),...extra};
   c.window=c;
-  vm.runInNewContext(source("delivery")+"\n"+source("packet")+"\nthis.packet=CoastPacket;",c);
+  vm.runInNewContext(client,c);
   return c;
 }
+test("a host without browser globals can stream, retry, cache and paint its own model",async()=>{
+  const c={},writes=new Map(),events=[];
+  vm.runInNewContext(client,c);
+  assert.equal(c.packet,null);
+  const {blob,entry,model}=fixture();
+  const assets={
+    streaming:true,catalog:{models:{demo:entry}},
+    url:src=>({pathname:src.split("?")[0],href:src}),
+    blob:parts=>({size:parts[0].byteLength,bytes:parts[0]}),utf8:bytes=>Buffer.from(bytes).toString(),
+    gunzip:data=>Uint8Array.from(require("node:zlib").gunzipSync(data.bytes)).buffer,
+    register:file=>events.push(file),
+    cache:name=>{
+      assert.ok(["grande-packs-v1","grande-models-v1"].includes(name));
+      return {
+        keys:async()=>[...writes.keys()],
+        match:async key=>writes.has(key)?{blob:()=>writes.get(key)}:null,
+        put:async(key,data)=>writes.set(key,data)
+      };
+    },
+    async request(src,opts,consume){
+      events.push(src);
+      if(events.length===1)throw Error("retry");
+      const parts=[blob.subarray(0,13),blob.subarray(13)];
+      return consume({status:200,ok:true,next:()=>parts.shift()});
+    }
+  };
+  let draw;
+  const platform=c.CoastPlatform.create({assets,now:()=>5100,frame:fn=>{draw=fn;},wait:ms=>events.push(ms)});
+  const delivery=c.createCoastDelivery(platform),read=c.createCoastPacket(platform,delivery);
+  assert.ok(model.equals(await read(url,entry.key)));
+  await new Promise(setImmediate);
+  assert.ok(blob.equals(writes.get(entry.url).bytes));
+  assert.ok(model.equals(await read(url,entry.key)));
+  delivery.firstFrame();delivery.firstFrame();
+  assert.equal(delivery.slow,true);
+  assert.deepEqual(events,[entry.url,300,entry.url]);
+  draw();await delivery.painted;
+  assert.deepEqual(events,[entry.url,300,entry.url,"./entry-worker.js"]);
+});
+test("classic packets resume a dropped connection and revalidate their ETag on the next visit",async()=>{
+  const {entry,model}=fixture(),payload=model.toString("base64");
+  const data=Buffer.from('window.TestGLB="'+payload+'";');
+  const methods=[],etag='"v3"';
+  let saved;
+  const host={
+    CoastCatalog:undefined,
+    setTimeout:(fn,ms)=>setTimeout(fn,ms<1000?0:ms),
+    caches:{
+      async match(src,{cacheName}){
+        assert.equal(cacheName,"grande-models-v1");
+        assert.equal(src,url);
+        return saved?.clone();
+      },
+      async open(name){
+        assert.equal(name,"grande-models-v1");
+        return {async put(src,res){assert.equal(src,url);saved=res;}};
+      }
+    },
+    async fetch(src,options){
+      assert.equal(src,url);
+      methods.push(options.method||"GET");
+      if(options.method==="HEAD"){
+        assert.equal(options.headers["If-None-Match"],etag);
+        return new Response(null,{status:304});
+      }
+      if(!options.headers.Range){
+        return new Response(new ReadableStream({
+          start(controller){controller.enqueue(data.subarray(0,30));},
+          pull(controller){controller.error(new Error("disconnected"));}
+        }),{headers:{ETag:"W/"+etag}});
+      }
+      assert.equal(options.headers.Range,"bytes=30-");
+      return new Response(data.subarray(30),{status:206,
+        headers:{ETag:etag,"Content-Range":"bytes 30-"+(data.length-1)+"/"+data.length}});
+    }
+  };
+  assert.equal(await boot(entry,host).packet(url,entry.key),payload);
+  assert.equal(saved.headers.get("etag"),etag);
+  assert.equal(await boot(entry,host).packet(url,entry.key),payload);
+  assert.deepEqual(methods,["GET","GET","HEAD"]);
+});
 test("web models resume an interrupted transfer and undo both lossless byte filters",async()=>{
   const {blob,entry,model}=fixture(),events=[];
   let n=0;
@@ -52,6 +134,13 @@ test("model cache stores the compressed file, evicts stale data and repairs a br
   }
   assert.equal(cache.size,1);assert.equal(downloads,1);
   assert.ok(blob.equals(Buffer.from(await cache.get(key).arrayBuffer())));
+});
+test("denying CacheStorage access still delivers the compressed pack",async()=>{
+  const {blob,entry,model}=fixture();
+  const w=boot(entry,{fetch:async()=>new Response(blob)});
+  Object.defineProperty(w,"caches",{get(){throw Error("disabled");}});
+  const delivery=w.createCoastDelivery(w.CoastPlatform.browser);
+  assert.ok(model.equals(await delivery.model(url,entry.key)));
 });
 test("unsupported decompression or missing binary uses the original classic packet",async()=>{
   const {model,entry}=fixture(),payload=model.toString("base64");
@@ -103,6 +192,72 @@ test("after a slow opening a new companion still uses the smaller rig before ref
     await w.CoastDelivery.model(url,entry.key,null,false,true);
     assert.deepEqual(requested,[downlink<4?entry.first.url:entry.url,entry.url]);
   }
+});
+function lodAsset(geometry,extras={},map){
+  const o={isMesh:true,geometry,material:{map}};
+  return {scene:{traverse:visit=>visit(o)},parser:{associations:new Map([[o,{meshes:1}],[map,{textures:0}]]),
+    json:{asset:{extras},textures:[{source:0}],images:[{extras:{fieldMap:"medium",originalMap:"large"}}]}}};
+}
+test("running keeps the travel rig and atlas even on fast connections, inspect and return restore both",async()=>{
+  const {entry,blob}=fixture(),requests=[],swaps=[];
+  entry.first={...entry,url:"./packs/hero-first.bin"};entry.player=true;
+  const delivery=boot(entry,{navigator:{connection:{downlink:80}},
+    fetch:async src=>{requests.push(src);return new Response(src===entry.url||src===entry.first.url?blob:src);},
+    createImageBitmap:async data=>({width:(await data.text())==="medium"?640:2048}),
+    CoastGLTFLoader:class{async parseAsync(){return lodAsset({attributes:{position:{count:600}},morphAttributes:{position:[6]}});}}
+  }).CoastDelivery;
+  const field={attributes:{position:{count:100}},morphAttributes:{position:[1]},dispose(){},
+    dispatchEvent(e){swaps.push(e.field);}};
+  const tex={isTexture:true,image:{width:256},dispose(){}};
+  const actor=lodAsset(field,{playerPack:"demo",firstMesh:{id:"demo",changed:[[1,0]]}},tex);
+  delivery.firstFrame();await delivery.model(url,entry.key,null,true);
+  delivery.refine(actor);delivery.focus(actor.scene,72);
+  tex.onUpdate();await delivery.settled;
+  assert.deepEqual(requests,[entry.first.url,"medium"]);
+  assert.equal(tex.image.width,640);
+  const saved=field.attributes,grip=field.morphAttributes;
+  delivery.focus(actor.scene,156);await delivery.settled;
+  assert.equal(tex.image.width,2048);
+  assert.equal(field.attributes.position.count,600);
+  delivery.focus(actor.scene,122);assert.deepEqual(swaps,[false]);
+  delivery.focus(actor.scene,65);
+  assert.equal(field.attributes,saved);assert.equal(field.morphAttributes,grip);
+  assert.equal(tex.image.width,640);
+  // An explicit close-up also works on a small screen. Switching party
+  // members releases the previous hero even if the camera stays close.
+  delivery.focus(actor.scene,82,true);await delivery.settled;
+  delivery.focus({traverse(){}},82,true);
+  assert.deepEqual(swaps,[false,true,false,true]);
+  assert.equal(field.attributes,saved);assert.equal(tex.image.width,640);
+});
+test("an inspect download finishing after zoom-out cannot overwrite the travel mesh",async()=>{
+  const {entry,blob}=fixture();
+  let begin,finish;
+  const started=new Promise(resolve=>{begin=resolve;});
+  const delivery=boot(entry,{fetch:()=>new Promise(resolve=>{finish=resolve;begin();})}).CoastDelivery;
+  let swapped=false;
+  const actor=lodAsset({attributes:{},dispose(){swapped=true;},dispatchEvent(){swapped=true;}},
+    {playerPack:"demo",firstMesh:{id:"demo",changed:[[1,0]]}});
+  delivery.refine(actor);delivery.firstFrame();delivery.focus(actor.scene,200);await started;
+  delivery.focus(actor.scene,60);finish(new Response(blob));await delivery.settled;
+  assert.equal(swapped,false);assert.equal(delivery.revision,0);
+});
+test("two harbour buildings sharing one template select independent detail levels",async()=>{
+  const {entry,blob}=fixture(),requests=[];
+  entry.scenery=true;
+  const travel={},close={};
+  const delivery=boot(entry,{fetch:async src=>{requests.push(src);return new Response(blob);},
+    CoastGLTFLoader:class{async parseAsync(){return lodAsset(close);}}}).CoastDelivery;
+  delivery.refine(lodAsset(travel,{firstMesh:{id:"demo",changed:[[1,0]]}}));
+  const a={geometry:travel,traverse(f){f(this);}},b={...a};
+  delivery.firstFrame();delivery.landmark(a,120);delivery.landmark(b,104);
+  await delivery.settled;assert.deepEqual(requests,[]);
+  delivery.landmark(a,410);await delivery.settled;
+  delivery.landmark(a,360);delivery.landmark(b,92);
+  assert.equal(a.geometry,close);assert.equal(b.geometry,travel);
+  delivery.landmark(a,191);delivery.landmark(b,411);
+  assert.equal(a.geometry,travel);assert.equal(b.geometry,close);
+  assert.deepEqual(requests,[entry.url]);
 });
 test("preparing a reserve hero keeps the compact rig until its first GPU upload",async()=>{
   const {entry,blob}=fixture(),requests=[];

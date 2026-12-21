@@ -4,26 +4,37 @@
 // layer only: dragging the chart over a monster always pans the map.
 const CoastMapPoints=(()=>{
   function tier(site){
+    if(site.challenge)return 4;
     if(site.isBoss||site.leader||site.seal||site.type==="warden")return 3;
     if(site.elite)return 2;
     return site.resource?0:1;
   }
-  function paint(c,x,y,kind,unit){
-    const outline="#10202b",r=[3,3.9,6,8.3][kind]*unit;
+  function paint(c,x,y,kind,unit,hazard=false){
+    const outline="#10202b",r=[3,3.9,6,8.3,9.5][kind]*unit;
     c.save();c.translate(x,y);
     c.strokeStyle=outline;c.lineJoin="round";c.lineWidth=unit*1.65;
-    c.fillStyle=["#e5dcbe","#ed8975","#ffb471","#ffe099"][kind];
+    c.fillStyle=["#e5dcbe","#ed8975","#ffb471","#ffe099","#ff6565"][kind];
     function shape(points){
       c.beginPath();
       for(let i=0;i<points.length;i+=2)c.lineTo(r*points[i],r*points[i+1]);
       c.closePath();c.stroke();c.fill();
     }
     if(kind===0)shape([0,-1,.78,0,0,1,-.78,0]);
-    else if(kind===1){
+    else if(kind===1&&hazard){
+      c.fillStyle="#ff6565";
+      shape([-1.32,1,0,-1.4,1.32,1,0,.38]);
+    }else if(kind===1){
       c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.stroke();c.fill();
     }else if(kind===2){
       shape([-1,-.34,0,-1,1,-.34,1,.17,0,-.37,-1,.17]);
       shape([-1,.5,0,-.07,1,.5,1,1,0,.48,-1,1]);
+    }else if(kind===4){
+      // A horned skull remains distinct from the gold story crown at 12 px.
+      shape([-1,-.97,-.45,-.57,0,-.73,.45,-.57,1,-.97,.76,.2,.43,.42,.35,.86,-.35,.86,-.43,.42,-.76,.2]);
+      c.fillStyle=outline;
+      c.fillRect(-r*.56,-r*.21,r*.4,r*.36);
+      c.fillRect(r*.16,-r*.21,r*.4,r*.36);
+      c.fillRect(-r*.08,r*.55,r*.16,r*.4);
     }else{
       shape([-1,-.54,-.45,-.04,0,-.96,.45,-.04,1,-.54,.72,.66,-.72,.66]);
       c.fillStyle=outline; c.fillRect(-r*.56,r*.28,1.12*r,.14*r);
@@ -51,7 +62,7 @@ const CoastMapPoints=(()=>{
     const c=canvas.getContext("2d");
     c.setTransform(ratio,0,0,ratio,0,0);
     c.clearRect(0,0,width,height);
-    const bands=[[],[],[],[]],s=game.state;
+    const bands=[[],[],[],[],[]],s=game.state;
     const unit=Math.min(1.25,(width<480?.84:1)+.09*(scale-1));
     for(const ev of Coast.worldEvents||[]){
       if(ev.home!==s.localZone)continue;
@@ -68,17 +79,33 @@ const CoastMapPoints=(()=>{
       if(!m)continue;
       const pt=project(m.x,Coast.floor(m.x,m.z)+.3,m.z);
       if(pt.x<0||pt.x>width||pt.y<0||pt.y>height)continue;
-      bands[tier(head.site)].push(pt);
+      bands[tier(head.site)].push({x:pt.x,y:pt.y,hazard:head.site.hazard});
     }
-      // Never move a point into the next street just to fit an icon. Reveal
-      // occluded lower tiers as the player zooms in.
-      for(let k=3;k>=0;k--)for(const pt of bands[k]){
-      const r=[3.6,4.6,7.4,9.6][k]*unit;
+    // A refuge often sits right next to a boss. Compress the two glyphs at
+    // island scale without moving either world anchor or shrinking the button.
+    const majors=bands[3].concat(bands[4]);
+    for(const pin of placed)if(pin.beacon){
+      let nearest=Infinity;
+      for(const pt of majors)nearest=Math.min(nearest,Math.hypot(pin.x-pt.x,pin.y-pt.y));
+      const base=width<=640?15:18;
+      pin.r=Math.max(5,Math.min(base,nearest-10*unit-2));
+      const size=(pin.r/base).toFixed(2);
+      if(pin.beacon.style.getPropertyValue("--pin-scale")!==size)pin.beacon.style.setProperty("--pin-scale",size);
+    }
+    // Never move a point into the next street just to fit an icon. Reveal
+    // occluded lower tiers as the player zooms in.
+    for(let k=bands.length-1;k>=0;k--)for(const pt of bands[k]){
+      const radius=[3.6,4.6,7.4,9.6,10][k];
+      let r=radius*unit;
       // At island scale leave negative space between encounters. Small
       // harvest diamonds fill in as the player zooms down to street level.
-      const gap=1+Math.max(0,2-scale)*[15,8,4,2][k];
-      if(placed.some(v=>(v.x-pt.x)**2+(v.y-pt.y)**2<(r+(v.r??14)+gap)**2))continue;
-      paint(c,pt.x,pt.y,k,unit);
+      const gap=1+Math.max(0,2-scale)*[15,8,4,2,1][k];
+      if(k>=3){
+        for(const pin of placed)if(pin.beacon)r=Math.min(r,Math.hypot(pt.x-pin.x,pt.y-pin.y)-pin.r-1);
+        if(r<4.5)continue;
+      }
+      if(placed.some(v=>!(k>=3&&v.beacon)&&(v.x-pt.x)**2+(v.y-pt.y)**2<(r+(v.r??14)+gap)**2))continue;
+      paint(c,pt.x,pt.y,k,r/radius,pt.hazard);
       placed.push({x:pt.x,y:pt.y,r,w:r});
     }
   }
@@ -289,9 +316,9 @@ function makeMinimap(canvas,view){
       if(!near(a,b))continue;
       const tier=CoastMapPoints.tier(m.site);
       // North rotates with the terrain projection, but crowns stay upright.
-      if(tier>=2){
+      if(tier>=2||m.site.hazard){
         c.save();c.translate(a,b);c.rotate(-yaw);
-        CoastMapPoints.paint(c,0,0,tier,.62);c.restore();
+        CoastMapPoints.paint(c,0,0,tier,.62,m.site.hazard);c.restore();
       }else CoastMapPoints.paint(c,a,b,tier,.58);
     }
     for(const n of Prologue.npcs){

@@ -11,14 +11,14 @@ async function loadKnibbs(decode,field=false) {
   if(online){
     const src=field?"knibbs-field":"knibbs";
     body=CoastPacket("./coast/assets/"+src+".glb.js?v=11b","NavigatorGLB");
-  }else body=knibbsPacket??=new Promise((resolve,reject)=>{
-    const asset=document.createElement("script");
-    asset.src="./coast/assets/"+(field?"knibbs-field.glb.js":"knibbs.glb.js");
-    if(/^https?:$/.test(window.location?.protocol))asset.src+="?v=11b";
-    asset.onload=resolve;
-    asset.onerror=()=>{knibbsPacket=null;reject(new Error("尼布斯模型文件载入失败"));};
-    document.head.append(asset);
-  });
+  }else{
+    const {assets,location}=CoastPlatform.browser;
+    const src="./coast/assets/"+(field?"knibbs-field.glb.js":"knibbs.glb.js");
+    const version=/^https?:$/.test(location?.protocol)?"?v=11b":"";
+    body=knibbsPacket??=assets.script(src+version,{keep:true}).catch(error=>{
+      knibbsPacket=null;throw error;
+    });
+  }
   // Begin loading the two props and gloves alongside the body. Sharing
   // grandeAsset's promises leaves offline previews and the bind step intact.
   if(typeof grandeProps!=="undefined"&&typeof grandeAsset==="function"){
@@ -31,7 +31,7 @@ async function loadKnibbs(decode,field=false) {
 // Both costumes have the same animation channels. Each GLB supplies its
 // own bind pose, ground contacts, gait length, and upper-body clips.
 async function bindCoastRunner(decode,packed,ric) {
-  const T=window.RiftFileThree;
+  const T=globalThis.RiftFileThree;
   const glb=await new CoastGLTFLoader().parseAsync(decode(packed).buffer,"");
   globalThis.CoastDelivery?.refine(glb);
   const {scene:model,animations,parser}=glb;
@@ -160,7 +160,7 @@ async function bindCoastRunner(decode,packed,ric) {
   });
   const handPos=new T.Vector3();
   let last=null,phase=0,running=0,angle=0,stepTime=0;
-  function update(s,elevation=0){
+  function update(s,elevation,sockets){
     const p=s.player, t=s.time;
     const reset=!last||last.player!==p||t<last.time||Math.hypot(p.x-last.x,p.z-last.z)>4;
     if(reset){
@@ -235,7 +235,7 @@ async function bindCoastRunner(decode,packed,ric) {
     for(const {j,raw,origin} of overlayJoints){raw.copy(j.quaternion);origin.copy(j.position);}
     pivot.quaternion.identity();
     pivot.position.set(0,0,0);
-    arm?.(s,evadeWeight,runWeight,elevation);
+    arm?.(s,evadeWeight,runWeight,elevation,sockets);
     // The simulation already owns the dodge displacement.
     model.position.x=clipRoll>0?-root.position.x:0;
     Object.assign(last,{time:t,x:p.x,z:p.z,travel:p.travel,cd:p.shotCd});
@@ -251,7 +251,7 @@ async function bindCoastRunner(decode,packed,ric) {
     }
     return result;
   }
-  return {actor,update,palm};
+  return combatRunner(actor,update,palm);
 }
 
 // Road beds and inset stones are slightly higher than Coast.floor. Index the

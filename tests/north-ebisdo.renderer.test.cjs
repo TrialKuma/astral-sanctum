@@ -50,7 +50,8 @@ test("The north scene uses the actual Three and GLTF loaders and the market stop
     globalForScene(name,value);
   }
   try{
-    for(const n of ["vendor/three.file.min","vendor/gltf.file","coast/north-ebisdo","coast/north-ebisdo-actors","coast/north-ebisdo-scene"]){
+    saved.set("CoastPlatform",Object.getOwnPropertyDescriptor(globalThis,"CoastPlatform"));
+    for(const n of ["vendor/three.file.min","vendor/gltf.file","coast/platform","coast/north-ebisdo","coast/north-ebisdo-actors","coast/north-ebisdo-scene"]){
       require(path.join(root,n+".js"));
     }
     const T=globalThis.RiftFileThree,r=globalThis.GrandeRegion;

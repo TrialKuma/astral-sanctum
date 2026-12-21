@@ -10,14 +10,14 @@ function fixture(region="plorant"){
   ctx.window=ctx.self=ctx;
   const run=file=>vm.runInContext(read(file.split("?")[0]),ctx,{filename:file});
   run("vendor/three.file.min.js");
-  for(const k of ["config/tables-data","config/table-codec","region-entry"])run("coast/"+k+".js");
+  for(const k of ["platform","config/tables-data","config/table-codec","presentation","region-entry"])run("coast/"+k+".js");
   if(region!=="plorant")return {scripts};
   for(const file of scripts)if(!/actors|view/.test(file))run(file);
-  for(const k of ["grande","guild-kit","guild-frontier","guild-guide","guild","spells","insignia","chart","tuning","model","progression","hunt",
+  for(const k of ["grande","guild-kit","guild-frontier","guild-guide","guild","spells","insignia","chart","tuning","model","progression",...require("./helpers/engine.cjs"),
     "vfx/fields","vfx/shaders","vfx/reliquary","vfx/arsenal","vfx/elements","vfx/sound"])run("coast/"+k+".js");
-  return vm.runInContext("({T:RiftFileThree,Grande,GrandeInsignia,Rift,Coast,CoastTuning,Expedition,ElementVFX,BattleSound,sampleHaartSockets})",ctx);
+  return vm.runInContext("({T:RiftFileThree,Grande,GrandeInsignia,Rift,Coast,CoastTuning,Expedition,ElementVFX,BattleSound,makeCombatPresentation,sampleHaartSockets})",ctx);
 }
-const {T,Grande,GrandeInsignia,Rift,Coast,CoastTuning,Expedition,ElementVFX,BattleSound,sampleHaartSockets}=fixture();
+const {T,Grande,GrandeInsignia,Rift,Coast,CoastTuning,Expedition,ElementVFX,BattleSound,makeCombatPresentation,sampleHaartSockets}=fixture();
 T.TextureLoader.prototype.load=(_url,loaded)=>{
   const texture=new T.Texture();
   loaded(texture);
@@ -39,8 +39,14 @@ function makeEffects(){
   const fx=ElementVFX.create(T,scene,Coast.floor,camera);
   const mineral=scene.children.find(n=>n.name==="spell.mineral");
   assert.equal(mineral.geometry.index.count/3,3164);
+  const sockets=makeCombatPresentation();
+  function sample(s){
+    sampleHaartSockets(s,{palm:()=>[s.player.x+.3,1.21,s.player.z]},sockets.begin(s));
+  }
   function render(s){
-    fx.draw(s.effects,s);
+    sample(s);
+    const frame=sockets.project(s);
+    fx.draw(frame.effects,frame);
     const {calls,clipped,triangles}=fx.stats();
     assert.ok(calls<=6&&triangles<90000);
     assert.equal(clipped,false);
@@ -58,7 +64,7 @@ function makeEffects(){
     fx.draw([],null);assert.equal(fx.stats().calls,0);
     fx.dispose();assert.equal(scene.children.length,0);
   }
-  return {fx,scene,mineral,render,close};
+  return {fx,scene,mineral,sample,render,close};
 }
 test("Haart textures and shader stay out of both original campaigns and North Ebisdo",()=>{
   for(const id of ["","north-ebisdo"])assert.ok(!fixture(id).scripts.some(s=>/haart/.test(s)));
@@ -87,21 +93,27 @@ test("Campaign equipment and all four attack channels select their own painted s
 });
 
 test("A casting socket follows the book only until release, including the three separate threads",()=>{
-  const origins=[],gather={kind:"wandArc",gather:true},blade={kind:"blade"},bolt={kind:"pulse"};
-  const threads=Array.from({length:3},(_,index)=>({kind:"element-flight",index,t:0,launchDelay:.18,origins}));
-  const s={player:{dirX:1,dirZ:0},effects:[gather,blade,bolt,...threads]};
+  const sockets=makeCombatPresentation(),volley=Object.freeze({});
+  const gather={kind:"wandArc",gather:true},blade={kind:"blade"},bolt={kind:"pulse"};
+  const ages=[0,0,0];
+  const threads=ages.map((_,index)=>({kind:"element-flight",index,get t(){return ages[index];},launchDelay:.18,volley}));
+  const effects=Object.freeze([gather,blade,bolt,...threads].map(Object.freeze));
+  const s=Object.freeze({player:Object.freeze({dirX:1,dirZ:0}),time:0,effects});
   let x=3;
   const runner={palm:()=>[x,1.2,7]};
   for(let i=0;i<3;i++){
-    sampleHaartSockets(s,runner);
-    threads[i].t=.19;
+    sampleHaartSockets(s,runner,sockets.begin(s));
+    ages[i]=.19;
     x++;
-    sampleHaartSockets(s,runner);
+    sampleHaartSockets(s,runner,sockets.begin(s));
   }
-  assert.deepEqual(origins.map(p=>p[0]),[4,5,6]);
-  assert.equal(blade.origin[0],3);
-  assert.equal(bolt.origin[0],3);
-  assert.equal(gather.origin[0],6);
+  const [wind,slash,pulse,...flights]=sockets.project(s).effects;
+  assert.deepEqual(Array.from(flights[0].origins,p=>p[0]),[4,5,6]);
+  assert.ok(flights.every(e=>e.origins===flights[0].origins&&e.origin===e.origins[e.index]));
+  assert.equal(slash.origin[0],3);
+  assert.equal(pulse.origin[0],3);
+  assert.equal(wind.origin[0],6);
+  assert.ok(effects.every(e=>!e.origin&&!e.origins));
 });
 
 test("H01–H04 share finite streams across their actual cast timelines and dispose cleanly",async()=>{
@@ -112,7 +124,6 @@ test("H01–H04 share finite streams across their actual cast timelines and disp
   let crystals=0;
   for(let n=0;n<200;n++){
     if(n%3===0){
-      sampleHaartSockets(s,{palm:()=>[s.player.x+.3,1.21,s.player.z]});
       render(s);
       crystals=Math.max(crystals,mineral.count);
     }
@@ -138,6 +149,67 @@ test("H01–H04 share finite streams across their actual cast timelines and disp
   for(const name of sounds)assert.ok(BattleSound.synth(name).every(Number.isFinite),name);
   close();
 });
+
+test("A released shot survives a hero handoff and a parked trial, with independent sockets per scene and rewind",()=>{
+  const main=makeCombatPresentation(),other=makeCombatPresentation();
+  let x=1,age=.1;
+  const runner={palm:()=>[x,1,2]};
+  const pulse=Object.freeze({kind:"pulse",hero:"haart",get t(){return age;},get X(){return x+8;}});
+  const linked=Object.freeze({kind:"pulse",hero:"haart",origin:Object.freeze([-3,2,1])});
+  const number=Object.freeze({kind:"number",t:0});
+  const campaign={player:{dirX:1,dirZ:0,swing:Object.freeze({pulse})},time:2,mobs:[],shots:[],drops:[],
+    effects:Object.freeze([pulse,linked,number])};
+  const trial={...campaign,time:0,player:{...campaign.player}};
+  const draw=(s,view)=>{
+    sampleHaartSockets(s,runner,view.begin(s));
+    return view.project(s);
+  };
+  const first=draw(campaign,main),shot=first.effects[0];
+  assert.equal(shot.origin[0],1);
+  assert.equal(main.swing.pulse,shot);
+  assert.equal(first.effects[1].origin,linked.origin);
+  assert.equal(first.effects[2],number);
+  assert.equal(first.mobs,campaign.mobs);
+  assert.equal(first.shots,campaign.shots);
+  assert.equal(first.drops,campaign.drops);
+  x=4;
+  assert.equal(draw(campaign,other).effects[0].origin[0],4);
+  assert.equal(draw(trial,main).effects[0].origin[0],4);
+  x=7;age=.2;
+  campaign.time+=.1;campaign.player.swing=null;
+  const resumed=main.begin(campaign).project(campaign);
+  assert.equal(resumed,first);
+  assert.equal(resumed.effects[0],shot);
+  assert.equal(shot.origin[0],1);
+  assert.equal(shot.X,15);
+  assert.equal(shot.t,.2);
+  campaign.time=0;
+  const replay=draw(campaign,main).effects[0];
+  assert.notEqual(replay,shot);
+  assert.equal(replay.origin[0],7);
+  assert.equal(pulse.origin,undefined);
+});
+
+test("The thread light starts at the sampled book and keeps following the released shot as its caster moves",async()=>{
+  const {fx,scene,render,close}=makeEffects();
+  await fx.ready;
+  let t=0,x=1;
+  const pulse=Object.freeze({hero:"haart",kind:"pulse",x,z:0,X:9,Z:0,y:1,life:.42,duration:.3,get t(){return t;}});
+  const player=Object.freeze({get x(){return x;},z:0,dirX:1,dirZ:0,swing:Object.freeze({pulse})});
+  const s=Object.freeze({get time(){return t;},player,effects:Object.freeze([pulse])});
+  const light=scene.getObjectByName("Element bounce");
+  assert.ok(render(s)>0);
+  assert.ok(Math.abs(light.position.x-1.3)<1e-6);
+  x=-4;t=.15;
+  assert.ok(render(s)>0);
+  assert.ok(Math.abs(light.position.x-(1.3+9)/2)<1e-6);
+  assert.equal(light.intensity,2.2);
+  t=.43;
+  assert.equal(render(s),0);
+  assert.equal(light.intensity,0);
+  close();
+});
+
 test("Tome uses the live thread cue, the pendulum is only a skill prop",async()=>{
   const {fx,render,close}=makeEffects();
   await fx.ready;
@@ -153,8 +225,8 @@ test("Tome uses the live thread cue, the pendulum is only a skill prop",async()=
     }
     assert.ok(cue,kind);
     assert.equal(BattleSound.cue(cue)[0],sound);
-    cue.origin=[p.x+.16,Coast.floor(p.x,p.z)+1.24,p.z];
     g.step(1/60);assert.ok(render(s)>0);
+    assert.equal(cue.origin,undefined);
     assert.ok(BattleSound.synth(sound).every(Number.isFinite));
     for(let n=0;n<21;n++)g.step(1/60);
     assert.ok(enemy.hp<1e6);
@@ -199,7 +271,7 @@ test("A follow-up basic may start on H04's first impact without retargeting any 
 });
 
 test("Modifying skill delay, hits, interval and duration extends VFX lifetimes without early cutoff",async()=>{
-  const {fx,render,close}=makeEffects();
+  const {fx,sample,render,close}=makeEffects();
   await fx.ready;
   const saved=Rift.tuning.read();
   try{
@@ -218,9 +290,8 @@ test("Modifying skill delay, hits, interval and duration extends VFX lifetimes w
     assert.ok(Math.abs(drops[3].life-(3*.85+.6))<1e-6);
     const seen=new Set();
     for(let n=0;n<260;n++){
-      sampleHaartSockets(s,{palm:()=>[s.player.x+.3,1.21,s.player.z]});
       for(const e of s.effects)seen.add(e);
-      if(n%4===0)render(s);
+      if(n%4===0)render(s);else sample(s);
       g.step(1/60);
     }
     const vortex=[...seen].find(e=>e.kind==="vortex");

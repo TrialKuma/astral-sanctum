@@ -91,7 +91,7 @@ function makeSpellReliefs(T,scene,atlas){
     if(globalThis.CoastDelivery?.catalog)await CoastDelivery.painted;
     const src=await grandeAsset("grande-wards","GrandeWardsGLB");
     if(dead)return;
-    const bytes=src instanceof Uint8Array?src:Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),c=>c.charCodeAt(0));
+    const bytes=CoastPlatform.browser.assets.base64(src);
     const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
     globalThis.CoastDelivery?.refine(glb);
     glb.scene.traverse(mesh=>{

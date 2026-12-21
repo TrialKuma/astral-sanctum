@@ -12,8 +12,8 @@ function world(hero,region="",suffix="",storage=new Map()){
     getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)
   }};
   c.window=c;vm.createContext(c);
-  for(const k of ["config/tables-data","config/table-codec","world","region-entry","plorant","north-ebisdo","grande","guild-kit",
-    "guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression","hunt"].filter(Boolean)){
+  for(const k of ["platform","config/tables-data","config/table-codec","world","region-entry","plorant","north-ebisdo","grande","guild-kit",
+    "guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs")].filter(Boolean)){
     if(!scripts.has(k))scripts.set(k,new vm.Script(fs.readFileSync(path.join(root,"coast",k+".js"),"utf8"),{filename:k+".js"}));
     scripts.get(k).runInContext(c);
   }
@@ -120,7 +120,9 @@ test("稀疏化前的未到账奖励按原数值入袋一次，存活点保持�
 for(const hero of ["knibbs","ric","haart"])test(hero+" · 四区精英只给材料，三系和锻材全日总量正确",()=>{
   const {Coast,CoastTuning,CoastBalance,Expedition,Rift}=world(hero);
   const g=Expedition.create({trialProfile:CoastTuning.defaults()});
-  for(const [home,cores,alloy] of [["port",4,2],["guild",4,2],["plorant",8,6],["north-ebisdo",8,4]]){
+  // The reef hunter is earth. Ric's palette uses its dark fallback.
+  const reef={knibbs:[8,8,32],ric:[32,8,8],haart:[8,32,8]};
+  for(const [home,cores,alloy] of [["port",[8,4,12],2],["guild",[4,4,16],2],["plorant",[8,8,8],14],["north-ebisdo",reef[hero],4]]){
     const totals={};
     for(const a of Coast.sites.filter(s=>s.home===home&&s.elite)){
       assert.ok(g.gm.encounter(a.id,"defeat"));
@@ -131,8 +133,8 @@ for(const hero of ["knibbs","ric","haart"])test(hero+" · 四区精英只给材�
       }
     }
     assert.equal(totals.alloy,alloy);
-    assert.equal(totals.scroll,cores*3);
-    for(const element of Rift.palette)assert.equal(totals[element],cores,home+" · "+element);
+    assert.equal(totals.scroll,cores.reduce((sum,v)=>sum+v,0),home);
+    for(const [i,element] of Rift.palette.entries())assert.equal(totals[element]||0,cores[i],home+" · "+element);
   }
   const next=Expedition.create({trialProfile:CoastTuning.defaults()});
   const a=Coast.bySite.get("ne-155"),id=CoastBalance.siteKey(a),rules=CoastBalance.defaults();

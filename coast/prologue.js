@@ -2,7 +2,7 @@
 
 // Story flags belong to a campaign save. All distances are in local map metres.
 // A line may override the narrator. Text is always rendered as textContent.
-window.Prologue=(()=>{
+globalThis.Prologue=(()=>{
   const at=(zone,x,z)=>({zone,x:x+Coast.byId.get(zone).x,z:z+Coast.byId.get(zone).z});
   // A plain string inherits the encounter's speaker. For exchanges the portrait
   // and name travel with each line, including the two sides of a chapter handoff.
@@ -11,11 +11,9 @@ window.Prologue=(()=>{
   const bar=speaker("informant"),herald=speaker("herald");
   const zones=[
     {id:"shoal",...at("port",...Coast.byId.get("port").camp),radius:5,lines:[
-      hunter("尼布斯会长？可算盼着熟面孔了！昨晚外湾有艘没挂旗的货船触礁跑了，漂上来几口破木箱。","relieved"),
-      k("我刚下船，酒虫还没喂呢。几口破箱子至于把埠头围成这样？","wry"),
-      hunter("箱缝里漏出来的紫粉邪门得很，海湾里养熟的巨兽闻了全发了狂，连去工会的北崖关道都被大蟹堵死了！","urgent"),
-      k("……等会儿，这箱板残片上烙的不是联合工会的免检章吗？章纹还刻歪了半寸。","thoughtful"),
-      k("拿我当年立的招牌运脏货，还堵我的酒路。行，老爷子你先把人撤回屋里，我去会会它们。","resolve")
+      hunter("会长！昨晚有船触礁，漂来的货箱漏着紫粉。两湾的巨兽全疯了！","urgent"),
+      k("联合工会的免检章？刻歪了半寸。","thoughtful"),
+      k("老爷子，带大伙儿先走。西边那只螃蟹交给我。","resolve")
     ]},
     {id:"bar",...at("guild",...Grande.plan.camp),radius:6,lines:[
       bar("老板，您还有心思擦杯子呢！西边后巷刚拉进来几车冒紫烟的私货，震得半条街的路灯都在乱闪，客人们全跑光了！","urgent"),
@@ -61,22 +59,22 @@ window.Prologue=(()=>{
   const encounters=[
     {id:"west-pack",
       before:[
-        k("西湾领风鳐被箱里漏出的紫粉刺激得发了狂，周身全是乱流！","alert"),
-        k("留神它展翅扫出来的高速风弹！","resolve")],
+        k("西湾的霜风鳐……连翅尖都结冰了。","alert"),
+        k("再攒一发火弹，等它失衡。","resolve")],
       after:[
         k("总算安静了。这口箱子摔得不算碎，夹层里还卡着半块铜牌……","winded"),
         k("『西市三号暗仓』。好家伙，货还没进港，接货的人就在尼布斯拉姆城里候着了。","thoughtful")]},
     {id:"east-pack",
       before:[
         k("古礁岩甲兽正狂躁地撞击礁盘，背甲下还压着散落的货箱！","alert"),
-        k("小心它蓄力震地的冲击波！","resolve")],
+        k("这身岩甲，正好试试刚学的风刃。","resolve")],
       after:[
         k("拿这种军工黑铁当压舱配重，手笔倒不小。","thoughtful"),
         k("老雷克走前非往我包底塞那把剑，说什么走得再远也能顺着它认路回家……路是没走岔，倒先替城里扫起大门口了。","fond")]},
     {id:"chime",
       before:[
         k("盘踞北崖关口的鸣钟巨蟹把铁门堵得严严实实！","alert"),
-        k("甲壳极硬，先用术式破开它的架势再全力猛攻！","resolve")],
+        k("先用枪打碎红甲，再把火弹一起送进去！","resolve")],
       after:[
         k("壳还真硬，震得虎口发麻。这下关道清干净了，商队明早就能照常过车。","relieved"),
         k("半块假章，一块西市仓牌……走，去滑稽小黑屋看看老雷克今晚忙不忙。","wry")]},
@@ -132,7 +130,7 @@ window.Prologue=(()=>{
   };
   const sheets=["","-story","-beats"];
   const directions={
-    shoal:["relieved","wry","urgent","thoughtful","resolve"],
+    shoal:["urgent","thoughtful","resolve"],
     bar:["urgent","dry","concern","thoughtful"],
     curtain:["neutral","wry"],
     steps:["alert","dry"],
@@ -175,9 +173,8 @@ window.Prologue=(()=>{
     "pre-ne-leviathan":["urgent","resolve"],
     "end-ne-leviathan":["relieved","concern","thoughtful","dare","weary","wry"]
   };
-  function readLine(scene,page){
+  function readLine(scene,page,hero=Grande.hero){
     const row=scene.lines[page];
-    const hero=Grande.hero;
     const [who,text,override]=Array.isArray(row)?row:[scene.name?scene.id:hero,row];
     const speaker=npcs.find(n=>n.id===who);
     const key=scene.lines===scene.reply?"reply-"+scene.id:scene.id;
@@ -207,10 +204,10 @@ window.Prologue=(()=>{
       if(!m||m.site.home!==zone)continue;
       if(d[q.id]&&!story["end-"+q.id]){
         const i=m.site.unlockSkill,loot=[];
-        if(i!=null&&!g.state.unlockedSkills[i])loot.push(Rift.skills[i].name+" · 共鸣晶髓");
+        if(i!=null&&!g.state.unlockedSkills[i])loot.push(g.activeSkill(i).name+" · 共鸣晶髓");
         if(zone==="north-ebisdo"&&q.id==="ne-leviathan")loot.push("高阶武器改造核心","深海术式残卷");
         const reward=loot.join("　·　");
-        const route=!region&&q.id===Grande.gate?"西北关道与跨区驿站已开放":"";
+        const route=!region&&q.id===g.gate?"西北关道与跨区驿站已开放":"";
         return {id:"end-"+q.id,lines:q.after,reward,route,settlement:true};
       }
       if(!d[q.id]&&q.before&&!story["pre-"+q.id]&&Math.hypot(p.x-m.x,p.z-m.z)<(m.site.isBoss?15:10.6))
@@ -220,7 +217,7 @@ window.Prologue=(()=>{
     return intro;
   }
   const islandBossOrder=["grove-gate","keeper-23","skipper-29","warden-32"];
-  function endgameTask(d,z,worldTier){
+  function endgameTask(d,z,worldTier,Coast){
     const localBoss=Coast.sites.find(a=>a.home===z&&a.isBoss&&!d[a.id]);
     if(localBoss)return ["外海险境","讨伐"+localBoss.name,localBoss.id];
     const nextBossId=islandBossOrder.find(id=>!d[id]);
@@ -231,7 +228,7 @@ window.Prologue=(()=>{
     }
     return ["外海险境","巡猎群岛巨兽 · 阶位 "+(worldTier||1),"warden-32"];
   }
-  function nextChapterTask(d,z,worldTier){
+  function nextChapterTask(d,z,worldTier,Coast){
     if(!world){
       const guild=z==="guild";
       return d.rift&&d.chime?["双城通途","前往博洛伦"]:["驿站已开",guild?"前往南埃比斯度":"前往联合工会"];
@@ -240,16 +237,21 @@ window.Prologue=(()=>{
     if(!d.rift)return ["关道已通","前往联合工会","rift"];
     if(!d["pl-giant"])return ["第三幕开启","前往博洛伦","pl-giant"];
     if(!d["ne-leviathan"])return ["第四幕开启","前往北埃比斯度","ne-leviathan"];
-    return endgameTask(d,z,worldTier);
+    return endgameTask(d,z,worldTier,Coast);
   }
   function task(g){
+    const route=destination(g);
+    return g.advise?.(route,npcs.find(n=>n.id===route[2]))||route;
+  }
+  function destination(g){
     const s=g.state,d=s.defeated,flags=s.story,z=g.zone();
+    const {world:Coast}=g.catalogue;
     const area=world?.get(z)||region;
     if(area){
       const mark=s.drops.find(a=>a.home===z&&a.imprint);
       if(mark)return [area.name,"拾取共鸣晶髓","drop/"+mark.id];
       if(area.id==="plorant"){
-        if(d["pl-giant"])return world?nextChapterTask(d,z,s.worldTier):[area.name,"巡游",undefined];
+        if(d["pl-giant"])return world?nextChapterTask(d,z,s.worldTier,Coast):[area.name,"巡游",undefined];
         if(!d["pl-haze"])return [area.name,"菌幕守卫·紫伞","pl-haze"];
         if(!d["pl-scales"])return [area.name,"走私者的金翅蛾","pl-scales"];
         if(world&&!flags["pl-door"]&&!d["pl-orbit"])return [area.name,"前往院长办公室","pl-door"];
@@ -257,25 +259,27 @@ window.Prologue=(()=>{
         return [area.name,"博洛伦魔晶巨人","pl-giant"];
       }
       if(area.id==="north-ebisdo"){
-        if(d["ne-leviathan"])return world?endgameTask(d,z,s.worldTier):[area.name,"巡游",undefined];
+        if(d["ne-leviathan"])return world?endgameTask(d,z,s.worldTier,Coast):[area.name,"巡游",undefined];
         if(!d["ne-reefkeeper"])return [area.name,"压舱王 · 重壳","ne-reefkeeper"];
         if(world&&!flags["ne-envoy"]&&!d["ne-lantern"])return [area.name,"前往水货栈市问讯","ne-envoy"];
         if(!d["ne-lantern"])return [area.name,"沉庭幽灯","ne-lantern"];
         if(!d["ne-warden"])return [area.name,"棘鳍巡潮官","ne-warden"];
         return [area.name,"水幕巡界主 · 沧渊龙鳐","ne-leviathan"];
       }
-      const nextStop=Rift.order.slice(1).map(i=>Coast.sites.find(a=>a.home===z&&a.unlockSkill===i&&!d[a.id])).find(Boolean);
+      const nextStop=g.nextSkillSite(z);
       const target=nextStop||(!d[area.gate]&&Coast.bySite.get(area.gate));
       return [area.name,target?target.name:"巡游",target?.id];
     }
     if(z!=="port"&&z!=="guild"){
-      if(world&&d["ne-leviathan"])return endgameTask(d,z,s.worldTier);
+      if(world&&d["ne-leviathan"])return endgameTask(d,z,s.worldTier,Coast);
       return ["远行",Coast.byId.get(z).name+" · 巡猎群岛巨兽"];
     }
     const guild=z==="guild",title=guild?"歇业盘点":"浅滩异响";
     const step=(msg,id)=>[title,msg,id];
     const loot=s.drops?.find(a=>a.home===z&&a.kind&&a.imprint);
-    if(loot)return step(loot.kind==="core"?"拾取共鸣晶髓":"拾取锻材","drop/"+loot.id);
+    if(loot)return step("拾取共鸣晶髓","drop/"+loot.id);
+    const fire=z==="port"&&g.hero==="knibbs"&&!d.chime&&s.drops?.find(a=>a.source==="cliff-mill"&&a.items?.fire);
+    if(fire)return ["风车高坡","拾取火晶髓","drop/"+fire.id];
     // A single destination is enough. Combat and rewards teach the mechanics.
     if(guild){
       if(!d.rift){
@@ -287,254 +291,18 @@ window.Prologue=(()=>{
         return step("击败钟楼拟态巨兽","rift");
       }
     }else if(!d.chime){
-      if(!flags.hunter&&!d["west-pack"])return step("找埠头老猎人","hunter");
-      if(!d["west-pack"])return step("击败西湾领风鳐","west-pack");
-      if(!d["east-pack"])return step("击败东湾古礁岩甲兽","east-pack");
+      if(!flags.hunter&&!flags.shoal&&!d["west-pack"])return step("找埠头老猎人","hunter");
+      if(!d["west-pack"])return step("击败西湾霜风鳐","west-pack");
+      if(!d["east-pack"])return step("东湾 · 古礁岩甲兽","east-pack");
+      // The windmill is a detour for the first fire upgrade. It never gates the pass.
+      if(g.hero==="knibbs"&&!d["cliff-mill"]&&g.cardInfo(0)?.level===1&&!s.materials.fire){
+        const boss=Coast.bySite.get("chime");
+        if(Math.hypot(s.player.x-boss.x,s.player.z-boss.z)>43)
+          return ["风车高坡","取火晶髓，强化聚爆弹","cliff-mill"];
+      }
       return step("击败北崖鸣钟巨蟹","chime");
     }
-    return nextChapterTask(d,z,s.worldTier);
+    return nextChapterTask(d,z,s.worldTier,Coast);
   }
-  function connect(game,view,clear){
-    const by=id=>document.getElementById(id),s=game.state,p=s.player;
-    const layer=by("story-layer"),line=by("line"),quest=by("quest"),talk=by("speak"),stage=by("app");
-    const supplies=game.supplies,clerk=supplies?.clerk;
-    const roster=clerk?[...npcs,clerk]:npcs;
-    const bubbles=roster.map(n=>{
-      const b=document.createElement("button");b.className="npc";b.hidden=true;b.textContent=n.name;b.setAttribute("aria-label",n.name);
-      by("play-hud").append(b);
-      b.onclick=()=>{
-        if(s.aim||!s.running)return;
-        const distance=Math.hypot(n.x-p.x,n.z-p.z);
-        if(distance<4.6)converse(n);
-        else game.news(n.name+" · "+Math.ceil(distance)+" m");
-      };
-      return b;
-    });
-    const eventBubbles=new Map();
-    function getEventBubble(ev){
-      if(eventBubbles.has(ev.id))return eventBubbles.get(ev.id);
-      const b=document.createElement("button");
-      b.className="npc world-event";b.dataset.eventKind=ev.kind;b.hidden=true;
-      b.textContent=ev.name;b.setAttribute("aria-label",ev.name);
-      by("play-hud").append(b);
-      b.onclick=()=>{
-        if(s.aim||!s.running)return;
-        const distance=Math.hypot(ev.x-p.x,ev.z-p.z);
-        if(distance<4.6)triggerEvent(ev);
-        else game.news(ev.name+" · "+Math.ceil(distance)+" m");
-      };
-      eventBubbles.set(ev.id,b);
-      return b;
-    }
-    const station=by("station");
-    station.onclick=()=>{
-      if(!s.running)return;
-      clear();game.warpToZone(game.zone()==="guild"?"port":"guild");
-    };
-    let active,page,near,nearEvent,facility,cache,receipt;
-    let waitingId="",afterReward=0,quietUntil=0;
-    const portrait=by("line-art"),speakerName=by("speaker-name"),speech=by("speech");
-    const portraits=new Map();
-    function loadPortrait(atlas,cell){
-      const frame=globalThis.CoastDelivery?.catalog?.faces?.[atlas]?.[cell];
-      const key=frame||atlas;
-      if(!portraits.has(key)){
-        const img=new Image();
-        img.alt="";img.draggable=false;
-        const sheet=atlas.startsWith("./coast/assets/")?atlas:"./coast/assets/dialogue/"+atlas+".webp";
-        if(frame){
-          img.className="expression";
-          img.onerror=()=>{img.onerror=null;img.className="";img.src=sheet;};
-        }
-        img.src=frame||sheet;
-        portraits.set(key,img);
-      }
-      return portraits.get(key);
-    }
-    function show(){
-      const {id,name,text,expression,atlas,cell}=readLine(active,page);
-      const last=page===active.lines.length-1;
-      speakerName.textContent=name;
-      speech.textContent=text;
-      const img=atlas?loadPortrait(atlas,cell):null;
-      portrait.hidden=!img;portrait.classList.toggle("single",!!atlas?.startsWith("./coast/assets/"));
-      if(portrait.firstChild!==img)portrait.replaceChildren(...(img?[img]:[]));
-      portrait.dataset.speaker=id;
-      portrait.dataset.expression=expression;
-      portrait.dataset.cell=cell;
-      line.querySelector("small").textContent=last?"◆":"▾";
-      line.setAttribute("aria-label",name+"，"+text+"　"+(last?"结束对话":"下一句"));
-      const upcoming=!last&&readLine(active,page+1);
-      if(upcoming?.atlas)loadPortrait(upcoming.atlas,upcoming.cell);
-    }
-    function start(q){
-      if(!q||active||!s.running)return;
-      waitingId="";
-      active=q;page=0;clear();s.running=false;stage.classList.add("speaking");layer.hidden=false;show();
-    }
-    function advance(){
-      if(!active)return;
-      if(++page<active.lines.length){show();return;}
-      const finishedId=active.id;
-      s.story[finishedId]=true;
-      if(world&&finishedId==="end-market"){
-        s.banners.push({title:"同行汇合 · 尼布斯拉姆入队",sub:"野外属性双人同步成长"});
-      }else if(world&&finishedId==="pl-door"){
-        s.banners.push({title:"全员汇合 · 三人同行开启",sub:"野外属性三人同步成长"});
-      }else if(world&&finishedId==="end-rift"){
-        s.banners.push({title:"第三幕开启 · 前往博洛伦",sub:active.reward||"紫雾商道已开放"});
-      }else if(world&&finishedId==="end-pl-giant"){
-        s.banners.push({title:"第四幕开启 · 前往北埃比斯度",sub:active.reward||"北崖航线已开放"});
-      }else if(world&&finishedId==="end-ne-leviathan"){
-        s.banners.push({title:"外海险境开放 · 巡猎群岛巨兽",sub:active.reward||"东北八座群岛航线已解锁"});
-      }else if(active.reward||active.route){
-        s.banners.push({title:active.route||active.reward,sub:active.route?active.reward:""});
-      }
-      portrait.replaceChildren();portraits.clear();
-      game.save();active=null;layer.hidden=true;stage.classList.remove("speaking");s.running=true;
-      quietUntil=s.time+1.2;
-      by("terrain").focus({preventScroll:true});
-    }
-    line.onclick=advance;layer.onclick=e=>{if(e.target===layer)advance();};
-    function converse(n){
-      if(n===clerk){start(supplies.converse());return;}
-      start({...n,lines:s.defeated[n.after]&&n.reply?n.reply:n.lines});
-    }
-    function triggerEvent(ev){
-      const res=game.interactWorldEvent?.(ev.id);
-      if(res?.lines?.length&&res.kind!=="purifier")start({id:"ev-"+ev.id,lines:res.lines});
-    }
-    talk.onclick=()=>{
-      if(s.aim||!s.running||s.travel||talk.hidden)return;
-      if(facility&&s.running&&facility===s.court?.room){
-        clear();
-        if(view.useFacility(s))supplies?.operate(facility);
-        return;
-      }
-      if(receipt){start(supplies.receipt());return;}
-      if(cache){
-        const event=supplies.open(cache.id);
-        if(event?.lines)start(event);
-        else if(event){cache=null;talk.hidden=true;}
-        return;
-      }
-      if(nearEvent)triggerEvent(nearEvent);
-      else if(near)converse(near);
-    };
-    function update(enabled,occupied=false){
-      const visible=enabled&&!active;
-      quest.hidden=!visible;near=null;nearEvent=null;
-      const z=game.zone(),[x,y]=Coast.warps[z];
-      const canCrossStation=z==="port"?(!!s.defeated.chime&&game.canTravel("guild")):(!!s.defeated[Grande.gate]||game.canTravel("port"));
-      station.hidden=!(visible&&!s.aim&&(z==="port"||z==="guild")&&canCrossStation&&Math.hypot(p.x-x,p.z-y)<Coast.spring.radius);
-      if(!station.hidden)station.textContent=z==="port"?(world&&!s.story.act2Started?"前往尼布斯拉姆":"前往联合工会"):"前往南埃比斯度";
-      let nearest=4.6;
-      roster.forEach((n,i)=>{
-        const b=bubbles[i],d=Math.hypot(n.x-p.x,n.z-p.z);
-        b.hidden=!(visible&&d<15&&(n!==clerk||supplies.visible(s,n)));
-        if(b.hidden)return;
-        if(d<nearest&&(n!==clerk||supplies.canTalk())){nearest=d;near=n;}
-        const pt=view.screenPoint(n.x,view.ground(n.x,n.z)+2.85,n.z);
-        // The field HUD lays out all nearby interactions against this same anchor.
-        b.anchor=pt;
-        b.classList.toggle("known",!!s.story[n.id]);
-      });
-      for(const ev of Coast.worldEvents||[]){
-        const st=game.worldEventStatus?.(ev.id);
-        const d=ev.home===z?Math.hypot(ev.x-p.x,ev.z-p.z):Infinity;
-        if(!visible||!st||st.hidden||d>=15){
-          const existing=eventBubbles.get(ev.id);
-          if(existing)existing.hidden=true;
-          continue;
-        }
-        const b=getEventBubble(ev);
-        b.hidden=false;
-        b.anchor=view.screenPoint(ev.x,view.ground(ev.x,ev.z)+2.65,ev.z);
-        b.classList.toggle("known",!!st.done);
-        if(d<nearest&&!game.inCombat?.()){nearest=d;nearEvent=ev;near=null;}
-      }
-      facility=visible&&s.running&&!s.aim&&!s.travel&&view.facilityLabel?s.court?.room:null;
-      cache=visible&&!facility?supplies?.nearby():null;
-      receipt=visible&&!facility&&!cache&&supplies?.canRead();
-      if(visible&&supplies&&!document.body.classList.contains("court-focus"))supplies.afterFocus();
-      talk.hidden=(!near&&!nearEvent&&!facility&&!cache&&!receipt)||!!s.aim;
-      if(facility){
-        const label=view.facilityLabel(facility);
-        if(talk.textContent!==label)talk.textContent=label;
-      }else if(receipt){
-        if(talk.textContent!=="读回执")talk.textContent="读回执";
-      }else if(cache){
-        const label=supplies.label(cache);
-        if(talk.textContent!==label)talk.textContent=label;
-      }else if(nearEvent){
-        const st=game.worldEventStatus(nearEvent.id);
-        if(st&&talk.textContent!==st.label)talk.textContent=st.label;
-      }else if(near){
-        const verb=(region||world?.get(near.zone))&&!near.portrait&&!faces[near.id]?"查看":"交谈";
-        const label=verb+" · "+near.name;
-        if(talk.textContent!==label)talk.textContent=label;
-      }
-      if(!visible){quietUntil=s.time+1.2;return;}
-      const [title,goal,id]=supplies?.objective()||task(game);
-      if(quest.firstChild.textContent!==title||quest.lastChild.textContent!==goal){
-        quest.firstChild.textContent=title;quest.lastChild.textContent=goal;
-      }
-      s.goalId=id;s.guide=npcs.find(n=>n.id===id)||s.mobs.find(m=>m.site.id===id&&game.available(m));
-      if(id?.startsWith("drop/")){
-        const d=s.drops.find(a=>"drop/"+a.id===id);
-        if(d)s.guide={x:d.x,z:d.z,name:d.kind==="core"?"共鸣晶髓":"锻材"};
-      }
-      if(!s.running)return;
-      const q=next(game);
-      if(!q){waitingId="";return;}
-      if(!q.settlement){
-        if(!s.aim&&!s.travel&&s.time>=quietUntil)start(q);
-        return;
-      }
-      // Give the killing blow, pickup trails and reward banners their own time.
-      // Never clear an active stick, camera gesture or follow-up attack.
-      if(q.id!==waitingId){waitingId=q.id;afterReward=s.time+2.5;}
-      if(occupied||s.travel||s.aim||s.activeEvent||s.court?.inside||s.fallenAt!=null||s.recoverUntil!=null||
-          p.moving||p.roll||p.swing?.pending||p.shotCd>0||p.stunUntil>s.time||s.shots.length||
-          s.banners.length||s.awakenings?.length||game.inCombat?.()){
-        quietUntil=s.time+1.2;
-        return;
-      }
-      if(s.time>=afterReward&&s.time>=quietUntil)start(q);
-    }
-    return {update,advance,talk:()=>(nearEvent||near||facility||cache||receipt)&&talk.click(),get active(){return !!active;}};
-  }
-  function passage(T,scene,scans){
-    const bridge=Coast.bridges.find(b=>b.to==="guild"),mid=Coast.crossing(bridge,.5);
-    const gatehouse=new T.Group();
-    gatehouse.name="七邦商道 · 关卡";
-    gatehouse.position.set(mid.x,mid.y-.06,mid.z);
-    gatehouse.rotation.y=Math.atan2(mid.dx,mid.dz);
-    scene.add(gatehouse);
-    let pending=false,grille;
-    function assemble(){
-      // The 6.2 m deck passes under the same asymmetric arch as the city gates.
-      const width=bridge.width/.55;
-      const stone=scans.model("entry",width,6.74,2.41);
-      const front=scans.model("aisle",width*.89,2.46,1.5);
-      grille=scans.model("doors",bridge.width+.26,5.31,.83);
-      stone.position.x=width*.019;
-      front.position.set(0,6.05,.51);
-      const back=front.clone();
-      back.rotation.y=Math.PI;back.position.z=-.51;
-      gatehouse.add(stone,front,back,grille);
-    }
-    return (g,atlas)=>{
-      const d=Math.hypot(g.state.player.x-mid.x,g.state.player.z-mid.z);
-      gatehouse.visible=atlas||d<80;
-      if(!grille&&!pending&&(atlas||d<106)){
-        pending=true;
-        scans.prepare(["entry","aisle","doors"]).then(assemble).catch(error=>{
-          console.error(error);pending=false;
-        });
-      }
-      if(grille)grille.visible=!g.canTravel("port")||!g.canTravel("guild");
-    };
-  }
-  return {npcs,zones,encounters,readLine,next,task,connect,passage};
+  return {npcs,zones,encounters,readLine,next,task,hasPortrait:id=>!!faces[id]};
 })();

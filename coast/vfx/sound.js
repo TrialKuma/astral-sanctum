@@ -71,7 +71,7 @@ const BattleSound=(()=>{
     return samples;
   }
   function cue(e){
-    const hero=e.hero??globalThis.window?.Grande?.hero;
+    const hero=e.hero??globalThis.Grande?.hero;
     if(e.kind==="refraction")return ["chime",.48,e.index===1?1.35:1.8];
     if(e.kind==="awaken")return ["awaken",.8,1];
     if(e.kind==="gain")return ["receipt",.63,1];
@@ -117,43 +117,35 @@ const BattleSound=(()=>{
       evade:["sweep",.29,1.06],break:["break",1,.84],ward:["ward",.65,1],
       wound:["knock",.86,.71],block:["ward",.57,.72]})[e.kind];
   }
-  function create(button,{automatic=false,onChange}={}){
+  function create(button,{automatic=false,onChange,platform=CoastPlatform.browser}={}){
     const key="astral-coast-sfx";
     const bank=new Map(),seen=new WeakSet(),limiter=new Map();
     // Generate the same PCM off the interaction path. This does not open an
     // AudioContext, unlock sound, or play anything before a user gesture.
     const prepared=new Map();
     let started=false;
-    function precompute(){
-      if(started||typeof Worker==="undefined")return;
+    async function precompute(){
+      if(started||!platform.workers?.available)return;
       started=true;
-      let worker,url;
-      const done=()=>{worker?.terminate();if(url)URL.revokeObjectURL(url);};
       try{
-        const program=[
-          '"use strict";const {min,max,sin,exp}=Math,tau=Math.PI*2;let sounds,rate;',
+        const program=()=>[
+          'const {min,max,sin,exp}=Math,tau=Math.PI*2,{sounds,rate}=data;',
           synth,
-          'self.onmessage=({data})=>{({sounds,rate}=data);for(const name of Object.keys(sounds)){const pcm=synth(name);self.postMessage({name,pcm},[pcm.buffer]);}self.postMessage(null);};'
+          'for(const name of Object.keys(sounds)){const pcm=synth(name);send({name,pcm},[pcm.buffer]);}send(null);'
         ].join("\n");
-        url=URL.createObjectURL(new Blob([program],{type:"text/javascript"}));
-        worker=new Worker(url);
-        worker.onmessage=({data})=>{
-          if(!data){done();return;}
+        await platform.workers.run("battle-sound",{sounds,rate},program,data=>{
           if(!bank.has(data.name))prepared.set(data.name,data.pcm);
-        };
-        worker.onerror=e=>{e.preventDefault();done();};
-        worker.onmessageerror=done;
-        worker.postMessage({sounds,rate});
-      }catch{done();} // Direct synthesis remains available for local files.
+        });
+      }catch{} // Direct synthesis remains available for local files.
     }
     let ctx,bus,enabled=false,level=.67;
     // Music and effects share one device clock but have independent output gains.
     function context(){
-      return ctx??=new (window.AudioContext||window.webkitAudioContext)();
+      return ctx??=platform.audio.context();
     }
     if(automatic){
       enabled=true;
-      try {enabled=localStorage.getItem(key)!=="off";}catch{}
+      try {enabled=platform.store.getItem(key)!=="off";}catch{}
     }
     if(enabled)precompute();
     function describe(){
@@ -174,7 +166,7 @@ const BattleSound=(()=>{
         if(on)ctx.resume().catch(()=>toggle(false));
         if(bus)bus.gain.setTargetAtTime(on?level:0,ctx.currentTime,.008);
         enabled=on;
-        if(save)try{localStorage.setItem(key,on?"on":"off");}catch{}
+        if(save)try{platform.store.setItem(key,on?"on":"off");}catch{}
         describe();
         onChange?.(enabled);
       }catch{
@@ -185,9 +177,9 @@ const BattleSound=(()=>{
     if(automatic){
       // A user gesture can resume Web Audio. Do not queue old effects before it.
       function unlock(e){
-        if(enabled&&(!bus||ctx.state!=="running")&&!button.contains(e.target))toggle(true);
+        if(enabled&&(!bus||ctx.state!=="running")&&(!e||!button.contains(e.target)))toggle(true);
       }
-      for(const type of ["pointerdown","pointerup","touchend","keydown","click"])window.addEventListener(type,unlock,true);
+      platform.onGesture(unlock);
     }
     function listen(events,player,speed=1){
       for(const event of events){
@@ -195,7 +187,7 @@ const BattleSound=(()=>{
         if(age<0||seen.has(event))continue;
         seen.add(event);
         // Music may have opened the shared context before the effects bus exists.
-        if(!enabled||!bus||ctx.state!=="running"||speed===0||document.hidden||age>.18)continue;
+        if(!enabled||!bus||ctx.state!=="running"||speed===0||platform.hidden()||age>.18)continue;
         const spec=cue(event);
         if(!spec)continue;
         const [name,gain,pitch,side]=spec,now=ctx.currentTime;

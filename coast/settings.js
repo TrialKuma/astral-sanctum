@@ -1,16 +1,16 @@
 "use strict";
 
 // Device preferences are independent of hero, map, GM and resettable saves.
-function makeCoastSettings({detail,view,music,sound,clearInput,orient,reload}){
+function makeCoastSettings({detail,view,music,sound,clearInput,pause,orient,reload,platform=CoastPlatform.browser}){
   const by=id=>document.getElementById(id);
   const panel=by("settings-view"),shake=by("screen-shake");
   const levels=panel.querySelectorAll("[data-detail]");
-  let selection=detail;
+  let selection=detail,resume;
   function read(key){
-    try{return localStorage.getItem("astral-coast-"+key);}catch{return null;}
+    try{return platform.store.getItem("astral-coast-"+key);}catch{return null;}
   }
   function save(key,value){
-    try{localStorage.setItem("astral-coast-"+key,value);}catch{}
+    try{platform.store.setItem("astral-coast-"+key,value);}catch{}
   }
   function audio(id,mixer){
     const range=by(id+"-volume"),toggle=by(id+"-audio");
@@ -57,10 +57,16 @@ function makeCoastSettings({detail,view,music,sound,clearInput,orient,reload}){
   for(const button of levels)button.onclick=()=>choose(button.dataset.detail);
   by("apply-quality").onclick=()=>{if(selection!==detail)reload(selection);};
   by("open-settings").onclick=()=>{
-    clearInput();choose(detail);
+    if(panel.open)return;
+    if(pause)resume??=pause();else clearInput();
+    choose(detail);
     panel.showModal();
     panel.querySelector(".settings-body").scrollTop=0;
   };
+  panel.addEventListener("close",()=>{
+    if(panel.open)return;
+    resume?.();resume=null;
+  });
   by("settings-close").onclick=()=>panel.close();
   panel.addEventListener("click",e=>{
     if(e.target!==panel)return;

@@ -2,48 +2,49 @@
 
 // Character coordinates are in metres, upright on Y and facing +Z. Each animal
 // has a single skinned surface. Bind-pose geometry is shared between hunts.
-const TideFauna=(()=>{
+const TideFauna=((platform)=>{
+  const {assets}=platform;
   const kinds=new Map();
   // The packed meshes are a classic local script so the game can still be
   // opened from disk. The original rigs also work while the paint decodes.
   const hides=new Map(),decoding=[];
   function install(name,asset){
-    const image=new Image();
-    decoding.push(new Promise(done=>{
-      image.onload=()=>{hides.set(name,{...asset,image});done();};
-      image.onerror=done;
-    }));
+    const image=assets.image();
+    const ready=new Promise(done=>{
+      image.onload=()=>{hides.set(name,{...asset,image});done(true);};
+      image.onerror=()=>done(false);
+    });
+    decoding.push(ready);
     image.src=asset.paint;
+    return ready;
   }
   // The field swaps skins on the next tick. A one-shot thumbnail render
   // can instead wait for the local script and all its textures.
   const packs=globalThis.CoastDelivery?.catalog?.hides;
-  const base=typeof document!=="undefined"&&(packs?new URL("./coast/fauna.js",document.baseURI).href:document.currentScript?.src);
-  function load(file){
-    return new Promise(done=>{
-      if(!base)return done();
-      const script=document.createElement("script");
-      script.src=new URL(file,base).href;
-      script.onload=()=>done(Promise.all(decoding));
-      script.onerror=done;
-      document.head.appendChild(script);
-    });
+  const base=assets.scriptURL?.(packs?"./coast/fauna.js":undefined);
+  async function load(file){
+    if(!base)return;
+    try{await assets.script(assets.url(file,base).href,{keep:true});}
+    catch{return;} // Keep the procedural rig when the local pack is unavailable.
+    return Promise.all(decoding);
   }
   let sea;
   const preload=()=>sea??=load("assets/sea-hide.js");
   const pending=new Map();
-  function warm(key){
-    if(!packs?.[key]||pending.has(key)||hides.has(key))return;
-    const job=CoastDelivery.painted.then(async()=>{
-      const response=await fetch(packs[key],{cache:"force-cache"});
+  function warm(key,opening=false){
+    if(!packs?.[key]||hides.has(key))return;
+    if(pending.has(key))return pending.get(key);
+    const job=(opening?Promise.resolve():CoastDelivery.painted).then(async()=>{
+      const response=await assets.fetch(packs[key],{cache:"force-cache",priority:opening?"high":"low"});
       if(!response.ok)throw Error("Missing skin "+key);
-      install(key,await response.json());
+      if(!await install(key,await response.json()))throw Error("Missing paint "+key);
     }).catch(()=>{
       // Fall back to the original local atlas if an individual skin is unavailable.
-      if(key.startsWith("guild-"))return window.GrandeFoes?.ready;
+      if(key.startsWith("guild-"))return globalThis.GrandeFoes?.ready;
       return preload();
     });
     pending.set(key,job);
+    return job;
   }
   // Expeditions ship their own rigged creatures. The bestiary can still request both packs.
   if(!packs&&!globalThis.Grande?.region&&!globalThis.Grande?.ric)preload();
@@ -357,12 +358,10 @@ const TideFauna=(()=>{
 
   // See art/monsters/bake.py. Three joint weights and both index lists share
   // one bind pose. Each variant still has an independent pose and feedback.
-  function unpack(T,asset){
-    const encoded=atob(asset.mesh),bytes=new Uint8Array(encoded.length);
-    for(let i=0;i<encoded.length;i++)bytes[i]=encoded.charCodeAt(i);
+  const decode=assets.base64;
+  function geometry(T,bytes,{count,full,coat,normals}){
     const words=new Uint16Array(bytes.buffer),coords=new Int16Array(bytes.buffer);
-    const {count,full,coat}=asset;
-    const geo=new T.BufferGeometry(),low=new T.BufferGeometry();
+    const geo=new T.BufferGeometry();
     for(const [name,width] of [["position",3],["color",3],["surface",2],["uv",2],["skinWeight",4]])
       geo.setAttribute(name,new T.BufferAttribute(new Float32Array(count*width),width));
     geo.setAttribute("skinIndex",new T.BufferAttribute(new Uint16Array(count*4),4));
@@ -378,14 +377,48 @@ const TideFauna=(()=>{
       surface.setXY(i,coat,0);
     }
     geo.setIndex(new T.BufferAttribute(words.subarray(count*8,count*8+full),1));
-    geo.computeVertexNormals();geo.computeBoundingSphere();
-    for(const [name,attr] of Object.entries(geo.attributes))low.setAttribute(name,attr);
-    low.setIndex(new T.BufferAttribute(words.subarray(count*8+full),1));
-    low.boundingSphere=geo.boundingSphere;
+    if(normals)geo.setAttribute("normal",new T.BufferAttribute(new Int8Array(decode(normals).buffer),3,true));
+    else geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    return geo;
+  }
+  function closeSurface(T,asset,bytes){
+    // Each species shares one in-flight request. Its existing mesh and pose
+    // remain valid while the additional vertices are decoded or unavailable.
+    const lod={geo:null};
+    let pending=false,retryAt=0;
+    lod.request=()=>{
+      if(pending||lod.geo||platform.time()<retryAt)return;
+      pending=true;
+      CoastDelivery.painted.then(async()=>{
+        const response=await assets.fetch(asset.near,{cache:"force-cache",priority:"low"});
+        if(!response.ok)throw Error("Missing close surface");
+        const data=await response.json();
+        const tail=decode(data.mesh),offset=asset.count*16;
+        if(data.count<asset.count||offset+tail.byteLength!==data.count*16+data.full*2)throw Error("Incomplete close surface");
+        await new Promise(done=>platform.idle(done,180,0));
+        const all=new Uint8Array(offset+tail.byteLength);
+        all.set(bytes.subarray(0,offset));all.set(tail,offset);
+        lod.geo=geometry(T,all,{...data,coat:asset.coat});
+      }).catch(()=>{retryAt=platform.time()+30000;}).finally(()=>{pending=false;});
+    };
+    return lod;
+  }
+  function unpack(T,asset){
+    const bytes=decode(asset.mesh),geo=geometry(T,bytes,asset);
+    let low=geo,lod;
+    if(asset.near)lod=closeSurface(T,asset,bytes);
+    else{
+      // Classic local packets already contain both index buffers.
+      low=new T.BufferGeometry();
+      for(const [name,attr] of Object.entries(geo.attributes))low.setAttribute(name,attr);
+      low.setIndex(new T.BufferAttribute(new Uint16Array(bytes.buffer,asset.count*16+asset.full*2),1));
+      low.boundingSphere=geo.boundingSphere;
+    }
     const texture=new T.Texture(asset.image);
     texture.flipY=false;texture.colorSpace=T.SRGBColorSpace;
     texture.anisotropy=4;texture.needsUpdate=true;
-    return {geo,low,texture};
+    return {geo,low,texture,lod};
   }
 
   function create(T,linkPaint){
@@ -450,7 +483,8 @@ const TideFauna=(()=>{
         mesh.boundingSphere.copy(rig.geo.boundingSphere);mesh.boundingSphere.radius+=.75;
       }
       const small=pixelsPerMetre*m.site.size<(mesh.geometry===rig.low?41:37);
-      mesh.geometry=small?rig.low:rig.geo;
+      if(!small&&rig.lod&&!rig.lod.geo)rig.lod.request();
+      mesh.geometry=small?rig.low:(rig.lod?.geo||rig.geo);
       const delta=fresh?0:max(0,t-a.last);
       // When a guard break cancels a loaded blow the combat state changes
       // immediately. Carry the previous pose into the stagger for a few frames.
@@ -603,4 +637,4 @@ const TideFauna=(()=>{
     return {spawn,update,canopy};
   }
   return {create,install,load,warm,get ready(){return preload();},register:(kind,fn)=>kinds.set(kind,fn),rgb,tint,blend,mix,clamp,smooth,TAU};
-})();
+})(CoastPlatform.browser);

@@ -123,7 +123,7 @@ test("路标转向街角，距离仍指向目标，不把第一段长度标为�
   c.GrandeRegion.waypoint=()=>({x:6,z:3,distance:84.2});
   run();assert.equal(bearing.lastElementChild.textContent,"沧渊 85 m");
 });
-test("主角固定头顶，群怪重叠也不让位，BREAK 从空向满恢复",()=>{
+test("路过时主角血条固定头顶，群怪的血条不离开锚点，BREAK 从空向满恢复",()=>{
   const {run,m,layer,game}=field();
   const position=pin=>pin.style.transform.match(/translate\((\d+)px,(\d+)px/).slice(1).map(Number);
   for(const z of [4.2,2.9,1.1,8,14,2.5]){
@@ -159,6 +159,18 @@ test("奖励和血条与交战血条重合时，优先留下交战目标",()=>{
   assert.equal(layer.children.filter(v=>v.dataset.mob==="crate"&&!v.removed).length,0);
   m.dead=true;run({x:96,y:301});
   assert.equal(layer.children.filter(v=>v.dataset.mob==="crate"&&!v.removed).length,1);
+});
+test("贴身交战保留敌人红条位置，玩家血条避开它，脱离后回到头顶",()=>{
+  const {run,m,layer,game}=field();
+  const y=pin=>Number(pin.style.transform.match(/translate\(\d+px,(\d+)px/)[1]);
+  m.aggressive=true;m.red=20;
+  const enemy=run({x:160,y:371});
+  const pilot=layer.children.find(v=>v.className==="vessel pilot");
+  assert.equal(y(enemy),368);
+  assert.ok(y(pilot)>428+28);
+  run({x:300,y:220});assert.ok(y(pilot)>428+28);
+  game.state.time+=.55;
+  run({x:300,y:220});assert.equal(y(pilot),363);
 });
 
 test("清完一窝才出现一个冷却钟，怪物刷新就撤下，活体从不挂次数",()=>{

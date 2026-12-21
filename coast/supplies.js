@@ -94,7 +94,7 @@ globalThis.GrandeSupplies=(()=>{
       return "锁舌弹开了。回执箱在三楼南廊，刚上楼就能看见。";
     }
     function voice(knibbs,ric,haart,face="thoughtful"){
-      return [Grande.hero,({knibbs,ric,haart})[Grande.hero],face];
+      return [game.hero,({knibbs,ric,haart})[game.hero],face];
     }
     function objective(){
       if(!clerk||!s.court?.inside)return;
@@ -105,7 +105,7 @@ globalThis.GrandeSupplies=(()=>{
     }
     function letter(){
       return [
-        [Grande.hero,"「小满号拆下来的木板，做了八只补给箱。遇上赶夜路的，替我送一程。」","thoughtful"],
+        [game.hero,"「小满号拆下来的木板，做了八只补给箱。遇上赶夜路的，替我送一程。」","thoughtful"],
         voice("船长这笔字，还是这么难认。","怪不得收不到酒钱。……算了，算我的。","原来如此。它把最后一趟航程拆成了八段。","wry")
       ];
     }
@@ -155,12 +155,12 @@ globalThis.GrandeSupplies=(()=>{
       if(!a||found[id]||!reachable(a))return;
       const final=a.kind==="seal";
       if(final&&!unlocked()){
-        return {id:"receipt-lock",lines:[[Grande.hero,"锁面上刻着潮时和航线。"+hint(),"thoughtful"]]};
+        return {id:"receipt-lock",lines:[[game.hero,"锁面上刻着潮时和航线。"+hint(),"thoughtful"]]};
       }
       const items={};
       if(a.kind!=="folio")items.alloy=1;
       if(a.kind!=="forge"){
-        const card=Rift.skills[s.deck[0]]||Rift.skills[Rift.starter];
+        const card=game.activeSkill(s.deck[0]??game.starter);
         items.scroll=1;
         items[card.cost[0]]=1;
       }
@@ -183,66 +183,5 @@ globalThis.GrandeSupplies=(()=>{
       canTalk:()=>reachable(clerk),canRead,receipt};
   }
 
-  function makeView(T,scene,ground,light){
-    const slots=new Map();
-    let build,star;
-    function sparkle(){
-      if(!star){
-        const image=document.createElement("canvas");
-        image.width=image.height=64;
-        const g=image.getContext("2d"),halo=g.createRadialGradient(32,32,0,32,32,32);
-        halo.addColorStop(0,"#fffbd1");halo.addColorStop(.32,"#ffb22a88");halo.addColorStop(1,"#ffc33a00");
-        g.fillStyle=halo;g.fillRect(0,0,64,64);
-        g.fillStyle="#fffbd1";g.beginPath();g.moveTo(32,0);
-        for(const [x,y,u,v] of [[35,29,60,32],[35,35,32,64],[29,35,4,32],[29,29,32,0]])g.quadraticCurveTo(x,y,u,v);
-        g.fill();
-        const map=new T.CanvasTexture(image);map.colorSpace=T.SRGBColorSpace;
-        star=new T.SpriteMaterial({map,depthWrite:false,toneMapped:false});
-      }
-      return new T.Sprite(star);
-    }
-    function place(a){
-      build??=globalThis.createSupplyArt(T,light);
-      const model=build(a.kind),{root}=model,glint=sparkle(),{x,z}=a;
-      root.name=a.name;
-      root.position.set(x,a.y??ground(x,z),z);
-      if(a.y==null){
-        const slope=v=>T.MathUtils.clamp(v,-.24,.24);
-        const dx=slope(ground(x+.5,z)-ground(x-.5,z)),dz=slope(ground(x,z+.5)-ground(x,z-.5));
-        root.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),new T.Vector3(-dx,1,-dz).normalize());
-      }
-      root.rotateY(a.q*Math.PI/2);
-      root.add(glint);scene.add(root);
-      const slot={...model,glint};
-      slots.set(a,slot);
-      return slot;
-    }
-    return (game,zone,inView)=>{
-      const s=game.state;
-      for(const a of chests){
-        let slot=slots.get(a);
-        if(!game.supplies||a.home!==zone||!inView(a.x,a.z)||!visible(s,a)){
-          if(slot)slot.root.visible=false;
-          continue;
-        }
-        slot??=place(a);
-        slot.root.visible=true;
-        const taken=!!s.worldEvents[a.id];
-        if(slot.owner!==s||taken!==slot.taken){
-          slot.since=slot.owner===s&&taken?s.time:-Infinity;
-          slot.owner=s;slot.taken=taken;
-        }
-        const open=taken?Math.min(1,(s.time-slot.since)/lidTime):0;
-        if(slot.open!==open){slot.setOpen(open);slot.open=open;}
-        const glint=slot.glint;
-        glint.visible=!taken;
-        if(!taken){
-          const shimmer=Math.sin(3.3*s.time+a.x);
-          glint.position.y=1.17+.055*shimmer;
-          glint.scale.setScalar((a.kind==="seal"&&!game.supplies.unlocked()?.48:.86)+.14*shimmer);
-        }
-      }
-    };
-  }
-  return {create,clerk,visible,makeView};
+  return {create,clerk,visible,chests,lidTime};
 })();

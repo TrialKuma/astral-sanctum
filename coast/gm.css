@@ -108,3 +108,11 @@
   .gm-head, .gm-foot { padding-block: 5px; }
   .gm-head h2 { font-size: 20px; }
 }
+
+#gm-dialog #gm-grid{color:#9bf4da;border-color:#77b5a6;white-space:nowrap}
+@media(max-width:650px){
+  #gm-grid span{display:none}
+  #gm-dialog .gm-head{flex-wrap:wrap}
+  #gm-dialog .gm-head>div{flex:1 0 100%}
+  #gm-dialog .gm-close{margin-left:auto}
+}

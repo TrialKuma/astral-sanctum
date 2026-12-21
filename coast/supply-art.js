@@ -2,10 +2,9 @@
 
 // A single painted atlas and three indexed surfaces shared by all supply chests.
 // The hinge line and shell are authored in the same metre-scale local space.
-globalThis.createSupplyArt = function createSupplyArt(T, light) {
+globalThis.createSupplyArt = function createSupplyArt(T, light, platform = CoastPlatform.browser) {
   function unpack(encoded) {
-    const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(encoded)
-      : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    const bytes = platform.assets.base64(encoded);
     // Byte planes keep the baked contour strips compact. A high token
     // repeats a previous run, a low token copies literal bytes.
     const n = bytes[0] | bytes[1] << 8, count = bytes[2] | bytes[3] << 8;
@@ -72,7 +71,9 @@ globalThis.createSupplyArt = function createSupplyArt(T, light) {
   const mat = new T.MeshStandardMaterial({
     name: "行栈 · 铜饰与旧革", vertexColors: true, roughness: .76, metalness: .072, visible: false
   });
-  const map = new T.TextureLoader().load(atlas, () => { mat.visible = true; });
+  let done;
+  const ready = new Promise(resolve => { done = resolve; });
+  const map = new T.TextureLoader().load(atlas, () => { mat.visible = true; done(); }, undefined, done);
   const detail = globalThis.CoastDelivery?.catalog?.supply;
   if (detail) CoastDelivery.whenUsed(detail, [map]);
   map.colorSpace = T.SRGBColorSpace;
@@ -89,7 +90,7 @@ globalThis.createSupplyArt = function createSupplyArt(T, light) {
     t = Math.max(0, Math.min(1, t));
     return t * t * (3 - 2 * t);
   }
-  return function make(kind) {
+  function make(kind) {
     const root = new T.Group(), hinge = new T.Group();
     root.name = "工会补给箱";
     part(root, shell, "包铜木箱");
@@ -120,7 +121,9 @@ globalThis.createSupplyArt = function createSupplyArt(T, light) {
     }
     setOpen(0);
     return { root, setOpen };
-  };
+  }
+  make.ready = ready;
+  return make;
 
   // Offline-baked oak case, arched cover, cargo and a 768-pixel WebP atlas.
   function supplyPackets() {

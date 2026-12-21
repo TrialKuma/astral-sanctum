@@ -575,7 +575,7 @@ makeHaartArt.fragment=`
 // so the rendered point reaches the struck ground at t=delay, even on slopes.
 makeHaartArt.crystalMesh=function(T){
   const {vertices:n,crystal}=globalThis.HaartSurfaces;
-  const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(crystal):Uint8Array.from(atob(crystal),v=>v.charCodeAt(0));
+  const bytes=CoastPlatform.browser.assets.base64(crystal);
   const data=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   const p=new Float32Array(3*n),normal=new Int8Array(3*n);
   for(let i=0;i<n;i++){

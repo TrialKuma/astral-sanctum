@@ -363,7 +363,7 @@ async function makeArmament(T,model,actor,decode,ric=false){
       a.j.quaternion.slerp(a.startQ,1-f);a.j.position.lerp(a.startP,1-f);
     }
   }
-  function castPose(s,aimed,cast,phase,run){
+  function castPose(s,aimed,cast,phase,run,sockets){
     const i=aimed?s.aim.i:cast.spell,keys=(ric&&UnionMotion.magic[i])||TideCasting[i];
     const held=aimed?s.aim.poseTime??s.time-s.aim.since:cast.poseTime??cast.held??0;
     const rhythm=grande?GrandeRhythm.get(ric,i):0;
@@ -433,8 +433,8 @@ async function makeArmament(T,model,actor,decode,ric=false){
     direct(support,dir.x,dir.y,dir.z,.82*w);
     crossfade();
     if(!grande){
-      if(aimed)s.aim.hand=hand.getWorldPosition(work).toArray();
-      else if(i===0&&cast.cue&&!cast.cue.hand&&phase>=.06)cast.cue.hand=hand.getWorldPosition(work).toArray();
+      if(aimed)sockets.aim.hand=hand.getWorldPosition(work).toArray();
+      else if(i===0&&cast.cue&&phase>=.06)sockets.gesture.cue.hand??=hand.getWorldPosition(work).toArray();
       return;
     }
     const draw=aimed?0:clamp((elapsed-prep)/max(.001,release-prep),0,1);
@@ -469,8 +469,8 @@ async function makeArmament(T,model,actor,decode,ric=false){
       p1.set(0,slips?.014:.13,0).applyMatrix4(gear.matrixWorld);
       p2.fromArray(gear.userData.tip).applyMatrix4(socket.matrixWorld);
     }
-    if(aimed)s.aim.hand=p2.toArray();
-    else recordCast(s,cast,p2,gear?p1:null,release,shot,elapsed,post,envelope);
+    if(aimed)sockets.aim.hand=p2.toArray();
+    else recordCast(s.time,sockets.gesture,p2,gear?p1:null,release,shot,elapsed,post,envelope);
     if(slips&&!aimed&&after>=-1e-7){
       const shown=after+1e-7>=spread?0:2-shot;
       gear.children.forEach((card,k)=>{card.visible=k<shown;});
@@ -481,14 +481,14 @@ async function makeArmament(T,model,actor,decode,ric=false){
 
   // Emit world-space sockets only after the arm and fitted prop are solved.
   // A repeated render at a stopped clock reuses the same trace and origins.
-  function recordCast(s,g,point,base,release,shot,elapsed,post,weight){
-    const cue=g.cue;
-    const tip=g.hand=point.toArray();
-    const trace=g.trace??=[];
-    if(trace.at(-1)?.t!==s.time){
-      trace.push({t:s.time,weight,post,right:hand.getWorldPosition(work).toArray(),
+  function recordCast(t,pose,point,base,release,shot,elapsed,post,weight){
+    const cue=pose.cue;
+    const tip=pose.hand=point.toArray();
+    const trace=pose.trace??=[];
+    if(trace.at(-1)?.t!==t){
+      trace.push({t,weight,post,right:hand.getWorldPosition(work).toArray(),
         left:support.getWorldPosition(work).toArray(),tip,base:base?.toArray()});
-      while(trace.length>1&&trace[0].t<s.time-.12)trace.shift();
+      while(trace.length>1&&trace[0].t<t-.12)trace.shift();
     }
     if(!cue)return;
     cue.releaseAt=release;cue.trace=trace;cue.gatherPoint=tip;
@@ -599,7 +599,7 @@ async function makeArmament(T,model,actor,decode,ric=false){
     for(const gear of mount.children)gear.visible=gear===equipment[id];
     grip?.select(id);
   }
-  function unionPose(s,roll,run,elevation,aimed,casting,active,phase){
+  function unionPose(s,roll,run,elevation,aimed,casting,active,phase,sockets){
     const p=s.player,g=p.gesture,t=s.time,swing=p.swing;
     const spell=aimed?s.aim.i:g?.spell;
     const burst=casting&&GrandeRhythm.gun(ric,spell);
@@ -618,7 +618,7 @@ async function makeArmament(T,model,actor,decode,ric=false){
     select(id);
     if(seal)for(const card of gear.children)card.visible=true;
     if(casting&&!burst){
-      castPose(s,aimed,g,phase,run);
+      castPose(s,aimed,g,phase,run,sockets);
       return;
     }
     actor.updateWorldMatrix(true,false);fromWorld.copy(actor.matrixWorld).invert();
@@ -639,9 +639,10 @@ async function makeArmament(T,model,actor,decode,ric=false){
     const post=burst?shotTime-interval*shot:released?max(0,t-swing.impactAt):0;
     const recovery=burst?(shot===count-1?.28:interval):active?max(.035,swing.period-span):1;
     let beat=burst||released?post/recovery:GrandeRhythm.advance(elapsed/span,blade);
-    if(active&&!blade&&swing.pulse){
-      if(!swing.pulse.origin)swing.launchFrame=t;
-      if(swing.launchFrame===t)beat=0;
+    const motion=sockets.swing;
+    if(active&&!blade&&motion.pulse){
+      if(!motion.pulse.origin)motion.launchFrame=t;
+      if(motion.launchFrame===t)beat=0;
     }
     const firing=active||burst;
     const rest=sky?.516:braced?.432:fan?.274:ric?.23:.377;
@@ -844,26 +845,27 @@ async function makeArmament(T,model,actor,decode,ric=false){
       // Follow the bore's local +Y axis. The wrist socket is offset below
       // that line, which would point upward if used as the trail origin.
       p1.copy(p2).addScaledVector(work.set(0,1,0).transformDirection(gear.matrixWorld),-.4);
-      if(aimed)s.aim.hand=p2.toArray();
+      if(aimed)sockets.aim.hand=p2.toArray();
       else{
-        if(g.cue)g.cue.drawLead=drawLead;
-        recordCast(s,g,p2,p1,drawLead,shot,elapsed,max(0,elapsed-drawLead),strength);
+        if(sockets.gesture.cue)sockets.gesture.cue.drawLead=drawLead;
+        recordCast(t,sockets.gesture,p2,p1,drawLead,shot,elapsed,max(0,elapsed-drawLead),strength);
       }
       return;
     }
     if(!active)return;
     gear.updateWorldMatrix(true,false);
     const tip=p2.fromArray(gear.userData.tip).applyMatrix4(gear.matrixWorld);
-    if(swing.pending&&swing.gather)swing.gather.origin=tip.toArray();
-    if(swing.pulse&&!swing.pulse.origin)swing.pulse.origin=tip.toArray();
+    if(swing.pending&&motion.gather)motion.gather.origin=tip.toArray();
+    if(motion.pulse)motion.pulse.origin??=tip.toArray();
     if(seal&&released)mount.visible=post>min(.36,recovery*.51);
-    if(swing.trail&&strength>.35&&beat>=-.53&&beat<.19&&swing.trail.at(-1)?.t!==t){
+    const trail=motion.trail;
+    if(strength>.35&&beat>=-.53&&beat<.19&&trail.at(-1)?.t!==t){
       p1.set(0,blade?.132:.023,0).applyMatrix4(gear.matrixWorld);
-      swing.trail.push({t,base:p1.toArray(),tip:tip.toArray()});
-      if(swing.trail.length>40)swing.trail.shift();
+      trail.push({t,base:p1.toArray(),tip:tip.toArray()});
+      if(trail.length>40)trail.shift();
     }
   }
-  function update(s,roll,run=0,elevation=0){
+  function update(s,roll,run,elevation,sockets){
     const p=s.player,t=s.time,id=p.domain?"wand":s.weapon||"blade",a=p.swing,cast=p.gesture;
     const phase=cast?.spell!=null?t-cast.at:99;
     for(const leg of stance){leg.cloth.scale.y=leg.panel;leg.tail.scale.y=leg.back;}
@@ -886,7 +888,8 @@ async function makeArmament(T,model,actor,decode,ric=false){
     }
     const lance=id==="spear",wand=id==="wand";
     const active=a&&a.weapon===id&&!casting&&t-a.at<a.period+.22&&roll<.998;
-    if(grande)return unionPose(s,roll,run,elevation,aimed,casting,active,phase);
+    if(grande)return unionPose(s,roll,run,elevation,aimed,casting,active,phase,sockets);
+    const motion=sockets.swing;
     // Keep the blade ahead of the grip, tip up on both sides of a turn.
     let yaw=lance?.37:wand?-.52:-.21;
     let tilt=lance?.35:wand?1.07-.21*run:.78-.07*run;
@@ -902,7 +905,7 @@ async function makeArmament(T,model,actor,decode,ric=false){
       const post=released?max(0,t-a.impactAt):0;
       const length=max(.025,a.period-span);
       beat=released?post/length:clamp(dt/span-1,-1,0);
-      if(wand&&a.pulse&&!a.pulse.origin)beat=0;
+      if(wand&&motion.pulse&&!motion.pulse.origin)beat=0;
       const enter=a.chain?1:ease(dt/(span*.56));
       const exit=(a.to?.dead||a.connected===false)?min(a.period,.388):a.period+.015;
       strength=enter*(1-ease((dt-exit)/.195))*(1-roll);
@@ -959,21 +962,21 @@ async function makeArmament(T,model,actor,decode,ric=false){
       wrist.set(-.44,1.44,-.03);
       twoHands(0,.84);
     }else if(casting){
-      castPose(s,aimed,cast,phase,run);
+      castPose(s,aimed,cast,phase,run,sockets);
     }
     mount.visible=roll<.6&&!casting;
     select(id);
     if(!mount.visible)return;
     orient(yaw,tilt,bank);
-    if(active&&wand&&a.pending&&a.gather){
+    if(active&&wand&&a.pending&&motion.gather){
       equipment.wand.updateWorldMatrix(true,false);
-      a.gather.origin=p2.copy(focus).applyMatrix4(equipment.wand.matrixWorld).toArray();
+      motion.gather.origin=p2.copy(focus).applyMatrix4(equipment.wand.matrixWorld).toArray();
     }
-    if(active&&wand&&a.pulse&&!a.pulse.origin){
+    if(active&&wand&&motion.pulse&&!motion.pulse.origin){
       equipment.wand.updateWorldMatrix(true,false);
-      a.pulse.origin=p2.copy(focus).applyMatrix4(equipment.wand.matrixWorld).toArray();
+      motion.pulse.origin=p2.copy(focus).applyMatrix4(equipment.wand.matrixWorld).toArray();
     }
-    if(active&&a.trail&&strength>.35&&beat>=-.53&&beat<.19&&a.trail.at(-1)?.t!==t){
+    if(active&&strength>.35&&beat>=-.53&&beat<.19&&motion.trail.at(-1)?.t!==t){
       // Sample the rendered tip, in world space, only once per animation tick.
       // A frozen GM or hitstop frame contributes no duplicate point.
       mount.updateWorldMatrix(true,true);
@@ -982,25 +985,25 @@ async function makeArmament(T,model,actor,decode,ric=false){
       if(wand)p2.copy(focus);
       else p2.fromArray(equipment[id].userData.tip);
       p2.applyMatrix4(bladeTransform);
-      const trail=a.trail;
+      const trail=motion.trail;
       trail.push({t,base:p1.toArray(),tip:p2.toArray()});
       if(trail.length>40)trail.shift();
     }
   }
   if(!grip)return update;
-  return (s,roll,run,elevation)=>{
+  return (s,roll,run,elevation,sockets)=>{
     grip.curl(0);grip.snap?.(0);
-    update(s,roll,run,elevation);
+    update(s,roll,run,elevation,sockets);
     crossfade();
     grip.finish();
     const p=s.player;
     if(ric&&p.barrierTime>0&&mount.visible&&equipment.blade.visible){
       const gear=equipment.blade;
       gear.updateWorldMatrix(true,false);
-      const anchor=p.barrierBlade??={base:[],tip:[]};
+      const anchor=sockets.barrierBlade??={base:[],tip:[]};
       p1.set(0,.13,0).applyMatrix4(gear.matrixWorld).toArray(anchor.base);
       p2.fromArray(gear.userData.tip).applyMatrix4(gear.matrixWorld).toArray(anchor.tip);
-    }else p.barrierBlade=null;
+    }else sockets.barrierBlade=null;
     for(const a of joints){a.q.copy(a.j.quaternion);a.p.copy(a.j.position);}
   };
 }

@@ -1,7 +1,7 @@
 "use strict";
 
 // Scene objects only. Discovery, inventory, pickups and travel belong to the save.
-function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady}){
+function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,origin,platform=CoastPlatform.browser}){
   const full=detail==="full", yaw=Grande.plan.yaw, sn=Math.sin(yaw), cs=Math.cos(yaw);
   const world=new T.Group(), models=new Map(), items=new Map();
   world.name="引路信标 · 营火与战利品";scene.add(world);
@@ -24,16 +24,15 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady}){
     template.geometry.dispose();template.material.dispose();
     map.dispose();map.image?.close?.();
   }
-  async function prepare(){
-    if(globalThis.CoastDelivery?.catalog)await CoastDelivery.painted;
+  async function prepare(opening){
     const packed=await grandeAsset(full?"waypoint/full":"waypoint/light",full?"WaypointFullGLB":"WaypointLightGLB");
-    const bytes=packed instanceof Uint8Array?packed:Uint8Array.fromBase64?Uint8Array.fromBase64(packed):Uint8Array.from(atob(packed),c=>c.charCodeAt(0));
+    const bytes=platform.assets.base64(packed);
     const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
     globalThis.CoastDelivery?.refine(glb);
     // Link the same transparent program used by every fixed shrine before
     // publishing the templates to the live scene. No dummy draw is needed.
     const first=glb.scene.children.find(o=>o.name==="beacon");
-    if(first&&camera&&!disposed&&globalThis.CoastDelivery?.catalog&&renderer.compileAsync){
+    if(!opening&&first&&camera&&!disposed&&globalThis.CoastDelivery?.catalog&&renderer.compileAsync){
       first.material.transparent=true;
       shade(first.material,{value:new T.Vector3()});
       try{await renderer.compileAsync(first,camera,scene);}catch{}
@@ -291,8 +290,25 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady}){
     for(const m of models.values())release(m);
     models.clear();items.clear();fx.dispose();
   }
-  const ready=prepare().catch(e=>console.warn("信标与战利品模型载入失败",e));
-  return {update,ready,dispose};
+  // All of the fixed markers and loose drops share one small scan. Start
+  // nearby camps in parallel with the character, then check the actual
+  // camera footprint before revealing the scene, including saved arrivals.
+  let pending;
+  const ensure=opening=>pending??=prepare(opening).catch(e=>{
+    pending=null;
+    if(opening)throw e;
+    console.warn("信标与战利品模型载入失败",e);
+  });
+  const points=landmarks.concat(eventSlots);
+  const likely=origin&&points.some(({point:p})=>Math.hypot(p.x-origin.x,p.z-origin.z)<23);
+  const delivery=globalThis.CoastDelivery;
+  const ready=delivery?.catalog&&!likely?delivery.painted.then(()=>ensure(false)):ensure(!!likely);
+  ready.catch(()=>{}); // A required failure is reported by opening(), below.
+  function opening(state,zone,seen){
+    const shown=p=>p.home===zone&&seen(p.x,p.z,3.5);
+    if(points.some(slot=>shown(slot.point))||state.drops?.some(shown))return ensure(true);
+  }
+  return {update,ready,opening,dispose};
 
   // One instanced pass handles contact, ground markings and camera-facing
   // light. Depth testing keeps all light behind walls and the player.

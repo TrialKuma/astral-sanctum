@@ -8,7 +8,7 @@ const read=rel=>fs.readFileSync(path.join(root,rel),"utf8");
 const json=a=>JSON.parse(JSON.stringify(a));
 const names=["skills","weapons","formulas","monsters"];
 const sources=Object.fromEntries(names.map(k=>[k,read("tables/"+k+".csv")]));
-const scripts=Object.fromEntries(["config/tables-data","config/table-codec","grande","guild-kit","guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression","hunt","table-lab"].map(k=>[k,new vm.Script(read("coast/"+k+".js"),{filename:k+".js"})]));
+const scripts=Object.fromEntries(["platform","config/tables-data","config/table-codec","grande","guild-kit","guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs"),"table-lab"].map(k=>[k,new vm.Script(read("coast/"+k+".js"),{filename:k+".js"})]));
 function world({hero="knibbs",kit="",storage={},edit,seed=83}={}){
   const clock={now:new Date(2026,11,16,11,55).getTime()};
   class Clock extends Date {static now(){return clock.now;}}
@@ -473,7 +473,8 @@ test("尼布斯新档沿南湾、双湾、北崖和风车高坡实走，拾取�
   const wait=t=>{s.manual={x:0,z:0};advance(g,t);};
   let next=0;
   const approach=(name,a,until,stop=Math.min(g.stats().range*.85,3.6))=>{
-    for(let j=0;!until()&&j<5400&&!s.deaths;j++){
+    const seconds=name==="chime"?135:90;
+    for(let j=0;!until()&&j<seconds*60&&!s.deaths;j++){
       const d=dist(a),dx=a.x-p.x,dz=a.z-p.z;
       s.manual=d>stop?{x:dx/d,z:dz/d}:{x:0,z:0};
       const enemy=g.target(g.stats().range);
@@ -547,15 +548,15 @@ test("尼布斯新档沿南湾、双湾、北崖和风车高坡实走，拾取�
   }
   // Every stop is reached by input or an activated beacon. No invulnerability,
   // encounter resets, edited cooldowns, free casts or granted materials.
-  route("harvest-0","harvest-3","harvest-4",[46,93],"dock-salt","harvest-1",[29,107],[24,106],[15,104],[6,99],"harvest-2","dock-stag","harvest-5","harvest-6","west-line-0","west-line-1","west-line-2","harvest-7",[-118,61],[-104,53],"west-pack",":west",">quay",
+  route("harvest-0","harvest-3","harvest-4",[46,93],"dock-stag","harvest-1",[29,107],[24,106],[15,104],[6,99],"dock-salt","harvest-2","harvest-5","harvest-6","west-line-0","west-line-1","west-line-2","harvest-7",[-118,61],[-104,53],"west-pack",":west",">quay",
     [24,107],"harvest-9","harvest-10","vein-edge","harvest-11",[94,44],":east",[114,45],"vein-coast",[118,49],"harvest-12",[122,51],[136,42],[144,31],"east-pack",">quay",[12,106]);
   assert.equal(g.ownsWeapon("blade"),false);
   assert.ok(g.modifyWeapon("wand","crit"));
   assert.equal(g.state.weapon,"wand");
   route([16,104],[16,89],"vein-cantor","sand-pack","harvest-13","harbor-bellcrab","harvest-14","north-snail",[17,-60],"cliff-otter",
-    [4,-74],[22,-77],[10,-77],"harvest-16","cliff-scout","cliff-gate",":outpost",">quay",[16,104]);
+    [22,-74],[4,-74],[22,-77],[10,-77],"harvest-16","cliff-scout","cliff-gate",":outpost",">quay",[16,104]);
   // One short repeat of the starter loop before the final approach.
-  route("harvest-0","harvest-3","harvest-4",[46,93],"dock-salt","harvest-1",[29,107],[24,106],[15,104],[6,99],"harvest-2","dock-stag","harvest-5",">quay");
+  route("harvest-0","harvest-3","harvest-4",[46,93],"dock-stag","harvest-1",[29,107],[24,106],[15,104],[6,99],"dock-salt","harvest-2","harvest-5",">quay");
   wait(5);
   // Spend the windmill materials and pick up another round of west-bay supplies before the boss.
   route(">west","vein-lily","west-stag","cliff-ridge",":wind","vein-mill","cliff-sail",[-85,-79],"cliff-mill",">quay",
@@ -763,7 +764,8 @@ test("精英刷新、材料数量可分别热调，旧 GM 表保留新字段，�
   assert.throws(()=>C.compile({formulas:record.replace(/^eliteWait,.*$/m,"")},next));
   assert.ok(g.gm.encounter(id,"defeat"));assert.ok(g.gm.encounter(metal,"defeat"));
   const drop=k=>g.state.drops.find(d=>d.kind===k);
-  assert.equal(drop("scroll").items.scroll,4);
+  assert.equal(a.site.materialSets,2);
+  assert.equal(drop("scroll").items.scroll,8);
   assert.equal(drop("metal").items.alloy,3);
   assert.equal(a.remaining,3);
   approx(g.state.cooldowns[id]-g.state.time,2700);

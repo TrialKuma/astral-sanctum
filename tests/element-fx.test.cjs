@@ -7,8 +7,8 @@ const vm = require("node:vm");
 const read = name => readFileSync(path.join(__dirname, "..", name));
 const context = vm.createContext({console, TextDecoder, TextEncoder, performance, AbortController});
 context.self = context.window = context;
-for (const name of ["vendor/three.file.min.js", "coast/spells.js", "coast/chart.js", "coast/tuning.js",
-  "coast/hunt.js", "coast/vfx/fields.js", "coast/vfx/shaders.js", "coast/vfx/arsenal.js", "coast/vfx/elements.js", "coast/effects.js"]) {
+for (const name of ["vendor/three.file.min.js", "coast/platform.js","coast/spells.js", "coast/chart.js", "coast/tuning.js",
+  ...require("./helpers/engine.cjs").map(id=>"coast/"+id+".js"), "coast/vfx/fields.js", "coast/vfx/shaders.js", "coast/vfx/arsenal.js", "coast/vfx/elements.js", "coast/effects.js"]) {
   vm.runInContext(read(name).toString(), context, {filename:name});
 }
 const {T, art, fields, create, tuning} = vm.runInContext(

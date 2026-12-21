@@ -7,7 +7,7 @@
  border:0;padding:0;background:none;filter:drop-shadow(0 2px 2px #071823a6)
 }
 #beacon-pins button i{
- display:grid;place-items:center;width:25px;height:25px;background:#132634;transform:rotate(45deg);
+ display:grid;place-items:center;width:25px;height:25px;background:#132634;transform:rotate(45deg) scale(var(--pin-scale,1));
  border:2px solid var(--edge);border-radius:2px;box-shadow:0 0 0 1px #00141f, inset 0 0 0 2px #061921
 }
 #beacon-pins button i:after{
@@ -198,6 +198,23 @@
  #hunt-route{top:calc(var(--inset) + 37px);left:34%;transform:none;max-width:min(42%,calc(66% - var(--compass) - var(--edge) - 58px))}
 }
 #quest b,#field-law{flex-shrink:0}
+/* Hint the existing control. Keep the target, thumb area and camera in place. */
+#play-hud #quest[data-cue]:not([data-cue=""]) {background:#0a2029ed;border-left-color:#f9c163}
+#play-hud #quest[data-cue]:not([data-cue=""]) #field-law{display:none}
+#play-hud #quest[data-cue]:not([data-cue=""]) b{font-family:inherit}
+#play-hud #quest[data-cue="burst"] span{color:#ffe09a;font-size:1.14em;font-variant-numeric:tabular-nums}
+@container sea (min-width:360px) and (min-height:560px){
+ #play-hud #quest[data-cue]:not([data-cue=""]){font-size:13px;gap:8px;padding-right:8px}
+}
+#play-hud:has(#quest[data-cue="stock"]:not([hidden])) .rack,
+#play-hud:has(#quest[data-cue="basic"]:not([hidden])) #basic,
+#play-hud:has(#quest[data-cue="skill"]:not([hidden])) #skillbar .skill[data-skill="0"]:not(.locked),
+#play-hud:has(#quest[data-cue="roll"]:not([hidden])) #roll,
+#play-hud:has(#quest[data-cue="resonate"]:not([hidden])) #resonate-use,
+#play-hud:has(#quest[data-cue="forge"]:not([hidden])) #forge-use,
+#play-hud:has(#quest[data-cue="build"]:not([hidden])) #build-open{
+  outline:2px solid #ffe4a1;outline-offset:2px;
+}
 @container sea (max-width:299px){
  #play-hud #quest,#hunt-route{max-width:calc(100% - 92px);gap:2px;padding-inline:3px}
  #play-hud #quest{top:calc(var(--inset) + 26px);font-size:9px;line-height:16px}
@@ -219,6 +236,13 @@
 @container sea (max-width:640px) and (max-aspect-ratio:6/5){
  #play-hud #quest{top:var(--map-top);max-width:var(--strip)}
  #hunt-route{top:calc(var(--map-top) + 34px);max-width:var(--strip)}
+}
+@container sea (height<=540px) and (orientation:portrait){
+ #play-hud #quest{max-width:calc(100cqw - var(--left) - var(--edge) - var(--compass) - 49px)}
+ #play-hud #quest[data-cue]:not([data-cue=""]) span{white-space:normal;line-height:13px;max-height:26px}
+}
+@container sea (width<262px) and (orientation:portrait){
+ #play-hud #quest[data-cue]:not([data-cue=""]) b{display:none}
 }
 .nearby-site{position:absolute;left:12px;display:flex;align-items:center;gap:6px;
   padding:3px 8px;border:1px solid #87c8c36b;border-radius:5px;

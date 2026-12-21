@@ -11,9 +11,9 @@ function expedition(hero="knibbs",kit="",seed=1,storage={}){
     location:{search:"?hero="+hero+"&region=north-ebisdo&run=survey&kit="+kit},
     localStorage:{getItem:k=>storage[k]??null,setItem:(k,v)=>storage[k]=v,removeItem:k=>delete storage[k]}};
   context.window=context;vm.createContext(context);
-  for(const file of ["config/tables-data","config/table-codec","region-entry","north-ebisdo",
+  for(const file of ["platform","config/tables-data","config/table-codec","region-entry","north-ebisdo",
     "north-ebisdo-actors","north-ebisdo-scene","grande","guild-kit","guild-frontier","guild-guide",
-    "guild","spells","chart","tuning","model","progression","hunt","prologue"]){
+    "guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs"),"prologue"]){
     vm.runInContext(read("coast/"+file+".js"),context,{filename:file+".js"});
   }
   return vm.runInContext("({Coast,Grande,Rift,Prologue,Expedition,region:GrandeRegion})",context);
@@ -201,12 +201,12 @@ test("Regional daily growth, all three local card carriers and the gate reward r
       assert.ok((a.elite?a.amount===0:a.amount>0)&&Number.isSafeInteger(a.amount),a.id);
       sum[a.loot]=(sum[a.loot]||0)+a.amount*a.charges;
     }
-    for(const [key,value] of Object.entries({salt:206,bud:252,mana:640,focus:236,dew:20})){
+    for(const [key,value] of Object.entries({salt:218,bud:584,mana:1452,focus:304,dew:20})){
       assert.equal(sum[key],value,key+" has "+sum[key]);
       s.bag[key]+=sum[key];
     }
     for(const sec of ["keen","dodge","guard","resist","swift"])assert.equal(sum[sec],undefined,sec);
-    assert.equal(g.stats().maxHp-base.maxHp,1260);
+    assert.equal(g.stats().maxHp-base.maxHp,2920);
   }
 });
 
@@ -216,11 +216,11 @@ test("Crests spend a single contact, volleys have independent blades and BREAK c
   const site=r.sites.find(a=>a.isBoss);
   const m={site,wave:2,x:site.x+r.x,z:site.z+r.z,step:0,aggressive:true};
   const p={x:m.x+1,z:m.z+7},state={time:0},volleys=new Map();
-  let contacts=0;
+  let contacts=0,committedPower=0;
   const ctx={p,state,fx(){},hurt(){contacts++;},
     bullet(source,a,power,homing,token){
       assert.equal(source,m);assert.ok(power>0&&!homing);
-      if(!volleys.has(token))volleys.set(token,[]);
+      if(!volleys.has(token)){volleys.set(token,[]);committedPower+=power;}
       volleys.get(token).push(+a.toFixed(3));
     }};
   const tick=n=>{for(let j=0;j<n;j++){state.time+=1/60;mechanic.tick(m,1/60,ctx);}};
@@ -240,15 +240,17 @@ test("Crests spend a single contact, volleys have independent blades and BREAK c
   assert.match(second.label,/连环水刃/);
   tick(60);
   assert.equal(volleys.size,5);
+  assert.ok(Math.abs(committedPower-site.power*site.heavyMult)<.0001);
   for(const line of volleys.values())assert.equal(new Set(line).size,13);
   const opposing=launch();
   assert.equal(opposing.crest.dx,-first.crest.dx);
   m.broken=1;tick(1);assert.equal(m.neCast,null);
   m.broken=0;tick(100);assert.equal(contacts,1);
-  volleys.clear();
+  volleys.clear();committedPower=0;
   m.site=r.sites.find(a=>a.skin==="jelly");m.wave=0;
   assert.match(launch().label,/电浆/);
   tick(24);assert.equal(volleys.size,2);
+  assert.ok(Math.abs(committedPower-m.site.power*m.site.heavyMult)<.0001);
   for(const line of volleys.values())assert.equal(line.length,7);
   launch();mechanic.disengage(m);tick(30);
   assert.equal(volleys.size,3);assert.equal(m.neCast,null);
@@ -264,7 +266,8 @@ for(const hero of ["knibbs","ric"])test(hero+" clears the gate with the full dec
   Object.assign(p,{x:m.x,z:m.z+2,hp:g.stats().maxHp});
   assert.equal(s.weapon,hero==="knibbs"?"wand":"blade");
   let broken=false,breaks=0,sweeps=0,fans=0;
-  for(let i=0;i<90*60&&!m.dead&&!s.deaths;i++){
+  for(const i of s.deck)s.cards[g.catalogue.rift.skills[i].id].level=5;
+  for(let i=0;i<180*60&&!m.dead&&!s.deaths;i++){
     const dx=m.x-p.x,dz=m.z-p.z,d=Math.hypot(dx,dz);
     const near=s.shots.some(q=>q.homing&&Math.hypot(q.x-p.x,q.z-p.z)<2.79);
     const crest=m.neCast?.crest,fan=m.warn&&!m.warn.crest&&m.warn.label;
@@ -285,9 +288,9 @@ for(const hero of ["knibbs","ric"])test(hero+" clears the gate with the full dec
   }
   assert.ok(m.dead&&!s.deaths,"the character must survive");
   assert.ok(sweeps>0&&fans>0,"both specials must be seen and rolled through");
-  // Without a free rainbow orb at every break the fixed revolver run
-  // needs one additional window. Both still finish on the same budget.
-  assert.equal(breaks,hero==="knibbs"?5:4,hero+" · "+breaks);
+  // The standalone region uses the original four cards. No campaign finisher
+  // or awakened passives. The light boss is weak to Ric's dark attacks.
+  assert.equal(breaks,hero==="knibbs"?14:5,hero+" · "+breaks);
   assert.equal(m.neCast,null);
   assert.ok(s.drops.some(d=>d.source===m.site.id&&d.items?.alloy>0));
   assert.ok(s.drops.some(d=>d.source===m.site.id&&d.items?.scroll>0));

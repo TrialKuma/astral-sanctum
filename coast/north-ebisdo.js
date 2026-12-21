@@ -592,7 +592,9 @@ globalThis.GrandeRegion=(()=>{
   // crest during a roll crosses it safely, even when the roll ends inside it.
   function spray(m,cast,ctx){
     const chief=m.site.isBoss,s=cast.index++,spread=chief?4+m.wave:3;
-    const power=m.site.power*m.site.heavyMult*(chief?.48:.91);
+    // The table specifies the whole telegraphed attack. Later phases add
+    // more chances to clip the player, without multiplying the entire hit.
+    const power=m.site.power*m.site.heavyMult/cast.count;
     const angle=cast.angle+(s%2?.091:0),token={spent:false};
     for(let i=-spread;i<=spread;i++)ctx.bullet(m,angle+i*(chief?.184:.236),power,false,token);
     m.neBurst=ctx.state.time;

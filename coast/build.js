@@ -601,6 +601,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     render();
   });
   dialog.addEventListener("close",()=>{
+    if(dialog.open)return;
     back();
     toast.classList.remove("visible");
     clearTimeout(toastTimer);

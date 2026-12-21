@@ -4,24 +4,20 @@
 const grandeAsset=(()=>{
   const pending=new Map();
   return async (id,key,prefetch=false)=>{
-    if(!window[key]&&!pending.has(id)){
-      const tag=document.createElement("script");
-      tag.src="./coast/assets/"+id+".glb.js";
-      if((id==="haart"||id==="haart-field")&&/^https?:$/.test(window.location?.protocol))tag.src+="?v=18b";
-      if(typeof CoastPacket==="function")return CoastPacket(tag.src,key,prefetch);
-      const load=new Promise((resolve,reject)=>{
-        tag.onload=resolve;
-        tag.onerror=()=>{
-          pending.delete(id);tag.remove();
-          reject(new Error("资源未能载入 "+id));
-        };
+    if(!globalThis[key]&&!pending.has(id)){
+      const {assets,location}=CoastPlatform.browser;
+      let src="./coast/assets/"+id+".glb.js";
+      if((id==="haart"||id==="haart-field")&&/^https?:$/.test(location?.protocol))src+="?v=18b";
+      if(typeof CoastPacket==="function")return CoastPacket(assets.url(src).href,key,prefetch);
+      const load=assets.script(src,{keep:true}).catch(error=>{
+        pending.delete(id);
+        throw error;
       });
       pending.set(id,load);
-      document.head.append(tag);
     }
-    if(!window[key])await pending.get(id);
-    if(!window[key]){pending.delete(id);throw new Error("资源未就绪 "+key);}
-    return window[key];
+    if(!globalThis[key])await pending.get(id);
+    if(!globalThis[key]){pending.delete(id);throw new Error("资源未就绪 "+key);}
+    return globalThis[key];
   };
 })();
 
@@ -222,7 +218,9 @@ async function makeGrandeHands(T,model,hand,mount,decode,ric){
       g.setAttribute("skinWeight",new T.BufferAttribute(weights,4));
     }
     skinGrip();
-    if(glb.parser.json.asset.extras?.firstMesh)g.addEventListener("detail",skinGrip);
+    if(glb.parser.json.asset.extras?.firstMesh)g.addEventListener("detail",e=>{
+      if(!e.field)skinGrip(); // Returning to the fitted travel hand restores its weights.
+    });
     pose.name=item.name;
     pose.userData=item.userData;
     pose.visible=false;
@@ -285,14 +283,17 @@ async function makeGrandeHands(T,model,hand,mount,decode,ric){
   };
   const snap=ric?bindGloveBend(T,jacket,hand):null;
   if(jacket?.userData.fullSleeveIndices){
-    jacket.geometry.addEventListener("detail",()=>{
+    const travelSleeve=jacket.userData.sleeveIndices,travelEnd=openEnd;
+    jacket.geometry.addEventListener("detail",e=>{
       // Regenerate the two position/normal morphs in bind space with the
       // original vertex count. Preserve an in-progress cast across the swap.
       const weights=jacket.morphTargetInfluences.slice();
-      jacket.userData.sleeveIndices=jacket.userData.fullSleeveIndices;
-      openEnd=jacket.geometry.index.count;
-      bindGloveBend(T,jacket,model.getObjectByName("handL"));
-      bindGloveBend(T,jacket,hand);
+      jacket.userData.sleeveIndices=e.field?travelSleeve:jacket.userData.fullSleeveIndices;
+      openEnd=e.field?travelEnd:jacket.geometry.index.count;
+      if(!e.field){
+        bindGloveBend(T,jacket,model.getObjectByName("handL"));
+        bindGloveBend(T,jacket,hand);
+      }
       weights.forEach((w,i)=>{jacket.morphTargetInfluences[i]=w;});
       held=null;finish();
     });

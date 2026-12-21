@@ -185,8 +185,10 @@ const GuildKit=(()=>{
     const byPart=new Map(),lots=[],pose=new T.Object3D(),local=new T.Object3D();
     let pending=true,lastAtlas=false;
     const rotation=new T.Matrix4(),rotated=new T.Matrix4();
+    const scanBox=new T.Box3(new T.Vector3(-.5,0,-.5),new T.Vector3(.5,1,.5));
+    const partBox=new T.Box3();
     function add(id,x,z,w,h,d,yaw,y,tint=0xffffff,roll=0,variant=0){
-      const lot={x,z,r:Math.hypot(w,d)*.5+2,h,id};
+      const lot={x,z,r:Math.hypot(w,d)*.5+2,h,id,bounds:new T.Box3()};
       lots.push(lot);pending=true;
       pose.position.set(x,y,z);pose.rotation.set(0,yaw,roll,"YXZ");pose.updateMatrix();
       const wash=new T.Color(tint);
@@ -195,17 +197,23 @@ const GuildKit=(()=>{
         local.position.set(obj.x,obj.y,obj.z);local.rotation.set(0,obj.yaw,0);
         local.scale.set(obj.w,obj.h,obj.d);local.updateMatrix();
         const matrix=new T.Matrix4().multiplyMatrices(pose.matrix,local.matrix);
+        // Scans are normalized around their base. Include every protruding
+        // balcony and spire in one local envelope, even before it downloads.
+        partBox.copy(scanBox);
+        if(obj.id==="wings")partBox.expandByScalar(.5);
+        lot.bounds.union(partBox.applyMatrix4(matrix));
         // The overhead camera always faces north. Omit the back of the
         // wall ring in that view only, accounting for the lot's own rotation.
         const hidden=obj.detail&&Math.cos(yaw+obj.yaw)<-.02;
         byPart.get(obj.id).parts.push({lot,matrix,tint:new T.Color(obj.tint).multiply(wash),hidden});
       }
     }
-    function update(x,z,hx,hz,atlas,inside=false,time=0){
+    function update(x,z,hx,hz,atlas,inside=false,time=0,inFrame){
       let refresh=pending||atlas!==lastAtlas;
       for(const p of lots){
         const dx=p.x-x,dz=p.z-z;
-        const visible=!(p.id==="bar"&&inside)&&Math.abs(dx)<hx+p.r+6&&Math.abs(dz)<hz+p.r+Math.max(8,p.h);
+        const visible=!(p.id==="bar"&&inside)&&Math.abs(dx)<hx+p.r+6&&Math.abs(dz)<hz+p.r+Math.max(8,p.h)
+          &&(atlas||!inFrame||inFrame(p.bounds));
         if(p.visible!==visible){p.visible=visible;refresh=true;}
       }
       pending=false;lastAtlas=atlas;

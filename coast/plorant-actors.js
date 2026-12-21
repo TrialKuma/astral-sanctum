@@ -16,7 +16,7 @@
       const field=tier==="light"?"-field":"";
       const id=group==="haart"?"haart"+field:group==="regalia"?"haart-grips"+field:"plorant/"+name;
       const src=await grandeAsset(id,"Plorant"+cap(group)+cap(tier)+"GLB");
-      const bytes=src instanceof Uint8Array?src:decode?decode(src):Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),s=>s.charCodeAt(0));
+      const bytes=src instanceof Uint8Array?src:(decode||CoastPlatform.browser.assets.base64)(src);
       const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,""),art=new Map();
       globalThis.CoastDelivery?.refine(glb);
       for(const item of [...glb.scene.children]){
@@ -229,7 +229,7 @@
 
 
   r.loadRunner=async function(decode,light){
-    const T=window.RiftFileThree,tier=light?"light":"full";
+    const T=globalThis.RiftFileThree,tier=light?"light":"full";
     const [art,grips]=await Promise.all(["haart","regalia"].map(group=>r.readScans(group,tier,decode)));
     const {root:body,bones:b,paint}=makeRig(T,art.get("rector"));
     const actor=new T.Group(),scale=new T.Group(),pivot=new T.Group();
@@ -448,7 +448,7 @@
       local.setFromUnitVectors(down,aimVec);
       cuff.quaternion.copy(hinge).invert().multiply(local);
     }
-    function update(s,elevation=0){
+    function update(s,elevation,sockets){
       const p=s.player,t=s.time,g=p.gesture,a=p.swing,aim=s.aim&&!s.aim.cancel?s.aim:null;
       if(prev.p!==p||t<prev.t||hypot(p.x-prev.x,p.z-prev.z)>5){
         clothCold=true;
@@ -706,13 +706,14 @@
       weave(t,action,book.visible);thread(t,action,wand.visible);
       base.copy(holder).applyMatrix4(scale.matrixWorld);
       origin.getWorldPosition(point);
-      if(a&&action>.2&&a.trail&&a.trail.at(-1)?.t!==t){
-        a.trail.push({t,base:base.toArray(),tip:point.toArray()});
-        if(a.trail.length>35)a.trail.shift();
+      const trail=sockets.swing?.trail;
+      if(trail&&action>.2&&trail.at(-1)?.t!==t){
+        trail.push({t,base:base.toArray(),tip:point.toArray()});
+        if(trail.length>35)trail.shift();
       }
       if(g?.cue&&plan&&!aim&&age<=delay+span+plan[3]){
-        const tip=point.toArray(),cue=g.cue;
-        cue.gatherPoint=tip;g.hand=tip;
+        const tip=point.toArray(),cue=sockets.gesture.cue;
+        cue.gatherPoint=tip;sockets.gesture.hand=tip;
         if(age+1e-8>=delay){
           cue.origin??=tip;cue.hand??=tip;
           const origins=cue.origins??=[];
@@ -720,7 +721,7 @@
         }
       }
     }
-    return {actor,update,palm};
+    return combatRunner(actor,update,palm);
   };
 
 

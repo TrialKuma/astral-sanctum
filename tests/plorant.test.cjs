@@ -9,7 +9,7 @@ function world({kit="",storage={},seed=83}={}){
   const c={Math:random,Date,URLSearchParams,location:{search:"?region=plorant&kit="+kit+"&run=plorantsurvey"},
     document:{write(){}},localStorage:{getItem:k=>storage[k]??null,setItem:(k,v)=>storage[k]=v,removeItem:k=>delete storage[k]}};
   c.window=c;vm.createContext(c);
-  for(const k of ["config/tables-data","config/table-codec","region-entry","plorant","grande","guild-kit","guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression","hunt","table-lab"]){
+  for(const k of ["platform","config/tables-data","config/table-codec","region-entry","plorant","grande","guild-kit","guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs"),"table-lab"]){
     const script=new vm.Script(read("coast/"+k+".js"),{filename:k+".js"});
     script.runInContext(c);
   }
@@ -61,7 +61,7 @@ test("Early progression, three imprints, fixed affinities and daily resource bud
     total[a.loot]=(total[a.loot]||0)+a.amount*(a.firstOnly?1:a.charges);
     assert.ok(Number.isSafeInteger(a.amount)&&(a.elite?a.amount===0:a.amount>0),a.id);
   }
-  for(const [k,n] of Object.entries({salt:180,bud:206,mana:500,focus:192,dew:8}))assert.equal(total[k],n);
+  for(const [k,n] of Object.entries({salt:156,bud:450,mana:946,focus:252,dew:14}))assert.equal(total[k],n);
   for(const sec of ["keen","dodge","guard","resist","swift"])assert.equal(total[sec],undefined,sec);
   assert.ok(Coast.sites.filter(a=>a.elite).length>=6);
   for(const [id,i] of [["pl-haze",3],["pl-scales",4],["pl-orbit",7]]){
@@ -101,7 +101,7 @@ function fixture(){
   const g=trial({zone:"plorant"}),s=g.state,m=mob(g,r.gate),p=s.player;
   g.gm.encounter(m.site.id,"locate");
   g.gm.setFlag("invincible",true);g.gm.setFlag("stopBasic",true);
-  const c={p,state:s,news(){},fx(){},stats:g.stats,
+  const c={p,state:s,news(){},fx(){},stats:g.stats,random:()=>.25,
     dist:(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),move:()=>0,
     bullet:(source,angle,power,homing,volley)=>s.shots.push({source,angle,power,homing,volley}),
     hurt(n){p.hp-=n;}};
@@ -175,6 +175,7 @@ for(const half of [false,true])test("Crystal giant · "+(half?"shell break and b
   assert.equal(g.gm,null);
   if(half){
     Object.assign(s.bag,{salt:59,bud:86,mana:140,focus:90,dew:12});
+    for(const i of s.deck)s.cards[Rift.skills[i].id].level=5;
     p.hp=g.stats().maxHp;
   }
   p.x=m.x;p.z=m.z+3.1;
@@ -204,9 +205,9 @@ for(const half of [false,true])test("Crystal giant · "+(half?"shell break and b
     assert.equal(s.deaths,1);assert.equal(m.dead,false);
     assert.equal(open,0);assert.ok(casts>0);return;
   }
-  assert.equal(windows.length,2,JSON.stringify(windows));
-  assert.ok(windows[0]>=.5&&windows[0]<=.95,JSON.stringify(windows));
-  assert.ok(casts>=3);
+  assert.equal(windows.length,5,JSON.stringify(windows));
+  assert.ok(windows[0]>.9&&windows[0]<1&&windows.at(-1)<.25,JSON.stringify(windows));
+  assert.ok(casts>=15&&s.time>=40);
   assert.ok(open>0);assert.equal(losses,4);assert.equal(s.deaths,0);
   assert.equal(m.dead,true);assert.equal(s.defeated[m.site.id],1);
 });
@@ -293,7 +294,7 @@ test("Changing the giant's attack profile scales real hit power, wind-up and rec
     return [telegraph,recovery,m.cd,damage];
   }
   const one=sample(1),two=sample(2);
-  assert.deepEqual(one.slice(0,3),[1.85,1.41,1.07]);
+  for(const [i,t] of [2.3125,2.35,3.52].entries())assert.ok(Math.abs(one[i]-t)<1e-7);
   for(let i=0;i<4;i++)assert.ok(Math.abs(two[i]/one[i]-(i===3?4:2))<1e-7);
 });
 

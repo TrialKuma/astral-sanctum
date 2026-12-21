@@ -3,8 +3,8 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
-const files=["config/tables-data","config/table-codec","grande","guild-kit","guild-frontier",
-  "guild-guide","guild","spells","chart","tuning","model","progression","hunt"];
+const files=["platform","config/tables-data","config/table-codec","grande","guild-kit","guild-frontier",
+  "guild-guide","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs")];
 const source=files.map(name=>new vm.Script(fs.readFileSync(path.join(__dirname,"..","coast",name+".js"),"utf8"),{filename:name+".js"}));
 
 // Every run starts a fresh campaign with real stats, recipes, projectiles, hit
@@ -28,7 +28,7 @@ function arena(hero){
     g.switchWeapon(weapon);assert.equal(s.weapon,weapon);
     const deck=skills.length?skills.map(code=>Rift.index(code)):[Rift.starter];
     g.gm.unlockCards();s.deck=deck;g.gm.emptyOrbs();
-    if(deck.length===1)for(const i of Rift.order)s.unlockedSkills[i]=i===Rift.starter;
+    for(const i of Rift.order)s.unlockedSkills[i]=deck.includes(i);
     for(const i of deck)s.cards[Rift.skills[i].id].level=level;
     for(let j=0;j<stock;j++)g.gm.addOrb(Rift.skills[deck[Math.floor(j/3)%deck.length]].cost[0]);
 
@@ -39,7 +39,7 @@ function arena(hero){
     assert.equal(g.target()?.site.id,id);
     const windows=[];
     let ready=delay,used=0,casts=0,broken=false,hit,shots=0;
-    for(let j=0;j<60*60&&!m.dead&&!s.deaths;j++){
+    for(let j=0;j<100*60&&!m.dead&&!s.deaths;j++){
       const dx=m.x-p.x,dz=m.z-p.z,d=Math.hypot(dx,dz),range=g.stats().range;
       const swing=m.action;
       const melee=swing?.pending&&!m.site.ranged&&swing.at+swing.duration-s.time<.1;
@@ -75,13 +75,13 @@ function arena(hero){
 
 test("左轮 100% / 90% 击溃 与 3 珠聚爆弹 55 · 16 攻和 17 攻下的首轮剩余生命及普攻次数",()=>{
   const duel=arena("knibbs");
-  for(const id of ["dock-stag","dock-salt","west-line-0"]){
+  for(const [id,shots,remain16,remain17] of [["dock-stag",2,71,69],["dock-salt",4,55,53],["west-line-0",3,77,76]]){
     const {windows:[first,...rest]}=duel(id,{dew:id==="west-line-0"?2:0});
     const bay=id==="west-line-0";
-    assert.equal(first.shots,bay?3:1);assert.equal(first.casts,1);
-    assert.equal(first.remaining,bay?77:69,id);
+    assert.equal(first.shots,shots);assert.equal(first.casts,1);
+    assert.equal(first.remaining,remain16,id);
     const next=duel(id,{atk:17,dew:bay?2:0}).windows;
-    assert.equal(next.length,1);assert.equal(next[0].remaining,bay?76:68,id);
+    assert.equal(next.length,1);assert.equal(next[0].remaining,remain17,id);
     assert.equal(next[0].shots,first.shots);assert.equal(next[0].casts,first.casts);
     assert.equal(rest.length,0);
   }
@@ -93,7 +93,7 @@ test("雷克出酒馆即可靠暗领域克制光系影鼠，遇到同系抵抗�
   const weak=duel("patrol-0",{delay:.65,atk:15,mana:12});
   assert.equal(a.windows.length,1);assert.equal(b.windows.length,1);
   assert.equal(a.windows[0].casts,1);assert.equal(b.windows[0].casts,1);
-  assert.equal(a.windows[0].remaining,75);
+  assert.equal(a.windows[0].remaining,81);
   assert.ok(weak.windows[0].shots<a.windows[0].shots);
   assert.ok(weak.seconds<a.seconds);
   assert.ok(b.windows[0].shots>a.windows[0].shots);
@@ -113,7 +113,7 @@ test("双湾、风车、暗巷、集市和长阶，节制用珠的参考面板�
     [r,"stairs",{atk:46,bud:28,mana:43,focus:17,dew:7,level:2,skills:["R01","R02"],delay:1.5}]
   ]){
     const {windows}=duel(id,{...cfg,evadeBasic:true});
-    const expected={alley:1,market:2,stairs:3};
+    const expected={"east-pack":3,alley:1,market:1,stairs:3};
     assert.equal(windows.length,expected[id]??2,id+" "+JSON.stringify(windows));
     assert.ok(windows.at(-1).hp>0);
   }
@@ -122,21 +122,23 @@ test("双湾、风车、暗巷、集市和长阶，节制用珠的参考面板�
     sum+n("west-pack",{...bay,random,stock:6,burst}).seconds,0);
   assert.ok(times(Infinity)<times(1));
 });
-test("推荐面板，二级卡与本命武器正常耗珠、闪预警，记录两位关底的击溃窗口",()=>{
+test("关底回访，正常耗珠、闪预警，比较击溃窗口单发和连发",()=>{
   for(const [hero,id,skills] of [["knibbs","chime",["N01","N02","N03"]],["ric","rift",["R03","R04","R02"]]]){
-    const panel=id==="rift"?{atk:98,bud:74,mana:148,focus:76,dew:15}:{atk:51,bud:41,mana:81,focus:52,dew:12};
+    const panel=id==="rift"?{atk:98,bud:74,mana:148,focus:76,dew:15}:{atk:41,bud:41,mana:81,focus:37,dew:5};
     const duel=arena(hero);
     // Independent draws may delay one particular burst. Compare the same
     // five streams for both strategies over the complete encounter.
-    let pacedTime=0,burstTime=0;
+    let pacedTime=0,burstTime=0,pacedCount=0,burstCount=0;
     for(const random of [24,60,84,94,162]){
-      const fight=burst=>duel(id,{...panel,level:2,skills,stock:9,burst,random});
+      const fight=burst=>duel(id,{...panel,level:3,skills,stock:9,burst,random});
       const paced=fight(1),burst=fight(Infinity);
-      assert.ok(paced.windows.length>=(id==="rift"?1:3)&&paced.windows.length<=4,id);
-      assert.ok(burst.windows.length<=paced.windows.length,id);
+      assert.ok(paced.windows.length>=(id==="rift"?2:4)&&paced.windows.length<=7,id);
+      assert.ok(burst.windows.length>=1&&burst.windows.length<=7,id);
+      pacedCount+=paced.windows.length;burstCount+=burst.windows.length;
       assert.ok(paced.hp>0&&burst.hp>0);
       pacedTime+=paced.seconds;burstTime+=burst.seconds;
     }
     assert.ok(burstTime<pacedTime,id+" "+burstTime+" vs "+pacedTime);
+    assert.ok(burstCount<pacedCount,id+" "+burstCount+" vs "+pacedCount);
   }
 });

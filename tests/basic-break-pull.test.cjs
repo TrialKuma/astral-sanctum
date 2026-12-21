@@ -12,8 +12,8 @@ function world(hero,region="",suffix="",storage=new Map()){
     getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)
   }};
   c.window=c;vm.createContext(c);
-  for(const k of ["config/tables-data","config/table-codec","world","region-entry","plorant","north-ebisdo","grande","guild-kit",
-    "guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression","hunt"].filter(Boolean)){
+  for(const k of ["platform","config/tables-data","config/table-codec","world","region-entry","plorant","north-ebisdo","grande","guild-kit",
+    "guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs")].filter(Boolean)){
     if(!scripts.has(k))scripts.set(k,new vm.Script(fs.readFileSync(path.join(root,"coast",k+".js"),"utf8"),{filename:k+".js"}));
     scripts.get(k).runInContext(c);
   }

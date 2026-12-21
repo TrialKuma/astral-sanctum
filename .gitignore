@@ -21,6 +21,9 @@ tools/
 !/tools/
 /tools/*
 !/tools/sync-tables.mjs
+!/tools/edit-tables.mjs
+/tables/.history/
+!/tools/simulate.cjs
 !/tools/build-web.mjs
 !/tools/web-mesh.mjs
 !/tools/web-shell.js

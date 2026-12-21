@@ -14,7 +14,7 @@ test("both court detail levels request exactly the finished runtime packets",()=
     const names=[],ctx={document:{createElement:()=>({}),head:{
       append:el=>names.push(el.src.split("?")[0].replace("./coast/assets/meridian/",""))
     }}};
-    vm.runInNewContext(load("coast/meridian/uv.js"),ctx);
+    vm.runInNewContext(load("coast/platform.js")+"\n"+load("coast/meridian/uv.js"),ctx);
     // Capture the initial parallel requests without starting a texture decoder.
     ctx.meridianIllustrations({},tier==="light",true);
     assert.deepEqual(names.sort(),[

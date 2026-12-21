@@ -3,7 +3,8 @@
 // functions. All angles, seeking and screen effects are local to this page.
 (async()=>{
   const by=id=>document.getElementById(id),T=window.RiftFileThree;
-  const opts=new URLSearchParams(location.search),ric=Grande.ric;
+  const platform=CoastPlatform.browser;
+  const opts=new URLSearchParams(platform.location.search),ric=Grande.ric;
   const haart=Grande.haart,heroName=haart?"哈特蒙斯":ric?"雷克老板":"尼布斯";
   const other=haart?"knibbs":ric?"haart":"ric";
   const order=[...Rift.order,8],arms=[Grande.primary];
@@ -11,7 +12,7 @@
   const weaponLabels=[haart?"巨典":ric?"佩剑":"左轮"];
   const weaponFor=id=>arms[id-8],isBasic=id=>id>=8;
   const link=(page,id)=>{
-    const target=new URL(Grande.pageLink(page,id),location.href);
+    const target=platform.assets.url(Grande.pageLink(page,id));
     if(id==="haart")target.searchParams.set("region","plorant");
     else if(opts.get("region")==="north-ebisdo")target.searchParams.set("region","north-ebisdo");
     if(opts.get("detail"))target.searchParams.set("detail",opts.get("detail"));
@@ -21,7 +22,7 @@
   by("hero-link").textContent=haart?"切换尼布斯":ric?"切换哈特蒙斯":"切换雷克";
   by("hero-link").href=link("vfx",other);
   by("hero-link").addEventListener("click",()=>{
-    const next=new URL(link("vfx",other),location.href);
+    const next=platform.assets.url(link("vfx",other));
     if(closeup)next.searchParams.set("camera","actor");
     if(tap)next.searchParams.set("cast","tap");
     if(opts.get("detail")==="full")next.searchParams.set("detail","full");
@@ -48,10 +49,11 @@
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const fx=ElementVFX.create(T,scene,()=>0,camera);
+  const sockets=makeCombatPresentation();
   const mat=new T.MeshStandardMaterial({color:0x688795,roughness:.86});
   const loader=new T.TextureLoader();
   const [runner,stone]=await Promise.all([
-    (haart?GrandeRegion.loadRunner:ric?loadRic:loadKnibbs)(data=>Uint8Array.fromBase64?Uint8Array.fromBase64(data):Uint8Array.from(atob(data),c=>c.charCodeAt(0)),opts.get("detail")!=="full"),
+    (haart?GrandeRegion.loadRunner:ric?loadRic:loadKnibbs)(platform.assets.base64,opts.get("detail")!=="full"),
     loader.loadAsync(ElementFields.flow),fx.ready
   ]);
   scene.add(runner.actor);
@@ -150,7 +152,8 @@
   let ticks=0,frame=0,azimuth=-.16,elevation=.73,dirty=true;
   let last=0,drag=null;
   const realtime=BattleSound.create(by("audio"),{automatic:true});
-  document.addEventListener("visibilitychange",()=>{last=performance.now();});
+  const resetClock=()=>{last=platform.time();};
+  platform.onVisibility(resetClock,resetClock);
   function setup(){
     game=Expedition.create({trialProfile:profile});s=game.state;p=s.player;
     game.gm.unlockCards();
@@ -197,8 +200,8 @@
   }
   function pose(){
     runner.actor.position.set(p.x,0,p.z);
-    runner.update(s);
-    if(haart)sampleHaartSockets(s,runner);
+    runner.update(s,0,sockets.begin(s));
+    if(haart)sampleHaartSockets(s,runner,sockets);
   }
   function advance(n){
     if(n<ticks)setup();
@@ -217,7 +220,7 @@
       }else game.step(dt);
       ticks++;
       // Rebuild sampled muzzle origins and melee arcs even when the slider skips a launch.
-      if(ticks%2===0||ticks===lead||p.swing?.pulse&&!p.swing.pulse.origin)pose();
+      if(ticks%2===0||ticks===lead||p.swing?.pulse&&!sockets.hasOrigin(p.swing.pulse))pose();
     }
   }
   function draw(){
@@ -237,7 +240,8 @@
       fauna.update(model,m,s.time,0);model.visible=show;
     }
     realtime.listen(s.effects,p,running?speed:0);
-    fx.draw(s.effects,s);
+    const sceneFrame=sockets.project(s);
+    fx.draw(sceneFrame.effects,sceneFrame);
     fx.render(renderer);
     by("time").value=ticks;
     by("time").style.setProperty("--t",100*ticks/lengths[idx]+"%");
@@ -266,7 +270,7 @@
     for(const b of document.querySelectorAll("[data-rate]"))b.setAttribute("aria-pressed",String(+b.dataset.rate===speed));
   }
   function play(on){
-    running=on;last=performance.now();
+    running=on;resetClock();
     by("play").textContent=on?"Ⅱ":"▶";
     by("play").setAttribute("aria-label",on?"暂停":"播放");
   }
@@ -392,20 +396,20 @@
     }else if(e.key.toLowerCase()==="r")restart(idx);
   });
   function animate(now){
-    if(running&&!document.hidden){
+    if(running&&!platform.hidden()){
       frame+=Math.min(.08,Math.max(0,(now-last)*.001))*speed/dt;
       if(frame>lengths[idx]){choose(loop?order[(order.indexOf(idx)+1)%order.length]:idx);}
       const n=Math.round(frame);
       if(n!==ticks){advance(n);dirty=true;}
     }
     if(dirty)draw();
-    last=now;requestAnimationFrame(animate);
+    last=now;platform.frame(animate);
   }
   const entry=opts.get("skill"),start=order.find(i=>(Rift.skills[i]?.id||weaponFor(i))===entry);
   azimuth=wideAngle();
   if(closeup){azimuth=.48;elevation=.24;by("camera").textContent="低机位";}
   options();size();choose(start??order[0]);cycle(start==null);draw();
-  by("loading").hidden=true;play(true);requestAnimationFrame(animate);
+  by("loading").hidden=true;play(true);platform.frame(animate);
   // Deterministic capture hook, independent of the display refresh rate.
   window.spellReview={
     sample(id,n){

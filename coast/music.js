@@ -33,40 +33,8 @@ const CoastMusic=(()=>{
     return {mode:game.inCombat()?1:inside?2:0,near:near||inside};
   }
 
-  // Use lazy script payloads like the scene models. This also works when the
-  // game is opened from disk, where fetch(file://...) is normally blocked.
-  function loadBytes(zone,i){
-    const file=globalThis.CoastDelivery?.catalog?.music[zone+"-"+names[i]];
-    if(file)return fetch(file,{priority:"low",cache:"force-cache"}).then(res=>{
-      if(!res.ok)throw Error("Music HTTP "+res.status);
-      return res.arrayBuffer();
-    });
-    return new Promise((resolve,reject)=>{
-      const script=document.createElement("script");
-      const timeout=setTimeout(()=>finish(false),25000);
-      function finish(ok){
-        clearTimeout(timeout);
-        script.onload=script.onerror=null;
-        script.remove();
-        const data=script.bgm;
-        delete script.bgm;
-        if(!ok||!data)return reject(new Error("Missing score: "+zone+"/"+names[i]));
-        try{
-          if(Uint8Array.fromBase64)return resolve(Uint8Array.fromBase64(data).buffer);
-          const bin=atob(data),bytes=new Uint8Array(bin.length);
-          for(let j=0;j<bytes.length;j++)bytes[j]=bin.charCodeAt(j);
-          resolve(bytes.buffer);
-        }catch(error){reject(error);}
-      }
-      script.onload=()=>finish(true);
-      script.onerror=()=>finish(false);
-      script.src="./coast/assets/music/"+zone+"-"+names[i]+".mp3.js?v=1";
-      document.head.append(script);
-    });
-  }
-
-  async function decode(ctx,zone,i){
-    const bytes=await loadBytes(zone,i);
+  async function decode(audio,ctx,zone,i){
+    const bytes=await audio.music(zone+"-"+names[i]);
     const raw=await ctx.decodeAudioData(bytes);
     const ratio=ctx.sampleRate/RATE;
     const length=Math.round(scores[zone][i===2?"scene":"pair"]*ratio);
@@ -162,15 +130,15 @@ const CoastMusic=(()=>{
     };
   }
 
-  function create(button,context){
+  function create(button,context,platform=CoastPlatform.browser){
     let enabled=true,ctx,output,current,wanted,active,boss,mode=0,nextCheck=0,level=.53;
-    try{enabled=localStorage.getItem(key)!=="off";}catch{}
+    try{enabled=platform.store.getItem(key)!=="off";}catch{}
     function describe(){
       button.setAttribute("aria-pressed",String(enabled));
       button.textContent=enabled?"音乐 开":"音乐 关";
     }
     function apply(bank){
-      if(bank!==wanted||!enabled||document.hidden)return;
+      if(bank!==wanted||!enabled||platform.hidden())return;
       // Don't mute a playing region while its successor is still in transit.
       const ready=bank.buffers[mode]?mode:bank.buffers[0]?0:-1;
       if(ready<0)return;
@@ -181,7 +149,7 @@ const CoastMusic=(()=>{
       if(bank.pending[i]||bank.buffers[i]||ctx.currentTime<bank.retry[i])return;
       bank.pending[i]=true;
       try{
-        const data=await decode(ctx,bank.zone,i);
+        const data=await decode(platform.audio,ctx,bank.zone,i);
         if(wanted!==bank)return;
         bank.install(i,data);
         apply(bank);
@@ -191,7 +159,7 @@ const CoastMusic=(()=>{
       }finally{bank.pending[i]=false;}
     }
     function update(game,now){
-      if(!enabled||!output||document.hidden||game===current&&now<nextCheck)return;
+      if(!enabled||!output||platform.hidden()||game===current&&now<nextCheck)return;
       nextCheck=now+85;
       const zone=game.zone();
       if(!scores[zone])return;
@@ -213,9 +181,9 @@ const CoastMusic=(()=>{
       apply(wanted);
     }
     function unlock(e){
-      if(!enabled||document.hidden||e&&button.contains(e.target))return;
+      if(!enabled||platform.hidden()||e&&button.contains(e.target))return;
       try{
-        ctx??=context();
+        ctx??=context?context():platform.audio.context();
         if(!output){
           output=ctx.createGain();output.gain.value=level;output.connect(ctx.destination);
         }
@@ -229,7 +197,7 @@ const CoastMusic=(()=>{
     }
     function resume(){
       // A muted BGM must not strand the effects bus on return to the page.
-      if(ctx&&ctx.state!=="running"&&!document.hidden)ctx.resume().catch(()=>{});
+      if(ctx&&ctx.state!=="running"&&!platform.hidden())ctx.resume().catch(()=>{});
       nextCheck=0;
     }
     button.onclick=()=>{
@@ -238,14 +206,12 @@ const CoastMusic=(()=>{
       if(button.disabled)return;
       if(output)output.gain.setTargetAtTime(enabled?level:0,ctx.currentTime,.036);
       nextCheck=0;
-      try{localStorage.setItem(key,enabled?"on":"off");}catch{}
+      try{platform.store.setItem(key,enabled?"on":"off");}catch{}
       describe();
     };
     describe();
-    for(const type of ["pointerdown","pointerup","touchend","keydown","click"])window.addEventListener(type,unlock,true);
-    document.addEventListener("visibilitychange",()=>document.hidden?pause():resume());
-    window.addEventListener("pagehide",pause);
-    window.addEventListener("pageshow",resume);
+    platform.onGesture(unlock);
+    platform.onVisibility(pause,resume);
     function setVolume(value){
       level=value*.82;
       if(enabled&&output)output.gain.setTargetAtTime(level,ctx.currentTime,.03);

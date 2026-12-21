@@ -16,7 +16,7 @@ const c={
 };
 c.window=c.self=c;
 vm.createContext(c);
-for(const file of ["vendor/three.file.min","vendor/gltf.file","coast/ric","coast/plorant","coast/plorant-actors"]){
+for(const file of ["vendor/three.file.min","vendor/gltf.file","coast/platform","coast/presentation","coast/ric","coast/plorant","coast/plorant-actors"]){
   new vm.Script(read(file+".js"),{filename:file+".js"}).runInContext(c);
 }
 const T=c.RiftFileThree,r=c.GrandeRegion;
@@ -47,14 +47,14 @@ function actorTest(tier){
       const p={x:actor.position.x,z:actor.position.z,dirX:0,dirZ:1,travel:0,roll:0};
       const s={player:p,weapon,time:1};
       runner.update(s);
-      const g=p.gesture={at:1,spell,yaw:0,poseTime:0,cue:{}};
+      p.gesture=Object.freeze({at:1,spell,yaw:0,poseTime:0,cue:Object.freeze({})});
       const handoff=1+({1:.4,3:.5,4:.37,7:.36})[spell];
       const delay=weapon==="wand"?.22:.155;
       const period=weapon==="wand"?1.056:.72;
       previous.fromArray(runner.palm());
       for(let i=1;i<=68;i++){
         s.time=1+i/60;
-        if(s.time>=handoff&&!p.swing)p.swing={at:handoff,delay,period,side:1,yaw:0,trail:[]};
+        if(s.time>=handoff&&!p.swing)p.swing=Object.freeze({at:handoff,delay,period,side:1,yaw:0});
         runner.update(s);actor.updateMatrixWorld(true);
         if(weapon==="blade"||spell!==3)assert.equal(wand.visible,weapon==="blade");
         else if(i===10||i>=30)assert.equal(wand.visible,i===10,"only borrow the pendulum on ward release");
@@ -99,8 +99,9 @@ function actorTest(tier){
           }
         }
       }
-      assert.equal(g.cue.origins?.length,spell===1?3:1,"spell "+spell);
-      assert.ok(g.cue.origins.flat().every(Number.isFinite));
+      const {origins}=runner.sockets.gesture.cue;
+      assert.equal(origins?.length,spell===1?3:1,"spell "+spell);
+      assert.ok(origins.flat().every(Number.isFinite));
     }
     assert.ok(nearest>.08,"wand clears open fingers and cuff, nearest "+nearest);assert.ok(tilt>.48);
     assert.equal(channels,10);assert.ok(leaves>50);assert.ok(maxY>2);
@@ -200,16 +201,16 @@ test("Haart holds a cast, releases on the configured beat and keeps his boots pl
   frame(1.5);
   assert.ok(held.distanceTo(world("HandR"))<.02,"no jump on releasing a held aim");
   for(let i=1;i<=31;i++)frame(1.5+i/60);
-  assert.equal(p.gesture.cue.origins,undefined);
+  assert.equal(runner.sockets.gesture.cue.origins,undefined);
   frame(2.03);
-  assert.equal(p.gesture.cue.origins.length,1);
+  assert.equal(runner.sockets.gesture.cue.origins.length,1);
   assert.ok(world("HandR").y>world("Head").y,"the star call clears the head");
   // Moving immediately into a single-shot variant must not replay the
   // other two pulses or divide by a zero-length recoil sequence.
   p.gesture={spell:1,at:2.03,yaw:0,cue:{sk:{delay:.21,interval:.09,hits:1}}};
   for(let i=1;i<=48;i++)frame(2.03+i/60);
-  assert.equal(p.gesture.cue.origins.length,1);
-  assert.ok(p.gesture.cue.origins[0].every(Number.isFinite));
+  assert.equal(runner.sockets.gesture.cue.origins.length,1);
+  assert.ok(runner.sockets.gesture.cue.origins[0].every(Number.isFinite));
   // The final gesture follows the configured field, not just its first
   // impact. Each star is an area hit, not a new projectile socket.
   const rain={delay:.24,interval:.31,hits:6};
@@ -219,7 +220,7 @@ test("Haart holds a cast, releases on the configured beat and keeps his boots pl
   assert.ok(guiding(),"the free hand still guides a longer custom star sequence");
   for(let i=92;i<=132;i++)frame(3+i/60);
   assert.ok(!guiding(),"release the hand after the last impact");
-  assert.equal(p.gesture.cue.origins.length,1);
+  assert.equal(runner.sockets.gesture.cue.origins.length,1);
   p.gesture={spell:7,at:5.3,yaw:0,cue:{sk:rain}};
   for(let i=0;i<=49;i++)frame(5.3+i/60);
   assert.ok(guiding());

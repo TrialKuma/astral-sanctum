@@ -12,18 +12,18 @@ function world(hero,region="",suffix="",storage=new Map()){
     getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)
   }};
   c.window=c;vm.createContext(c);
-  for(const k of ["config/tables-data","config/table-codec","region-entry",region,"grande","guild-kit",
-    "guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression","hunt"].filter(Boolean)){
+  for(const k of ["platform","config/tables-data","config/table-codec","region-entry",region,"grande","guild-kit",
+    "guild-frontier","guild-guide","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs")].filter(Boolean)){
     if(!scripts.has(k))scripts.set(k,new vm.Script(fs.readFileSync(path.join(root,"coast",k+".js"),"utf8"),{filename:k+".js"}));
     scripts.get(k).runInContext(c);
   }
   return {...vm.runInContext("({CoastArt,Coast,Grande,CoastBalance,CoastTuning,Expedition,Rift})",c),location,storage};
 }
 const maps=[
-  ["knibbs","", [10,0,100],[49,93,340],[3200,270,48,120],"210/46/6 540/80/15 800/115/22 920/112/18 1100/126/21 1540/171/32"],
-  ["ric","", [15,12,125],[67,163,430],[5600,360,68,170],"260/54/8 720/95/16 1280/142/30 980/106/18 1760/175/27 2850/228/45"],
-  ["haart","plorant",[20,30,150],[78,194,505],[7600,460,90,225],"480/70/11 960/108/22 1620/146/35 2400/185/52 1350/128/19 2300/175/36 3500/225/56 4800/270/68"],
-  ["knibbs","north-ebisdo",[32,60,210],[102,236,590],[12000,620,107,268],"780/95/15 1450/138/28 2350/182/44 3600/230/65 1850/165/28 2950/215/46 4900/305/66"]
+  ["knibbs","", [10,0,100],[49,145,540],[6800,225,65,163],"290/100/12 540/80/18 980/105/21 1450/140/29 2100/155/41 48000/410/174"],
+  ["ric","", [15,12,125],[59,325,850],[16000,240,100,230],"340/55/16 740/92/24 1100/105/24 2150/155/38 3900/190/58 210000/690/310"],
+  ["haart","plorant",[20,30,150],[70,339,1000],[34000,420,128,288],"550/64/21 1120/110/33 2300/155/52 3600/220/74 1250/90/30 2850/155/48 5900/250/78 630000/980/315"],
+  ["knibbs","north-ebisdo",[32,60,210],[102,480,1130],[98000,640,215,484],"2100/140/58 3400/195/78 4700/236/91 6200/285/108 6500/255/90 11000/335/115 18500/440/150 1200000/1500/780"]
 ];
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+" vs "+b);
 for(const [hero,area,initial,recommended,gate,tiers] of maps)test((area||hero)+" · 编组、出生位置、分区数值与首轮整数成长",()=>{
@@ -271,7 +271,8 @@ for(const [hero,area] of maps)test((area||hero)+" · 精英只产强化材料，
   }
   assert.equal(n,({port:4,guild:4,plorant:6,"north-ebisdo":4})[w.Grande.home]);
   assert.equal(kinds.size,2);assert.ok(values.get(1).size>=2);
-  assert.ok(Math.max(...values.keys())<=4);
+  assert.equal(Math.max(...values.keys()),({port:4,guild:4,plorant:5,"north-ebisdo":12})[w.Grande.home]);
+  for(const a of sites)if(a.loot==="salt"&&a.amount>8)assert.ok(a.hazard&&!a.resource,a.id);
 });
 
 test("三主角互切保留试玩隔离、恢复各自最近地区，哈特蒙斯可回主线",()=>{

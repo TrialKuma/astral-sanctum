@@ -16,15 +16,15 @@ function start(region,hero="knibbs",slots=new Map(),seed){
   }
   c.window=c;c.document={write(){}};c.Image=class {};
   vm.createContext(c);
-  for(const id of ["region-entry",region,"config/tables-data","config/table-codec","grande","guild-kit","guild-frontier",
-    "guild-guide","guild","spells","chart","tuning","model","progression","hunt","prologue","table-lab"].filter(Boolean)){
+  for(const id of ["region-entry",region,"platform","config/tables-data","config/table-codec","grande","guild-kit","guild-frontier",
+    "guild-guide","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs"),"prologue","story-view","table-lab"].filter(Boolean)){
     if(!scripts.has(id)){
       const p=path.resolve(__dirname,"../coast/"+id+".js");
       scripts.set(id,new vm.Script(fs.readFileSync(p,"utf8"),{filename:id+".js"}));
     }
     scripts.get(id).runInContext(c);
   }
-  return vm.runInContext("({Coast,Grande,GrandeProgression,Expedition,CoastTuning,CoastTables,CoastBalance,GrandeTablesLab,GrandeData,Rift,Prologue,document})",c);
+  return vm.runInContext("({Coast,Grande,GrandeProgression,Expedition,CoastTuning,CoastTables,CoastBalance,GrandeTablesLab,GrandeData,Rift,Prologue,CoastStoryView,document})",c);
 }
 
 for(const [region,hero] of [["plorant","knibbs"],["north-ebisdo","knibbs"],["north-ebisdo","ric"]]){
@@ -84,7 +84,7 @@ test("正常进入、返回和换区域不会覆盖同名角色的其他进度",
 });
 
 test("同柜台两人同时可交谈，快捷键选最近，直接点名选本人",()=>{
-  const {Expedition,Prologue,document}=start("north-ebisdo","ric");
+  const {Expedition,Prologue,CoastStoryView,document}=start("north-ebisdo","ric");
   const g=Expedition.create(),s=g.state;
   const dom=new Map();
   const element=()=>({
@@ -95,7 +95,7 @@ test("同柜台两人同时可交谈，快捷键选最近，直接点名选本�
   document.getElementById=k=>{if(!dom.has(k))dom.set(k,element());return dom.get(k);};
   document.createElement=element;
   const view={ground:()=>0,screenPoint:()=>({x:100,y:123})};
-  const story=Prologue.connect(g,view,()=>{});
+  const story=CoastStoryView.connect(g,view,()=>{});
   for(const z of Prologue.zones)s.story[z.id]=true;
   const [a,b]=Prologue.npcs;
   Object.assign(s.player,{x:a.x-1,z:a.z+1});s.running=true;story.update(true);
@@ -115,10 +115,10 @@ test("主线只预取本地怪物，新区域沿用自己的模型，图鉴仍�
     const seen=[];
     const c={Grande:{ric,region:region?{id:region}:undefined},URL,document:{
       currentScript:{src:"file:///coast/fauna.js"},createElement:()=>({}),
-      head:{appendChild:s=>{seen.push(s.src.split("/").pop());s.onload();}}
+      head:{append:s=>{seen.push(s.src.split("/").pop());s.onload();}}
     }};
     c.window=c;vm.createContext(c);
-    for(const file of ["fauna","denizens"]){
+    for(const file of ["platform","fauna","denizens"]){
       vm.runInContext(fs.readFileSync(path.resolve(__dirname,"../coast/"+file+".js"),"utf8"),c);
     }
     assert.deepEqual(seen,want);
@@ -127,7 +127,7 @@ test("主线只预取本地怪物，新区域沿用自己的模型，图鉴仍�
   }
 });
 
-for(const [hero,hold] of [["knibbs",false],["knibbs",true],["ric",false]])test("北埃比斯度 · "+hero+(hold?" 留珠打击溃":" 见珠就放")+" 按首日半池准备，四张一级卡仅用自带充能起手击败巡界主，拾取共鸣后可读档",()=>{
+for(const [hero,hold] of [["knibbs",false],["knibbs",true],["ric",false]])test("北埃比斯度 · "+hero+(hold?" 留珠打击溃":" 见珠就放")+" 区域半池与四张六级卡，自带充能起手击败巡界主，拾取共鸣后可读档",()=>{
   const entries=new Map();
   const {Expedition,Grande,GrandeProgression,Rift,Coast}=start("north-ebisdo",hero,entries,97);
   const bag={},spent={},defeated={},learned=[Rift.skills[Rift.starter].id];
@@ -149,7 +149,8 @@ for(const [hero,hold] of [["knibbs",false],["knibbs",true],["ric",false]])test("
   p.x=m.x;p.z=m.z+2.4;
   assert.ok(Coast.walkable(p.x,p.z));assert.equal(g.target()?.site.id,m.site.id);
   let casts=0,blocks=0,wasBroken=false,rolls=0;
-  for(let k=0;k<90*30&&!m.dead&&!s.deaths;k++){
+  for(const i of s.deck)s.cards[Rift.skills[i].id].level=6;
+  for(let k=0;k<165*30&&!m.dead&&!s.deaths;k++){
     const d=Math.hypot(p.x-m.x,p.z-m.z)||.001,dx=(p.x-m.x)/d,dz=(p.z-m.z)/d;
     if(!p.roll&&m.neCast?.crest&&!m.neCast.spent){
       const wave=m.neCast.crest;
@@ -176,8 +177,8 @@ for(const [hero,hold] of [["knibbs",false],["knibbs",true],["ric",false]])test("
     wasBroken=m.broken>0;
   }
   assert.equal(s.deaths,0);assert.equal(m.dead,true);
-  assert.equal(blocks,4);
-  if(hero==="knibbs")assert.ok(s.time<(hold?80:90),"单左轮击溃内完成");
+  assert.equal(blocks,hero==="knibbs"?12:5);
+  assert.ok(s.time<(hero==="ric"?65:hold?145:160),"区域独立卡组完成");
   assert.ok(casts>2&&rolls>0);
   assert.equal(s.defeated[m.site.id],1);
   assert.equal(g.cardInfo(prize).canResonate,false);

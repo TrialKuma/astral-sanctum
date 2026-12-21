@@ -23,8 +23,8 @@ function book(hero,kit="full"){
     localStorage:{getItem(){},setItem(){},removeItem(){}},document:{write(){},createElement:panel},clearTimeout(){},setTimeout(){}};
   env.window=env;vm.createContext(env);
   const files=hero==="haart"
-    ?["config/tables-data","config/table-codec","world","region-entry","plorant","north-ebisdo","grande","guild","spells","chart","tuning","model","progression","hunt","insignia","build"]
-    :["config/tables-data","config/table-codec","grande","guild","spells","chart","tuning","model","progression","hunt","insignia","build"];
+    ?["platform","config/tables-data","config/table-codec","world","region-entry","plorant","north-ebisdo","grande","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs"),"insignia","build"]
+    :["platform","config/tables-data","config/table-codec","grande","guild","spells","chart","tuning","model","progression",...require("./helpers/engine.cjs"),"insignia","build"];
   for(const name of files){
     const file=join(__dirname,"..","coast",name+".js");
     vm.runInContext(readFileSync(file,"utf8"),env,{filename:file});
@@ -190,7 +190,7 @@ test("哈特蒙斯角色面板近览链接与无 region 独立预览页均识别
       document:{body:{hasAttribute:k=>k===attr||k==="data-rehearsal"},
         write:tag=>loaded.push(tag.match(/src="\.\/(.*?)"/)[1])}};
     sub.window=sub;vm.createContext(sub);
-    for(const name of ["config/tables-data","config/table-codec","region-entry"]){
+    for(const name of ["platform","config/tables-data","config/table-codec","region-entry"]){
       vm.runInContext(readFileSync(join(__dirname,"..","coast",name+".js"),"utf8"),sub);
     }
     assert.ok(loaded.some(s=>s.startsWith("coast/plorant.js")),attr+" "+search);

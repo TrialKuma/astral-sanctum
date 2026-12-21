@@ -40,7 +40,7 @@ function prepareSurface(part){
 }
 
 // File URLs cannot import worker scripts in some browsers. Reuse only the game's
-// own pure constructors. The worker receives a hero ID, never a save or source text.
+// own pure constructors. Send static placements, never live collision data or a save.
 function generateScenery(){
   const landscape=CoastArt.landscape(true);
   for(const part of landscape.groups){
@@ -50,45 +50,32 @@ function generateScenery(){
     if(part.uvs)part.uvs=new Float32Array(part.uvs);
     prepareSurface(part);
   }
-  return {landscape,obstacles:Coast.obstacles};
+  return {landscape};
 }
 
-async function prepareScenery(){
-  if(window.Grande?.region&&!globalThis.GrandeWorld)return {groups:[],props:[],guides:[]};
-  if(typeof Worker==="undefined")return generateScenery().landscape;
-  let worker,url;
+async function prepareScenery(platform=globalThis.CoastPlatform?.browser){
+  if(globalThis.Grande?.region&&!globalThis.GrandeWorld)return {groups:[],props:[],guides:[]};
+  if(!platform?.workers?.available)return generateScenery().landscape;
   try{
-    const program=['"use strict";',makeCoastTables,makeGuildPlan,makeCampaign,makeGuild,buildCoastChart,makeCoastArt,prepareSurface,generateScenery,
-      `let Coast,CoastArt;
-      self.onmessage=({data})=>{
-        self.CoastTables=makeCoastTables();self.GrandeData=data.tables;self.GrandeRoutes=data.routes;
-        self.Grande=makeCampaign(data.hero);
-        self.GrandeCity=makeGuild();
-        Coast=buildCoastChart(data.extensions);
-        CoastArt=makeCoastArt();
+    const program=()=>[makeCoastTables,makeGuildPlan,makeCampaign,makeGuild,
+      coastRandom,coastSegmentDistance,coastClearance,buildCoastChart,makeCoastArt,prepareSurface,generateScenery,
+      `globalThis.CoastTables=makeCoastTables();globalThis.GrandeData=data.tables;globalThis.GrandeRoutes=data.routes;
+        globalThis.Grande=makeCampaign(data.hero);
+        globalThis.GrandeCity=makeGuild();
+        const Coast=buildCoastChart(data.extensions);
+        const CoastArt=makeCoastArt();
         const result=generateScenery(),transfers=[];
         for(const group of result.landscape.groups)for(const a of Object.values(group))
           if(ArrayBuffer.isView(a))transfers.push(a.buffer);
-        postMessage(result,transfers);
-      };`].join("\n");
-    url=URL.createObjectURL(new Blob([program],{type:"text/javascript"}));
-    worker=new Worker(url);
-    const {landscape,obstacles}=await new Promise((resolve,reject)=>{
-      worker.onmessage=e=>resolve(e.data);
-      worker.onerror=e=>{e.preventDefault();reject(new Error(e.message));};
-      worker.onmessageerror=reject;
-      worker.postMessage({hero:Grande.hero,tables:GrandeData,routes:GrandeRoutes,
-        extensions:globalThis.GrandeWorld?.scenery(Coast)});
-    });
-    Coast.clearObstacles();
-    for(const [x,z,r] of obstacles)Coast.addObstacle(x,z,r);
+        send(result,transfers);`].join("\n");
+    const {landscape}=await platform.workers.run("scenery",{
+      hero:Grande.hero,tables:GrandeData,routes:GrandeRoutes,
+      extensions:{...globalThis.GrandeWorld?.scenery(Coast),layout:Coast.layout}
+    },program);
     return landscape;
   }catch(err){
     console.warn("地形改在主线程生成",err);
     return generateScenery().landscape;
-  }finally{
-    worker?.terminate();
-    if(url)URL.revokeObjectURL(url);
   }
 }
 

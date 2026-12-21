@@ -1,8 +1,7 @@
 "use strict";
 
 // The campaign has its own card catalogue. The historic arena prototypes are standalone.
-function makeRift(){
-  const campaign=window.Grande;
+function makeRift(campaign=globalThis.Grande,platform=CoastPlatform.browser){
   const elements = {fire:"火", ice:"冰", wind:"风"};
   const colors = {fire:"#ff914b", ice:"#74d8ff", wind:"#7de8bb"};
   if(campaign){
@@ -102,13 +101,13 @@ function makeRift(){
       // v0.8 exports used percentage points and omitted the interval on single hits.
       if(campaign&&v===undefined){
         if(k==="interval"&&p.hits===1)v=0;
-        if(k==="stars")v=p.critChanceBonus!=null&&GrandeData.formulas.skillCrit?+(p.critChanceBonus/GrandeData.formulas.skillCrit).toFixed(8):src.stars;
+        if(k==="stars")v=p.critChanceBonus!=null&&campaign.tables.formulas.skillCrit?+(p.critChanceBonus/campaign.tables.formulas.skillCrit).toFixed(8):src.stars;
       }
       check(Number.isFinite(v)&&v>=min&&v<=max&&(!["hits","stars"].includes(k)||Number.isInteger(v)),label+"需在 "+min+"–"+max+" "+unit+" 内");
       sk[k]=v;
     }
     if(campaign){
-      sk.critChanceBonus=sk.stars*GrandeData.formulas.skillCrit;
+      sk.critChanceBonus=sk.stars*campaign.tables.formulas.skillCrit;
       check(sk.critChanceBonus<=100,"星级暴击率超过 100%");
       check(sk.hits===1||sk.interval>=.05,"多段命中需要至少 0.05 秒的间隔");
       check(sk.shape!=="line"||sk.hits<=24,"直线弹道最多 24 段");
@@ -177,8 +176,8 @@ function makeRift(){
     skills.splice(0,skills.length,...next);
     if(campaign?.hot)return false;
     try{
-      if(JSON.stringify(getConfig())===JSON.stringify(defaults()))localStorage.removeItem(storageKey);
-      else localStorage.setItem(storageKey,encode(config));
+      if(JSON.stringify(getConfig())===JSON.stringify(defaults()))platform.store.removeItem(storageKey);
+      else platform.store.setItem(storageKey,encode(config));
       return true;
     }catch{return false;}
   }
@@ -188,7 +187,7 @@ function makeRift(){
     skills.splice(0,skills.length,...compile(defaults()));
   }
   let start=defaults();
-  try{const json=(!campaign||campaign.preferences)&&localStorage.getItem(storageKey);if(json)start=decode(json);}catch{}
+  try{const json=(!campaign||campaign.preferences)&&platform.store.getItem(storageKey);if(json)start=decode(json);}catch{}
   skills.push(...compile(start));
   const tuning={rules,fields,defaults,reload,read:()=>getConfig(),makeSkill,configure,encode,decode};
   // Campaign cards have one damage element. The legacy arena can still use
@@ -332,4 +331,4 @@ function makeRift(){
   }
   return {palette,order,index,starter,incoming,critChance,roundHit,elements,colors,types,skills,tagNames,affinity,summary,cardTotals,ticks,tuning,resolveDamage,aim,drag,contains,flick,flickRule};
 }
-window.Rift=makeRift();
+globalThis.Rift=makeRift();

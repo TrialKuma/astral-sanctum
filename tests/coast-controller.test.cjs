@@ -1,0 +1,362 @@
+"use strict";
+
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+
+function load(name,context){
+  const file=path.join(__dirname,"../coast/controllers",name+".js");
+  vm.runInNewContext(fs.readFileSync(file,"utf8"),context,{filename:file});
+}
+
+function sessionFixture(hash="",time=1){
+  const urls=[],saved=[],map=[],memory=new Map();
+  const catalogue={campaign:{storage:"test/"},tuning:{load:()=>({})}};
+  function createRun(gm,time){
+    return {
+      hero:"knibbs",catalogue,gm,state:{time,running:true},zone:()=>"port",
+      activate(){this.activations=(this.activations||0)+1;},
+      save(){saved.push(this.hero);},
+      setRunning(value){this.state.running=value;},
+      setBuilding(value){this.state.building=value;},
+      setAtlas(local){this.state.localZone=this.zone();this.state.localAtlas=local;}
+    };
+  }
+  const ordinaryGame=createRun(null,time);
+  const browser={
+    location:{href:"https://game.test/?hero=knibbs&visit=tower"+hash,hash,assign:url=>urls.push(url)},
+    temporary:{getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)},
+    replaceURL(url){browser.location.href=url;}
+  };
+  const gm={open(){this.isOpen=true;},close(){this.isOpen=false;},dispose(){}};
+  const context={
+    URL,CoastPlatform:{browser},
+    Expedition:{create:()=>createRun({},0)},
+    createCoastGM:callbacks=>Object.assign(gm,callbacks)
+  };
+  load("session",context);
+  const session=context.createCoastSession({
+    ordinaryGame,clearInput(){},changeGame(){},redraw(){},
+    renderMap(open,local){map.push([open,local]);},
+    selectedZone:()=>"guild",restoreZone:zone=>map.push(zone)
+  });
+  session.start();
+  return {session,ordinaryGame,gm,urls,saved,map,memory,browser};
+}
+
+test("普通游戏改画质会保存，GM 切雷克后的改画质和 pagehide 均不得调用正式档保存",()=>{
+  const {session,urls,saved}=sessionFixture();
+  session.reload("light");
+  assert.deepEqual(saved,["knibbs"]);
+  assert.equal(urls[0].href,"https://game.test/?hero=knibbs&detail=light");
+  session.openGM();
+  session.resumeTrial();
+  assert.equal(saved.length,2,"进试跑前保留已开始的正式进度");
+  session.current().hero="ric";
+  session.heroChanged();
+  session.reload("full");
+  session.save();
+  assert.equal(saved.length,2);
+  assert.equal(urls[1].href,"https://game.test/?hero=knibbs&detail=full#trial");
+});
+
+test("编辑器保留配卡和地图的暂停状态，从 GM 返回时恢复原世界地图选择",()=>{
+  const {session,gm,ordinaryGame,map,memory}=sessionFixture();
+  const s=ordinaryGame.state;
+  session.setBuilding(true);
+  session.pause()();
+  assert.equal(s.running,false);
+  session.setBuilding(false);
+  assert.equal(s.running,true);
+  session.setMode(true,false);
+  session.pause()();
+  assert.equal(s.running,false);
+  session.openGM();
+  assert.ok(session.gmOpen&&!session.current().state.running);
+  assert.equal(session.current().activations,1);
+  assert.equal(memory.get("test/gm-active"),"1");
+  gm.leave();
+  assert.equal(session.current(),ordinaryGame);
+  assert.equal(ordinaryGame.activations,2);
+  assert.ok(session.atlas&&!s.localAtlas&&!s.running);
+  assert.deepEqual(map.slice(-2),[[true,false],"guild"]);
+  assert.equal(memory.size,0);
+  session.setMode(false);
+  assert.equal(s.running,true);
+});
+
+test("带 #trial 重新进入时自动继续试跑，零秒正式档保持未写入",()=>{
+  const {session,browser,saved}=sessionFixture("#trial",0);
+  assert.ok(session.current().gm&&!session.gmOpen&&session.current().state.running);
+  assert.equal(browser.location.href,"https://game.test/?hero=knibbs&visit=tower");
+  assert.equal(saved.length,0);
+});
+
+test("异步关闭多个面板时最后一次释放才恢复计时，之前页面的回调不会唤醒新游戏",()=>{
+  const {session,gm,ordinaryGame}=sessionFixture();
+  const closeSettings=session.pause(),closeReset=session.pause();
+  closeSettings();closeSettings();
+  assert.equal(ordinaryGame.state.running,false);
+  closeReset();
+  assert.equal(ordinaryGame.state.running,true);
+  session.setBuilding(true);
+  const closeEditor=session.pause();
+  session.setBuilding(false);
+  assert.equal(ordinaryGame.state.running,false);
+  closeEditor();
+  assert.equal(ordinaryGame.state.running,true);
+  const stale=session.pause();
+  session.openGM();
+  const trial=session.current();
+  stale();
+  assert.equal(trial.state.running,false);
+  trial.setRunning(true);
+  const closeGMEditor=session.pause(),closeTables=session.pause();
+  closeGMEditor();
+  assert.equal(trial.state.running,false);
+  closeTables();
+  assert.equal(trial.state.running,true);
+  const staleTables=session.pause();
+  gm.leave();
+  session.setMode(true);
+  staleTables();
+  assert.equal(ordinaryGame.state.running,false);
+  assert.equal(trial.state.running,false);
+});
+
+test("正式存档的删除监听与 GM 角色无关，退回缓存页时也放弃旧日志",()=>{
+  const {session,ordinaryGame,browser,saved}=sessionFixture();
+  const page=surface();
+  let abandoned=0,reloaded=0;
+  ordinaryGame.abandonSave=()=>abandoned++;
+  browser.location.reload=()=>reloaded++;
+  session.bindPage(page);
+  session.openGM();
+  session.current().catalogue={campaign:{storage:"ric/"}};
+  page.fire("pagehide");
+  assert.equal(saved.length,1);
+  page.fire("storage",{key:"ric/save",newValue:null});
+  page.fire("storage",{key:"test/save",newValue:"{}"});
+  page.fire("pageshow",{persisted:false});
+  assert.equal(abandoned,0);
+  page.fire("storage",{key:"test/save",newValue:null});
+  page.fire("pageshow",{persisted:true});
+  assert.equal(abandoned,2);
+  assert.equal(reloaded,2);
+});
+
+function surface(){
+  const handlers={},captures=new Set();
+  return {
+    hidden:true,dataset:{},firstChild:{},firstElementChild:{style:{},offsetWidth:10},
+    style:{setProperty(){},removeProperty(){}},classList:{contains:()=>false,add(){},remove(){},toggle(){}},
+    setAttribute(key,value){this[key]=value;},
+    focus(){this.focused=true;},
+    getBoundingClientRect:()=>({left:0,top:0,bottom:800,right:400,width:400,height:800}),
+    setPointerCapture:id=>captures.add(id),hasPointerCapture:id=>captures.has(id),
+    releasePointerCapture:id=>captures.delete(id),
+    addEventListener(type,handler){(handlers[type]??=[]).push(handler);},
+    fire(type,options={}){
+      const event={type,target:this,currentTarget:this,button:0,pointerId:1,clientX:50,clientY:600,
+        timeStamp:0,preventDefault(){},...options};
+      for(const handler of handlers[type]||[])handler(event);
+    }
+  };
+}
+
+function inputFixture(){
+  const nodes={},by=id=>nodes[id]??=surface();
+  const window=surface(),document={...surface(),body:surface(),getElementById:by};
+  by("aim-pad").offsetWidth=100;
+  by("cancel-cast").getBoundingClientRect=()=>({left:330,top:420,width:40});
+  const card=surface();
+  card.dataset.skill="1";card.closest=()=>card;
+  const context={
+    window,document,setTimeout,clearTimeout,
+    CoastBalance:{live:{motion:{aimStart:12,aimReach:100,stickDead:5}}},
+    Rift:{flick:()=>()=>null,drag:(x,z)=>({x,z})}
+  };
+  const state={running:true,deck:[1],player:{}},casts=[];
+  const game={
+    state,catalogue:{rift:context.Rift,balance:context.CoastBalance},
+    setMovement:v=>state.manual=v,cancelAim:()=>state.aim=null,
+    canCast:()=>true,missingOrbs:()=>[],begin:()=>state.aim={x:1,z:2},
+    aimVector:(x,z)=>Object.assign(state.aim,{x,z}),setAimCancelled:v=>state.aim.cancel=v,
+    cast:(x,z)=>{casts.push([x,z]);state.aim=null;}
+  };
+  let turned=false;
+  const vector=(x,z)=>turned?{x:-z,z:x}:{x,z};
+  const session={current:()=>game,setMode:open=>session.atlas=open};
+  const view={orbit(){turned=true;},moveVector:vector,groundVector:vector,groundScale:()=>1};
+  load("input",context);
+  const controls={session,view,story:{},panels:{editor:{}}};
+  const input=context.createCoastInput(controls);
+  return {window,state,casts,session,input,controls,card,canvas:by("terrain"),bar:by("skillbar"),map:by("show-map")};
+}
+
+test("转动镜头同步重投摇杆和瞄准，其他指针抬起不结束施法",()=>{
+  const {canvas,map,bar,card,state,casts,input,window}=inputFixture();
+  canvas.fire("pointerdown");
+  canvas.fire("pointermove",{clientX:84});
+  assert.equal(state.manual.x,1);
+  const drag={target:card,pointerId:2,clientX:270};
+  bar.fire("pointerdown",{...drag,clientX:240});
+  bar.fire("pointermove",drag);
+  assert.equal(state.aim.x,30);
+  map.fire("pointerdown",{pointerId:3});
+  map.fire("pointermove",{pointerId:3,clientX:110});
+  assert.equal(state.manual.z,1);
+  assert.equal(state.aim.z,30);
+  bar.fire("pointerup",{pointerId:3});
+  assert.equal(casts.length,0);
+  bar.fire("pointerup",drag);
+  assert.equal(casts.length,1);
+  assert.equal(casts[0][1],30);
+  window.fire("blur");
+  assert.equal(input.occupied,false);
+  assert.equal(state.manual.z,0);
+  assert.ok(!canvas.hasPointerCapture(1)&&!card.hasPointerCapture(2)&&!map.hasPointerCapture(3));
+});
+
+test("拖入取消区、丢失捕获、长按均不施法，点击只施放一次",()=>{
+  const {bar,card,casts,state,input}=inputFixture();
+  const down=()=>bar.fire("pointerdown",{target:card});
+  down();
+  bar.fire("pointermove",{clientX:350,clientY:440});
+  assert.equal(state.aim.cancel,true);
+  bar.fire("pointerup",{clientX:350,clientY:440});
+  down();bar.fire("lostpointercapture");
+  down();bar.fire("pointerup",{timeStamp:380});
+  assert.ok(!input.occupied&&!state.aim);
+  assert.equal(casts.length,0);
+  down();bar.fire("pointerup",{timeStamp:50});
+  bar.fire("click",{detail:1,target:card});
+  assert.deepEqual(casts,[[1,2]]);
+});
+
+test("键盘优先处理弹窗和对话，点按罗盘只在抬起时切地图",()=>{
+  const {window,controls,map,session,state,casts}=inputFixture();
+  controls.panels.modalOpen=true;
+  window.fire("keydown",{key:"1"});
+  controls.panels.modalOpen=false;
+  let advanced=0;
+  Object.assign(controls.story,{active:true,advance:()=>advanced++});
+  window.fire("keydown",{key:"1"});
+  window.fire("keydown",{key:"Enter"});
+  assert.equal(advanced,1);
+  assert.equal(casts.length,0);
+  controls.story.active=false;
+  window.fire("keydown",{key:"w"});
+  assert.equal(state.manual.z,-1);
+  window.fire("keyup",{key:"w"});
+  assert.equal(state.manual.z,0);
+  map.fire("pointerdown");
+  assert.ok(!session.atlas);
+  map.fire("pointerup");
+  assert.equal(session.atlas,true);
+});
+
+
+test("编辑器、GM、地图和瞄准先处理 Escape，避免误退出场景设施",()=>{
+  const {controls,window,session,bar,card}=inputFixture();
+  let exits=0;
+  controls.view.exitFacility=()=>++exits;
+  const escape=()=>window.fire("keydown",{key:"Escape"});
+  controls.panels.editor.isOpen=true;
+  escape();
+  controls.panels.editor.isOpen=false;
+  session.gmOpen=true;
+  escape();
+  session.gmOpen=false;
+  session.atlas=true;
+  escape();
+  assert.equal(session.atlas,false);
+  bar.fire("pointerdown",{target:card});
+  escape();
+  assert.ok(!card.hasPointerCapture(1));
+  assert.equal(exits,0);
+  escape();
+  assert.equal(exits,1);
+});
+
+test("地图拖动结束时释放捕获，忽略罗盘穿透点击并按当前世界选择目的地",()=>{
+  const nodes={},by=id=>nodes[id]??=surface();
+  const context={document:{body:surface(),getElementById:by},
+    Coast:{byId:new Map([["port",{name:"港口"}],["guild",{name:"工会"}]])}};
+  load("atlas",context);
+  const trips=[],moves=[];
+  const game={catalogue:{world:context.Coast},zone:()=>"port",state:{localZone:"port"},canTravel:()=>true,inCombat:()=>false,
+    warpToZone(id){trips.push(id);return true;}};
+  const session={current:()=>game,setMode(open,local=true){
+    session.atlas=open;game.state.localAtlas=local;
+    atlas.render(open,local);
+  }};
+  const view={resize(){},zoomChart:()=>1,dragChart:(x,y)=>moves.push([x,y])};
+  const atlas=context.createCoastAtlas({session,view});
+  session.setMode(true);
+  by("chart-close").onclick({detail:1});
+  assert.equal(session.atlas,true);
+  const canvas=by("terrain");
+  canvas.fire("pointerdown");
+  canvas.fire("pointermove",{clientX:63,clientY:604});
+  assert.deepEqual(moves,[[13,4]]);
+  by("sail").onclick();
+  assert.ok(!canvas.hasPointerCapture(1)&&!game.state.localAtlas);
+  const zone={dataset:{zone:"guild"}};
+  by("tags").onclick({target:{closest:()=>zone}});
+  assert.equal(atlas.selected,"guild");
+  game.inCombat=()=>true;
+  atlas.refresh();
+  assert.equal(by("depart").disabled,true);
+  game.inCombat=()=>false;
+  atlas.refresh();
+  by("depart").onclick();
+  assert.deepEqual(trips,["guild"]);
+  assert.ok(!session.atlas&&canvas.focused);
+});
+
+
+test("首帧预载当前角色和首句立绘，模型下载、地形构建与卡槽挂载并行",async()=>{
+  const nodes={},by=id=>nodes[id]??=surface();
+  const order=[],images=[],marks=[],saved=new Map([["astral-coast-aspect","wide"]]);
+  const platform={location:{search:"?visit=curtain&detail=light"},time:()=>10,
+    store:{getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)}};
+  let finishModels;
+  const models=new Promise(done=>{finishModels=done;});
+  const view={yaw:0,resize(){order.push("resize");},orbit(){order.push("orbit");},
+    opening(){order.push("opening");}};
+  const ctx={URLSearchParams,window:{},matchMedia:()=>({matches:true}),
+    navigator:{hardwareConcurrency:16},performance:{mark:name=>marks.push(name)},
+    document:{getElementById:by,body:surface(),createElement:()=>({}),head:{append:node=>images.push(node.href)}},
+    Grande:{haart:true,run:"probe",kit:"full"},
+    CoastDelivery:{catalog:{faces:{face:["face.webp"]}},firstFrame(){order.push("painted");}},
+    Prologue:{next:()=>({lines:["…"]}),readLine:()=>({atlas:"face",cell:0})},
+    guildModels:()=>({}),prepareScenery(){order.push("scenery");},
+    loadCoastLibrary(){order.push("models");return models;},
+    makeCoastView(){order.push("view");return view;},
+    makeShoreHUD:()=>({field(){}}),makeMinimap:()=>({draw(){order.push("minimap");}})
+  };
+  load("opening",ctx);
+  const opening=ctx.createCoastOpening(platform);
+  assert.equal(opening.detail,"light");
+  assert.equal(saved.has("astral-coast-detail"),false);
+  assert.equal(by("orientation")["aria-pressed"],"true");
+  const game={hero:"haart",state:{player:{}},zone:()=>"north",
+    catalogue:{campaign:{},world:{byId:new Map([["north",{name:"北岸"}]])}},
+    visitPreview:id=>id==="curtain"};
+  const ready=opening.load(game,{updateRegion(){},mountCards(){order.push("cards");}});
+  assert.deepEqual(images,["./coast/assets/collection/haart-gear.webp",
+    "./coast/assets/collection/haart-skills.webp","./coast/assets/ui/orb-faces.webp",
+    "./coast/assets/ui/orb-trail.webp","face.webp"]);
+  assert.deepEqual(order,["scenery","models","cards","view"]);
+  finishModels({});
+  await ready;
+  opening.stopProgress();
+  assert.equal(ctx.CoastDelivery.onTransfer,null);
+  opening.waiting("区域载入");
+  opening.present();
+  opening.orient(false);
+  assert.deepEqual(order.slice(4),["orbit","opening","minimap","painted","resize"]);
+  assert.deepEqual(marks,["grande-assets-ready","grande-first-frame"]);
+  assert.equal(saved.get("astral-coast-aspect"),"tall");
+});

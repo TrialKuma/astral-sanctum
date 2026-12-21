@@ -659,15 +659,16 @@ const ElementVFX=(()=>{
         finish?.preload(renderer);
         // Upload one field texture at a time in idle slots after decoding.
         // The ordinary render path also handles an immediate first attack.
-        if(typeof requestIdleCallback==="function"&&renderer.initTexture){
+        const {whenIdle}=CoastPlatform.browser;
+        if(whenIdle&&renderer.initTexture){
           ready.then(()=>{
             const queue=Object.keys(maps).map(key=>uniforms[maps[key]].value);
             const warm=()=>{
               if(disposed||!queue.length||renderer.getContext().isContextLost())return;
               renderer.initTexture(queue.shift());
-              if(queue.length)requestIdleCallback(warm);
+              if(queue.length)whenIdle(warm);
             };
-            requestIdleCallback(warm);
+            whenIdle(warm);
           },()=>{});
         }
       },

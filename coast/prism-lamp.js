@@ -5,7 +5,7 @@ window.GrandePrismLamp=(()=>{
   let prototype,distant,pending;
   async function load(){
     const src=await grandeAsset("grande-prism-lamp","GrandePrismLampGLB");
-    const bytes=src instanceof Uint8Array?src:Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),c=>c.charCodeAt(0));
+    const bytes=CoastPlatform.browser.assets.base64(src);
     const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
     globalThis.CoastDelivery?.refine(glb);
     const {scene}=glb;
@@ -72,12 +72,13 @@ window.GrandePrismLamp=(()=>{
       root.add(mesh);
       return mesh;
     }
-    prepare().then(()=>{
+    const install=()=>{
       const model=prototype||fallback();
       const mat=prototype?amber(roof):model.material;
       near=batch("Guild amber lamps",model.geometry,mat);
       far=batch("Guild amber lamps · distant",distant||model.geometry,mat);
-    });
+    };
+    if(prototype)install();else prepare().then(install);
     return (x,z,halfX,halfZ)=>{
       if(!near)return;
       if(cursor===root.children.length&&x===lastX&&z===lastZ&&halfX===lastHalfX&&halfZ===lastHalfZ)return;
@@ -108,6 +109,6 @@ window.GrandePrismLamp=(()=>{
       }
     };
   }
-  if(window.Grande?.ric)prepare();
-  return {mount,street};
+  if(window.Grande?.ric&&!globalThis.CoastDelivery?.catalog)prepare();
+  return {mount,street,prepare};
 })();

@@ -10,9 +10,9 @@ function boot(storage=new Map(),hero="knibbs"){
   const ctx={Date,URL,URLSearchParams,location,document:{write(){}},Image:class{},
     localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)}};
   ctx.window=ctx;vm.createContext(ctx);
-  for(const id of ["config/tables-data","config/table-codec","world","region-entry","plorant",
+  for(const id of ["platform","config/tables-data","config/table-codec","world","region-entry","plorant",
     "north-ebisdo","meridian/plan","meridian/court","grande","spells","guild-kit","guild-frontier",
-    "guild-guide","guild","chart","tuning","model","progression","supplies","hunt","prologue"]){
+    "guild-guide","guild","chart","tuning","model","progression","supplies",...require("./helpers/engine.cjs"),"prologue"]){
     if(!scripts.has(id)){
       const file=path.join(root,"coast",id+".js");
       scripts.set(id,new vm.Script(fs.readFileSync(file,"utf8"),{filename:file}));

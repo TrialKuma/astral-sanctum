@@ -203,28 +203,24 @@ function meridianSurfaces(T,craft,collection,light){
 
 // Decode the game's compact position / UV / normal layout once per asset.
 // Maps used on fitted surfaces are shared with the instanced furniture.
-async function meridianIllustrations(T,light,annex){
+async function meridianIllustrations(T,light,annex,platform=CoastPlatform.browser){
   const ids=["gate","lancet","pediment","archive"];
   if(annex)ids.push("chimney","cabin","botany");
   const tier=light?"light":"full",data={},maps={};
   const packets=globalThis.MeridianPackets??=Object.create(null);
-  const decode=text=>Uint8Array.fromBase64?Uint8Array.fromBase64(text):Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+  const {assets}=platform;
   async function fetchPacket(id,legacy=false){
     const sub=["cabin","botany","chimney"].includes(id)?"rooms/":"";
     const src="./coast/assets/meridian/"+sub+id+(legacy?"-"+tier:"")+".js?v="+(id==="archive"?"uv2":"atelier4");
-    await new Promise((resolve,reject)=>{
-      const el=document.createElement("script");
-      el.src=src;el.onload=()=>{el.remove();resolve()};el.onerror=()=>{el.remove();reject(Error(src))};
-      document.head.append(el);
-    });
+    await assets.script(src);
     const key=id.replace("-","_"),packet=packets[key];
     delete packets[key];
     return packet;
   }
   async function read(id){
-    const [nv,nt,text]=await fetchPacket(id,true),b=decode(text);
-    const url=URL.createObjectURL(new Blob([b.subarray(nv*13+nt*6)],{type:"image/webp"}));
-    try{maps[id]=await new T.TextureLoader().loadAsync(url)}finally{URL.revokeObjectURL(url)}
+    const [nv,nt,text]=await fetchPacket(id,true),b=assets.base64(text);
+    const blob=assets.blob([b.subarray(nv*13+nt*6)],"image/webp");
+    maps[id]=await assets.withURL(blob,url=>new T.TextureLoader().loadAsync(url));
     const map=maps[id];map.colorSpace=T.SRGBColorSpace;map.anisotropy=light?2:8;
     if(!nv)return;
     const pos=new Uint16Array(b.buffer,0,nv*3),v=new Float32Array(nv*3),g=new T.BufferGeometry();
@@ -239,26 +235,24 @@ async function meridianIllustrations(T,light,annex){
     mat.name=id;
     data[id]={geometry:g,material:mat};
   }
-  await Promise.all([...ids.map(read),readMeridianAtelier(T,light,fetchPacket,decode,data,maps)]);
+  await Promise.all([...ids.map(read),readMeridianAtelier(T,light,fetchPacket,assets,data,maps)]);
   return {data,maps};
 }
 
 // Blender exports in metres, with a dedicated UV island for each surface.
 // Split by finish so that the moving dials share the same geometry and paints
 // as their static counterparts. The AO and pigment are stored in linear space.
-async function readMeridianAtelier(T,light,fetchPacket,decode,data,maps){
+async function readMeridianAtelier(T,light,fetchPacket,assets,data,maps){
   const [[finishes,models,spill],swatches]=await Promise.all([
     fetchPacket("atelier"),fetchPacket("swatches-"+(light?"light":"full"))
   ]);
   await Promise.all(Object.entries(swatches).map(async([key,image])=>{
-    const url=URL.createObjectURL(new Blob([decode(image)],{type:"image/webp"}));
-    try{
-      const map=maps[key]=await new T.TextureLoader().loadAsync(url);
-      map.colorSpace=T.SRGBColorSpace;map.anisotropy=light?4:12;
-    }finally{URL.revokeObjectURL(url)}
+    const blob=assets.blob([assets.base64(image)],"image/webp");
+    const map=maps[key]=await assets.withURL(blob,url=>new T.TextureLoader().loadAsync(url));
+    map.colorSpace=T.SRGBColorSpace;map.anisotropy=light?4:12;
   }));
-  const stream=new Blob([decode(spill)]).stream().pipeThrough(new DecompressionStream("gzip"));
-  const pixels=new Uint8Array(await new Response(stream).arrayBuffer());
+  const inflate=text=>assets.gunzip(assets.blob([assets.base64(text)]));
+  const pixels=new Uint8Array(await inflate(spill));
   if(pixels.length!==560*720*3)throw Error("Incomplete Meridian light bake");
   const rgba=new Uint8Array(560*720*4);
   for(let i=0,j=0;i<pixels.length;i+=3,j+=4){
@@ -275,8 +269,7 @@ async function readMeridianAtelier(T,light,fetchPacket,decode,data,maps){
     if(lightLevel){m.emissiveMap=map;m.emissive.setScalar(lightLevel)}
   }
   async function part([key,nv,nt,lo,step,payload]){
-    const stream=new Blob([decode(payload)]).stream().pipeThrough(new DecompressionStream("gzip"));
-    const buf=await new Response(stream).arrayBuffer();
+    const buf=await inflate(payload);
     if(buf.byteLength!==nv*16+nt*6)throw Error("Incomplete Meridian mesh "+key);
     const u16=new Uint16Array(buf,0,nv*8),i8=new Int8Array(buf,0,nv*16),g=new T.BufferGeometry();
     const pos=new Float32Array(3*nv),uv=new Uint16Array(2*nv),norm=new Int8Array(3*nv),ao=new Uint8Array(3*nv);

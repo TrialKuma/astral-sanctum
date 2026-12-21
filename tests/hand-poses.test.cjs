@@ -14,7 +14,7 @@ async function loadHero(ric,field){
     const src=readFileSync(join(__dirname,"..",name),"utf8");
     vm.runInContext(src,ctx,{filename:name});
   }
-  for(const name of ["vendor/three.file.min","vendor/gltf.file","coast/armament","coast/knibbs","coast/ric"]){
+  for(const name of ["vendor/three.file.min","vendor/gltf.file","coast/platform","coast/presentation","coast/armament","coast/knibbs","coast/ric"]){
     include(name+".js");
   }
   const {T,load}=vm.runInContext("({T:RiftFileThree,load:"+(ric?"loadRic":"loadKnibbs")+"})",ctx);
@@ -43,7 +43,7 @@ async function loadHero(ric,field){
 
 for(const ric of [false,true])for(const field of [true,false]){
   test((ric?"雷克":"尼布斯")+(field?"轻量":"精细")+"档握姿与道具同步，释放、翻滚时还原张手",async()=>{
-    const {T,actor,update}=await loadHero(ric,field);
+    const {T,actor,update,sockets}=await loadHero(ric,field);
     const node=name=>actor.getObjectByName(name);
     const p={x:0,z:0,dirX:0,dirZ:1,travel:0,moving:false,roll:0,shotCd:0};
     const s={player:p,weapon:"blade",time:1};
@@ -84,7 +84,7 @@ for(const ric of [false,true])for(const field of [true,false]){
       s.weapon=key;step(key);p.moving=true;
       for(let i=0;i<25;i++)step(key);
       p.moving=false;
-      const a=p.swing={at:s.time,delay:.2,period:1,side:1,weapon:key,yaw:.15,distance:3,trail:[],pending:true,height:1.24};
+      const a=p.swing={at:s.time,delay:.2,period:1,side:1,weapon:key,yaw:.15,distance:3,pending:true,height:1.24};
       for(let i=0;i<12;i++)step(key);
       a.pending=false;a.connected=true;a.impactAt=s.time;
       step(ric&&key==="spear"?null:key);
@@ -97,7 +97,7 @@ for(const ric of [false,true])for(const field of [true,false]){
       const cue={sk:{hits:4,interval:.135}};
       p.gesture={at:s.time,name:"Cast",spell:5,held:.1,yaw:0,cue};
       for(let i=0;i<32;i++)step("wand");
-      assert.equal(cue.origins.length,4);
+      assert.equal(sockets.gesture.cue.origins.length,4);
       p.gesture=null;step(s.weapon);
     }
     p.evade={at:s.time,ux:0,uz:1,rollTime:.26};p.roll=.26;step(null);
@@ -106,7 +106,7 @@ for(const ric of [false,true])for(const field of [true,false]){
 }
 
 for(const field of [true,false])test("尼布斯"+(field?"轻量":"精细")+"档持枪跑动、急停和举枪时，腕轴与枪口随前臂运动",async()=>{
-  const {T,actor,update}=await loadHero(false,field);
+  const {T,actor,update,sockets}=await loadHero(false,field);
   const node=k=>actor.getObjectByName(k),point=k=>node(k).getWorldPosition(new T.Vector3());
   const glove=node("Clasp_wand"),gun=node("gear_wand");
   const p={x:0,z:0,dirX:0,dirZ:1,travel:0,roll:0,shotCd:0};
@@ -118,8 +118,8 @@ for(const field of [true,false])test("尼布斯"+(field?"轻量":"精细")+"档�
     p.moving=f>=5&&f<77||f>=95&&f<139;
     if(p.moving){p.travel+=.1;p.z+=.1;}
     if(f===114)p.swing={at:s.time,delay:.22,period:1.056,pending:true,side:1,
-      weapon:s.weapon,yaw:0,distance:1.6,height:1.05,trail:[]};
-    if(f===128)Object.assign(p.swing,{impactAt:s.time,pending:false,connected:true,pulse:{}});
+      weapon:s.weapon,yaw:0,distance:1.6,height:1.05};
+    if(f===128)Object.freeze(Object.assign(p.swing,{impactAt:s.time,pending:false,connected:true,pulse:Object.freeze({})}));
     update(s);actor.updateMatrixWorld(true);
     const arm=point("handR").sub(point("forearmR")).normalize();
     // The open hand is hidden. Check the actual closed glove and the bore
@@ -135,15 +135,30 @@ for(const field of [true,false])test("尼布斯"+(field?"轻量":"精细")+"档�
     }
     if(f===128){
       const tip=new T.Vector3(...gun.userData.tip).applyMatrix4(gun.matrixWorld);
-      assert.ok(tip.distanceTo(new T.Vector3(...p.swing.pulse.origin))<1e-5);
+      assert.ok(tip.distanceTo(new T.Vector3(...sockets.swing.pulse.origin))<1e-5);
+      assert.equal(p.swing.pulse.origin,undefined);
     }
   }
   assert.ok(Math.max(...pitch)-Math.min(...pitch)>.4,"枪口未随步幅抬落");
   assert.ok(Math.max(...reach)-Math.min(...reach)>.27,"持枪手臂僵在原地");
 });
 
+test("瞄准的手部挂点只进入场景投影，冻结战斗输入后仍能更新",async()=>{
+  const {actor,update,sockets}=await loadHero(false,true);
+  const player=Object.freeze({x:0,z:0,dirX:0,dirZ:1,travel:0,roll:0,shotCd:0});
+  const aim=Object.freeze({i:5,x:0,z:6,poseTime:.2,since:0});
+  const s=Object.freeze({time:.2,weapon:"wand",aim,player,effects:Object.freeze([])});
+  const frame=update(s).project(s),hand=frame.aim.hand;
+  assert.ok(hand.every(Number.isFinite));
+  assert.notEqual(frame.aim,aim);
+  assert.equal(aim.hand,undefined);
+  actor.position.x+=2;
+  update(s);
+  assert.ok(Math.abs(sockets.project(s).aim.hand[0]-hand[0]-2)<1e-5);
+});
+
 for(const ric of [false,true])test((ric?"雷克":"尼布斯")+"施法接普攻连续，定格重绘不会多采样手部轨迹",async()=>{
-  const {actor,T,update}=await loadHero(ric,true);
+  const {actor,T,update,sockets}=await loadHero(ric,true);
   const hand=actor.getObjectByName("handR"),head=actor.getObjectByName("head");
   const p={x:0,z:0,dirX:0,dirZ:1,travel:0,moving:false,roll:0,shotCd:0};
   const s={player:p,weapon:ric?"blade":"wand",time:0};
@@ -159,24 +174,25 @@ for(const ric of [false,true])test((ric?"雷克":"尼布斯")+"施法接普攻�
     for(let k=1;k<=frames;k++){
       s.time=g.at+k/60;
       end=sample();reach=Math.max(reach,end.distanceTo(start));
-      const n=g.trace?.length;
+      const n=sockets.gesture.trace?.length;
       assert.ok(sample().distanceTo(end)<1e-5);
-      assert.equal(g.trace?.length,n);
+      assert.equal(sockets.gesture.trace?.length,n);
       assert.ok(Number.isFinite(head.getWorldPosition(new T.Vector3()).y));
     }
     assert.ok(reach>.26,"清楚改变轮廓 "+spell);
     if(ric&&spell===5){
-      assert.equal(cue.origins.length,4);
-      assert.ok(cue.drawLead>0&&cue.drawLead<cue.sk.delay);
-    }else assert.ok(g.trace?.length>=2);
-    p.swing={at:s.time,delay:ric?.15:.22,period:.8,side:1,weapon:s.weapon,yaw:0,distance:2,trail:[],pending:true,height:1.25};
+      const release=sockets.gesture.cue;
+      assert.equal(release.origins.length,4);
+      assert.ok(release.drawLead>0&&release.drawLead<cue.sk.delay);
+    }else assert.ok(sockets.gesture.trace?.length>=2);
+    p.swing={at:s.time,delay:ric?.15:.22,period:.8,side:1,weapon:s.weapon,yaw:0,distance:2,pending:true,height:1.25};
     s.time+=1/60;
     assert.ok(sample().distanceTo(end)<.06,"普攻接管首帧不回弹 "+spell);
   }
 });
 
 for(const ric of [false,true])test((ric?"雷克四次连射":"尼布斯普攻")+"每发出手时肘部伸直，移动和低帧率也保持",async()=>{
-  const {actor,T,update}=await loadHero(ric,true);
+  const {actor,T,update,sockets}=await loadHero(ric,true);
   const point=bone=>actor.getObjectByName(bone).getWorldPosition(new T.Vector3());
   const elbow=()=>{
     const pivot=point("forearmR");
@@ -202,7 +218,7 @@ for(const ric of [false,true])test((ric?"雷克四次连射":"尼布斯普攻")+
         a.impactAt=s.time+1/fps;a.pending=false;a.connected=true;a.pulse={};
       }
       tick();
-      const shots=ric?cue.origins?.length||0:a.pulse?.origin?1:0;
+      const shots=ric?sockets.gesture.cue.origins?.length||0:sockets.swing.pulse?.origin?1:0;
       if(shots>count){
         assert.equal(shots,count+1);
         const angle=elbow();
@@ -218,7 +234,7 @@ for(const ric of [false,true])test((ric?"雷克四次连射":"尼布斯普攻")+
 });
 
 for(const ric of [false,true])test((ric?"雷克":"尼布斯")+"逐招核对临时道具、发射挂点及收招后的装备",async()=>{
-  const {T,actor,update}=await loadHero(ric,true);
+  const {T,actor,update,sockets}=await loadHero(ric,true);
   const node=id=>actor.getObjectByName(id);
   const point=id=>node(id).getWorldPosition(new T.Vector3());
   const visible=id=>node("gear_"+id).visible&&node("gear_"+id).parent.visible;
@@ -237,19 +253,21 @@ for(const ric of [false,true])test((ric?"雷克":"尼布斯")+"逐招核对临�
     const weapon=ric?prop==="spear"?"blade":"spear":prop==="blade"?"wand":"blade";
     const p={x:0,z:0,dirX:0,dirZ:1,travel:0,moving:false,roll:0,shotCd:0};
     const s={player:p,weapon,time:at+=2};
-    const cue={sk:{delay,hits,interval},origins:[]};
+    const sk=Object.freeze({delay,hits,interval});
     update(s);
-    p.gesture={name:"Cast",at,spell,held:0,poseTime:0,span:8,yaw:0,cue};
+    p.gesture=Object.freeze({name:"Cast",at,spell,held:0,poseTime:0,span:8,yaw:0,cue:Object.freeze({sk})});
     if(ric&&spell===3)p.barrierTime=6;
+    Object.freeze(p);
     const shots=spell===7?1:hits;
     let count=0,azimuth=-Infinity;
     for(let frame=0;frame<96;frame++){
       const age=frame/120;
       s.time=at+age;update(s);
+      const cue=sockets.gesture.cue;
       assert.equal(s.weapon,weapon);
       assert.ok(Math.abs(cue.releaseAt-release)<1e-6);
       if(ric&&spell===7&&frame===44)assert.ok(node("Violet_jacquard").morphTargetInfluences[0]>.9);
-      if(cue.origins.length===count)continue;
+      if((cue.origins?.length||0)===count)continue;
       // R04 pays the draw time on its first shot only.
       const expected=(ric&&spell===5&&count?0:release)+count*(interval||0);
       assert.ok(age>=expected-1e-6&&age<expected+1/120+1e-6,"出手时点 "+spell+" / "+count);
@@ -257,7 +275,7 @@ for(const ric of [false,true])test((ric?"雷克":"尼布斯")+"逐招核对临�
       assert.ok(cue.origins.at(-1).every(Number.isFinite));
       if(count===1){
         for(const id of ric?["blade","wand","spear"]:["blade","wand"])assert.equal(visible(id),prop===id);
-        if(ric&&spell===3)assert.ok(p.barrierBlade.tip.every(Number.isFinite));
+        if(ric&&spell===3)assert.ok(sockets.barrierBlade.tip.every(Number.isFinite));
       }
       if(!ric&&spell===5){
         const [x,,z]=cue.axes.at(-1),angle=Math.atan2(x,z);
@@ -272,7 +290,7 @@ for(const ric of [false,true])test((ric?"雷克":"尼布斯")+"逐招核对临�
     }
     assert.equal(count,shots);
     s.time=at+1.4;update(s);
-    assert.ok(visible(weapon));assert.equal(p.barrierBlade,null);
+    assert.ok(visible(weapon));assert.equal(sockets.barrierBlade,null);
     if(ric)assert.equal(node("Violet_jacquard").morphTargetInfluences[0],0);
   }
 });

@@ -2,11 +2,11 @@
 
 // Keep the two detailed destinations out of a coastal start. The small atlas
 // reliefs share the surveyed origins but never act as terrain in play.
-function streamWorld({T,scene,sun,hemi,renderer,library,redraw}){
+function streamWorld({T,scene,sun,hemi,renderer,library,redraw,platform=CoastPlatform.browser}){
   const world=globalThis.GrandeWorld;
   const coast={sun:sun.clone(),hemi:hemi.clone(),background:scene.background.clone(),fog:null};
   const stages=new Map(),models=new Map();
-  const idle=fn=>window.requestIdleCallback?requestIdleCallback(fn,{timeout:500}):setTimeout(fn,16);
+  const idle=fn=>platform.idle(fn,500);
   const distance=(p,r)=>Math.hypot(Math.max(0,Math.abs(p.x-r.x)-r.rx),Math.max(0,Math.abs(p.z-r.z)-r.rz));
   const detail=library.detail;
   function install(stage){
@@ -20,7 +20,7 @@ function streamWorld({T,scene,sun,hemi,renderer,library,redraw}){
     scene.add(group);redraw();
   }
   function request(stage,immediate){
-    if(stage.group||stage.loading||performance.now()<stage.retry)return;
+    if(stage.group||stage.loading||platform.time()<stage.retry)return;
     const run=async()=>{
       try{
         if(!stage.r.templates)await stage.r.prepare(T,detail);
@@ -28,7 +28,7 @@ function streamWorld({T,scene,sun,hemi,renderer,library,redraw}){
         stage.failure=null;
       }catch(err){
         stage.failure=err;
-        stage.retry=performance.now()+3500;
+        stage.retry=platform.time()+3500;
         console.warn("地图加载未完成，将重试",stage.r.id,err);
       }finally{stage.loading=false;}
     };
@@ -43,14 +43,10 @@ function streamWorld({T,scene,sun,hemi,renderer,library,redraw}){
   }
   let atlasLoading=false,atlasRetry=0;
   async function relief(){
-    if(models.size===stages.size||atlasLoading||performance.now()<atlasRetry)return;
+    if(models.size===stages.size||atlasLoading||platform.time()<atlasRetry)return;
     atlasLoading=true;
     try{
-      if(!window.GrandeAtlasLOD)await new Promise((resolve,reject)=>{
-        const script=document.createElement("script");
-        script.src="./coast/assets/atlas-regions.js?v=12i";
-        script.onload=resolve;script.onerror=reject;document.head.append(script);
-      });
+      if(!globalThis.GrandeAtlasLOD)await platform.assets.script("./coast/assets/atlas-regions.js?v=12i",{keep:true});
       await Promise.all([...stages.values()].map(async({r})=>{
         if(models.has(r.id))return;
         const group=await GrandeAtlasLOD.create(T,r.id);
@@ -58,7 +54,7 @@ function streamWorld({T,scene,sun,hemi,renderer,library,redraw}){
         scene.add(group);models.set(r.id,group);redraw();
       }));
     }catch(err){
-      atlasRetry=performance.now()+3500;
+      atlasRetry=platform.time()+3500;
       console.warn("地图缩景加载未完成，将重试",err);
     }finally{atlasLoading=false;}
   }

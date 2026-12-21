@@ -158,7 +158,8 @@ function createGuildMeridian(T,guild,detail){
     shade.visible=false;
     const dx=p.x-Grande.guildX-40.8,dz=p.z-78;
     if(!atlas&&hero?.visible&&!attention&&Math.abs(dx)<27&&Math.abs(dz)<27&&
-      Math.abs(dx*cs-dz*sn)<11&&dx*sn+dz*cs<10&&!GrandeCity.inTavern(p.x-Grande.guildX,p.z))showRunner(hero);
+       Math.abs(dx*cs-dz*sn)<11&&dx*sn+dz*cs<10&&!GrandeCity.inTavern(p.x-Grande.guildX,p.z)&&
+       obscures(hero.position,camera.position,Grande.guildX+40.8,78,9,6,hero.position.y+13))showRunner(hero);
     const visible=atlas?(!s.localAtlas||s.localZone==="guild"):
       Math.abs(focus.x-origin.x)<hx+97&&Math.abs(focus.z-origin.z)<hz+98;
     if(!visible||!court){group.visible=false;return}

@@ -1,10 +1,10 @@
 "use strict";
 
 if(globalThis.GrandeWorld){
-  const q=new URLSearchParams(globalThis.location?.search||"");
+  const q=globalThis.location?.search?new URLSearchParams(globalThis.location.search):null;
   globalThis.HaartArt=GrandeWorld.get("plorant");
-  globalThis.GrandeRegion=GrandeWorld.get(q.get("region"))||
-    (q.get("hero")==="haart"?globalThis.HaartArt:undefined);
+  globalThis.GrandeRegion=GrandeWorld.get(q?.get("region"))||
+    (q?.get("hero")==="haart"?globalThis.HaartArt:undefined);
 }
 
 // The atelier can load a survey before its tables. Resolve all regions once
@@ -15,23 +15,24 @@ for(const r of globalThis.GrandeWorld?.regions.values()||(globalThis.GrandeRegio
 
 // Physical animation and VFX channels are stable. Card IDs and the order in
 // the player's book belong to the hero, never to the animation channel.
-function makeCampaign(fromURL,runId,loadout,rehearsal=false){
+function makeCampaign(fromURL,runId,loadout,rehearsal=false,platform=globalThis.CoastPlatform?.browser,source=globalThis){
+  const location=platform?.location;
   // A named playtest can follow both chapters without touching ordinary slots
   // or importing custom balance settings into a default-value run.
   const run=typeof runId==="string"&&/^[a-z0-9_-]{1,32}$/i.test(runId)?runId:"";
   // Preview links stay isolated from the ordinary campaign journal.
   const kit=["dual","full"].includes(loadout)?loadout:"";
-  const destination=globalThis.GrandeRegion?.id;
+  const destination=source.GrandeRegion?.id;
   const crossing=typeof location!=="undefined"&&new URLSearchParams(location.search).get("travel")==="1";
   const joined=!!globalThis.GrandeWorld;
   if(joined&&!fromURL&&!destination&&!rehearsal){
-    const remembered=globalThis.GrandeWorld.currentHero(run,kit);
+    const remembered=globalThis.GrandeWorld.currentHero(run,kit,platform);
     if(remembered)fromURL=remembered;
   }
   const haart=joined?fromURL==="haart"||!fromURL&&destination==="plorant":
     destination==="plorant"?(!crossing||fromURL==="haart"):(destination==="north-ebisdo"||rehearsal)&&fromURL==="haart";
   // The combat gallery uses its own flat practice stage, never a region save.
-  const region=rehearsal?undefined:globalThis.GrandeRegion;
+  const region=rehearsal?undefined:source.GrandeRegion;
   const roster=[
     {id:"knibbs",name:"尼布斯拉姆",portrait:"./coast/assets/collection/knibbs.webp"},
     {id:"ric",name:"雷克老板",portrait:"./coast/assets/collection/ric.webp"},
@@ -62,13 +63,13 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   // Resume the selected hero's own journal. An expedition can share a hero's
   // progression across areas, but never borrow the departing hero's save.
   function heroLink(id,trial=false){
-    if(!roster.some(r=>r.id===id)||id===hero)return null;
+    if(!location?.href||!roster.some(r=>r.id===id)||id===hero)return null;
     const url=new URL(location.href);
     let area=joined?"":id==="haart"?"plorant":"",last=0,linked=false;
     if(!trial&&!joined)for(const key of ["","plorant","north-ebisdo"]){
       if(!key&&id==="haart")continue;
       try{
-        const journal=JSON.parse(localStorage.getItem(slotKey(id,key)));
+        const journal=JSON.parse(platform.store.getItem(slotKey(id,key)));
         if(journal?.savedAt>last){
           area=key;last=journal.savedAt;linked=!!journal.linked;
         }
@@ -88,15 +89,15 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
   const palette=haart?["dark","earth","wind"]:ric?["dark","ice","fire"]:["fire","wind","earth"];
   const order=haart?[1,3,4,7]:ric?[4,3,1,5,6,7]:[0,2,3,5,4,6,7];
   const cardId=i=>(haart?"H0":ric?"R0":"N0")+(order.indexOf(i)+1);
-  const storage=prefix+hero+"-",preferences=CoastTables.prefs(storage);
+  const storage=prefix+hero+"-",preferences=CoastTables.prefs(storage,platform?.store);
   const weapons={};
   function refreshWeapons(){
-    for(const r of Object.values(GrandeData.weapons))if(r.hero===hero&&r.slot===primary)weapons[r.slot]=CoastTables.weapon(r,GrandeData.formulas);
+    for(const r of Object.values(source.GrandeData.weapons))if(r.hero===hero&&r.slot===primary)weapons[r.slot]=CoastTables.weapon(r,source.GrandeData.formulas);
   }
   refreshWeapons();
   function cards(base,mods){
     for(const i of order){
-      base[i]=CoastTables.skill(GrandeData.skills[cardId(i)],GrandeData.formulas);
+      base[i]=CoastTables.skill(source.GrandeData.skills[cardId(i)],source.GrandeData.formulas);
       mods[i]={};
     }
   }
@@ -131,7 +132,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     swift:{name:"风脉晶",stat:"移速值",color:"#a4ecb6"}
   };
   function daily(site){
-    const r=GrandeData.formulas,boss=site.isBoss||site.leader;
+    const r=source.GrandeData.formulas,boss=site.isBoss||site.leader;
     site.pack=site.formation==="swarm"||site.formation==="retinue";
     site.charges=site.resource?r.gatherDaily:boss?r.bossDaily:site.elite?r.eliteDaily:site.pack?r.packDaily:r.normalDaily;
     let seconds;
@@ -210,7 +211,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     patrol("alley","thug",...west,{leader:true,size:1.38});
     patrol("market","clock",...market,{leader:true,size:1.46});
     patrol("stairs","guard",...plan.stairs,{leader:true,size:1.45});
-    patrol("rift","rift",...plan.rift,{isBoss:true,size:1.92,pattern:"boss_star",heavyCd:4.5,warning:.86});
+    patrol("rift","rift",...plan.rift,{isBoss:true,size:1.92,pattern:"boss_clock",heavyCd:9,warning:1.65});
     // Each spur has an approach reward, a choice of fights and a landmark.
     // Keep the pier and story encounters at their previous positions.
     const growing=[
@@ -248,6 +249,11 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
         eliteReward:key==="cliff"?"metal":undefined,
         materialIndex:key==="surf"?0:i%3,size:elite?1.32:1.02});
     });
+    // Spend the new wind spell on this earth target. Its material upgrades
+    // the starting card before the ice gate, regardless of the outer hunt.
+    at("cliff-mill",{coreSlot:0});
+    at("cliff-surf",{coreSlot:1});
+    at("cliff-watch",{coreSlot:2});
     // Join the city patrols to the caravan ring, with advanced rewards at the ends.
     const march=[
       ["bridge","rat",204,132,"mana",3],["coach","thug",284,97,"focus",2],["inn","hound",366,28,"salt",1],
@@ -303,12 +309,12 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     return CoastTables.positionSites(sites,definitions.coast,byId);
   }
   function applyMonsters(sites){
-    const rows=GrandeData.monsters;
+    const rows=source.GrandeData.monsters;
     CoastTables.checkMonsters(rows,sites);
     for(const s of sites){
       if(s.resource){daily(s);continue;}
-      const {name,ring,hp,poise,power,heavyMult,element,interval,formation,count}=rows[s.monsterId||s.id];
-      Object.assign(s,{name,hp,poise,power,heavyMult,element,interval,formation,count});
+      const {name,ring,hp,poise,power,heavyMult,element,interval,formation,count,windup,heavyCd,warning,breakWindow}=rows[s.monsterId||s.id];
+      Object.assign(s,{name,hp,poise,power,heavyMult,element,interval,formation,count,windup,heavyCd,warning,breakWindow});
       if(s.regionSite)s.ringLabel=ring;else s.ring=ring;
       // Formation is authoritative for both initial placement and CSV reloads.
       daily(s);
@@ -387,10 +393,10 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false){
     }
     return out;
   }
-  return {region,haart,title,addRoutes,applyMonsters,daily,hubs,worldEvents,byReward,roster,heroLink,select,pageLink,hero,home,gate,ric,portPoint,guildX,plan,watch,tower,west,market,primary,slotKey,saveKeys,palette,order,cardId,cards,weapons,islands,populate,
+  return {get tables(){return source.GrandeData;},region,haart,title,addRoutes,applyMonsters,daily,hubs,worldEvents,byReward,roster,heroLink,select,pageLink,hero,home,gate,ric,portPoint,guildX,plan,watch,tower,west,market,primary,slotKey,saveKeys,palette,order,cardId,cards,weapons,islands,populate,
     run,kit,crossing,storage,preferences,refreshWeapons};
 }
-window.Grande=(()=>{
+globalThis.Grande=(()=>{
   if(typeof location==="undefined")return makeCampaign();
   const query=new URLSearchParams(location.search);
   return makeCampaign(query.get("hero"),query.get("run"),query.get("kit"),globalThis.document?.body?.hasAttribute?.("data-rehearsal"));

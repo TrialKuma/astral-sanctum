@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const context = vm.createContext({console, TextDecoder, TextEncoder, performance, AbortController});
 context.window = context;
 context.self = context;
-for (const file of ["vendor/three.file.min.js", "coast/chart.js", "coast/fauna.js", "coast/stag.js",
+for (const file of ["vendor/three.file.min.js", "coast/platform.js", "coast/chart.js", "coast/fauna.js", "coast/stag.js",
   "coast/crustacea.js", "coast/pelagic.js", "coast/guardians.js","coast/harvest.js"]) {
   vm.runInContext(readFileSync(path.join(__dirname, "..", file), "utf8"), context, {filename:file});
 }
@@ -162,7 +162,7 @@ test("工会人形敌人受击和重击时衣肩不拉裂，近远景共用同�
   const ctx=vm.createContext({console,TextDecoder,TextEncoder,performance,AbortController,atob,
     Image:class {set src(url){this.onload();}}});
   ctx.window=ctx.self=ctx;
-  for(const file of ["vendor/three.file.min","coast/fauna","coast/denizens","coast/assets/guild-hide"])
+  for(const file of ["vendor/three.file.min","coast/platform","coast/fauna","coast/denizens","coast/assets/guild-hide"])
     vm.runInContext(readFileSync(path.join(__dirname,"..",file+".js"),"utf8"),ctx,{filename:file});
   const {rig,T}=vm.runInContext("({rig:GrandeFoes,T:RiftFileThree})",ctx);
   for(const skin of ["guard","thug"]){

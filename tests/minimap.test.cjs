@@ -15,6 +15,24 @@ test("地区图和小地图按资源、普通、精英、首领四档绘制，�
   assert.equal(placed.length,1);assert.equal(placed[0].x,46);
   assert.ok(mobs.every(m=>!m.tracked));
 });
+test("险境与主线图标区分，首领与信标相邻时保留两个原坐标",()=>{
+  const c={window:{devicePixelRatio:1},Coast:{floor:()=>0}};
+  vm.createContext(c);vm.runInContext(source,c);
+  const map=vm.runInContext("CoastMapPoints",c);
+  assert.equal(map.tier({challenge:true,elite:true}),4);
+  const mobs=[{site:{home:"port",isBoss:true},x:90,z:40},{site:{home:"port",elite:true,challenge:true},x:220,z:45}];
+  let scale="1";
+  const beacon={style:{getPropertyValue:()=>scale,setProperty:(k,v)=>{scale=v;}}};
+  const pin={x:106,y:40,beacon},placed=[pin];
+  const ctx=new Proxy({},{get(obj,key){return obj[key]??(()=>{});}});
+  const game={state:{mobs,localZone:"port"},available:()=>true};
+  const draw=()=>map.draw({getContext:()=>ctx},game,(x,y,z)=>({x,y:z}),placed,390,700,1);
+  draw();
+  assert.deepEqual(placed.map(p=>p.x),[106,220,90]);
+  assert.ok(+scale<1&&+scale>0);
+  placed.length=1;mobs[0].x=50;draw();
+  assert.equal(+scale,1);
+});
 function scene(id){
   const island={id,x:110,z:55,rx:30,rz:20};
   const markers=[],paints=[],tiles=[],rotations=[],letters=[];

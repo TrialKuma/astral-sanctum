@@ -2,6 +2,8 @@
 
 // The main game can switch party members without loading another page.
 (()=>{
+  // Regional gameplay helpers below are also used by simulations without a page.
+  if(!globalThis.document?.write)return;
   const params=new URLSearchParams(location.search);
   const studio=!!globalThis.document?.body?.hasAttribute?.("data-atelier");
   const review=!!globalThis.document?.body?.hasAttribute?.("data-rehearsal");
@@ -10,30 +12,30 @@
   if(globalThis.GrandeWorld){
     if(globalThis.HaartSurfaces&&typeof makeHaartArt==="function")return;
     document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
-    document.write('<script src="./coast/vfx/haart.js?v=20a"><\/script>');
+    document.write('<script src="./coast/vfx/haart.js?v=23a"><\/script>');
     return;
   }
   if(gallery&&(key==="plorant"||key==="north-ebisdo")){
     document.write('<script src="./vendor/gltf.file.js"><\/script>');
-    document.write('<script src="./coast/ric.js?v=18b"><\/script>');
+    document.write('<script src="./coast/ric.js?v=23a"><\/script>');
   }
   if(key==="plorant"){
     if(!studio&&!gallery)document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
-    if(!studio&&!gallery)document.write('<script src="./coast/vfx/haart.js?v=20a"><\/script>');
+    if(!studio&&!gallery)document.write('<script src="./coast/vfx/haart.js?v=23a"><\/script>');
     document.write('<script src="./coast/plorant.js?v=20a"><\/script>');
-    document.write('<script src="./coast/plorant-actors.js?v=18b"><\/script>');
-    if(!review&&!gallery)document.write('<script src="./coast/plorant-view.js?v=20a"><\/script>');
+    document.write('<script src="./coast/plorant-actors.js?v=23a"><\/script>');
+    if(!review&&!gallery)document.write('<script src="./coast/plorant-view.js?v=23a"><\/script>');
   }
   if(key==="north-ebisdo"&&params.get("hero")==="haart"){
     if(!gallery&&!studio){
       document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
-      document.write('<script src="./coast/vfx/haart.js?v=20a"><\/script>');
+      document.write('<script src="./coast/vfx/haart.js?v=23a"><\/script>');
     }
-    document.write('<script src="./coast/plorant-actors.js?v=18b"><\/script>');
+    document.write('<script src="./coast/plorant-actors.js?v=23a"><\/script>');
   }
   if(!review&&key==="north-ebisdo"){
     document.write('<script src="./coast/north-ebisdo.js?v=20a"><\/script>');
-    document.write('<script src="./coast/north-ebisdo-actors.js"><\/script>');
+    document.write('<script src="./coast/north-ebisdo-actors.js?v=23a"><\/script>');
     if(!gallery)document.write('<script src="./coast/north-ebisdo-scene.js?v=21a"><\/script>');
   }
 })();
@@ -88,24 +90,24 @@ function buildExpeditionChart(r,base,resources,monsterDefense){
     npcs:(r.npcs||[]).map(world),events:(r.events||[]).map(world)};
 }
 
-function sampleHaartSockets(s,runner){
+function sampleHaartSockets(s,runner,sockets){
   const p=s.player;
   // Sample the moving book at release. Advancing the character after
   // launch must not drag a projectile's starting point along with it.
   const pose=p.gesture?.cue;
   if(pose&&pose.sk&&s.time-p.gesture.at<=(pose.sk.delay||0)+.05){
-    pose.gatherPoint=runner.palm(pose.ux,pose.uz);
+    sockets.gesture.cue.gatherPoint=runner.palm(pose.ux,pose.uz);
   }
   for(const e of s.effects){
     if(e.hero&&e.hero!=="haart")continue;
     if(e.kind!=="pulse"&&e.kind!=="wandArc"&&e.kind!=="element-flight"&&e.kind!=="blade")continue;
-    const winding=e.t<(e.launchDelay||0);
+    const cue=sockets.effect(e),winding=e.t<(e.launchDelay||0);
     // Include the first released pose. The final wind-up sample can be a
     // whole movement frame behind the tip, especially during a rapid volley.
-    if(e.gather||!e.origin||winding||e.winding){
-      e.origin=runner.palm(e.ux??p.dirX,e.uz??p.dirZ);
-      e.winding=winding;
-      if(e.origins)e.origins[e.index]=e.origin;
+    if(e.gather||!e.origin&&!cue.origin||winding||cue.winding){
+      cue.origin=runner.palm(e.ux??p.dirX,e.uz??p.dirZ);
+      cue.winding=winding;
+      if(cue.origins)cue.origins[e.index]=cue.origin;
     }
   }
 }
