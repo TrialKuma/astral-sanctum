@@ -33,6 +33,23 @@ test("险境与主线图标区分，首领与信标相邻时保留两个原坐�
   placed.length=1;mobs[0].x=50;draw();
   assert.equal(+scale,1);
 });
+test("钟楼和学院的王冠优先，放大后原位恢复试炼与奇遇",()=>{
+  for(const [home,kind] of [["guild","trial"],["plorant","adventure"]]){
+    const ev={home,kind,id:"event",x:92,z:42};
+    const c={window:{devicePixelRatio:1},Coast:{floor:()=>0,worldEvents:[ev]}};
+    vm.createContext(c);vm.runInContext(source,c);
+    const map=vm.runInContext("CoastMapPoints",c);
+    const game={state:{mobs:[{site:{home,leader:true},x:82,z:42}],localZone:home},available:()=>true};
+    const ctx=new Proxy({},{get(obj,key){return obj[key]??(()=>{});}});
+    const draw=scale=>{
+      const placed=[];
+      map.draw({getContext:()=>ctx},game,(x,y,z)=>({x:x*scale,y:z*scale}),placed,390,700,scale);
+      return placed.map(p=>p.x);
+    };
+    assert.deepEqual(draw(1),[82]);
+    assert.deepEqual(draw(3),[246,276]);
+  }
+});
 function scene(id){
   const island={id,x:110,z:55,rx:30,rz:20};
   const markers=[],paints=[],tiles=[],rotations=[],letters=[];

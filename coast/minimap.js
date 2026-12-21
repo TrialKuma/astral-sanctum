@@ -64,15 +64,6 @@ const CoastMapPoints=(()=>{
     c.clearRect(0,0,width,height);
     const bands=[[],[],[],[],[]],s=game.state;
     const unit=Math.min(1.25,(width<480?.84:1)+.09*(scale-1));
-    for(const ev of Coast.worldEvents||[]){
-      if(ev.home!==s.localZone)continue;
-      const done=!!s.worldEvents?.[ev.id];
-      if(ev.kind==="adventure"&&done)continue;
-      const pt=project(ev.x,Coast.floor(ev.x,ev.z)+.5,ev.z);
-      if(pt.x<0||pt.x>width||pt.y<0||pt.y>height)continue;
-      paintEvent(c,pt.x,pt.y,ev.kind,done,unit);
-      placed.push({x:pt.x,y:pt.y,r:7.5*unit,w:7.5*unit});
-    }
     for(const head of s.mobs){
       if(head.member||head.site.home!==s.localZone)continue;
       const m=game.available(head)?head:head.group?.find(game.available);
@@ -94,20 +85,41 @@ const CoastMapPoints=(()=>{
     }
     // Never move a point into the next street just to fit an icon. Reveal
     // occluded lower tiers as the player zooms in.
-    for(let k=bands.length-1;k>=0;k--)for(const pt of bands[k]){
+    function drawBand(k){
       const radius=[3.6,4.6,7.4,9.6,10][k];
-      let r=radius*unit;
       // At island scale leave negative space between encounters. Small
       // harvest diamonds fill in as the player zooms down to street level.
       const gap=1+Math.max(0,2-scale)*[15,8,4,2,1][k];
-      if(k>=3){
-        for(const pin of placed)if(pin.beacon)r=Math.min(r,Math.hypot(pt.x-pin.x,pt.y-pin.y)-pin.r-1);
-        if(r<4.5)continue;
+      for(const pt of bands[k]){
+        let r=radius*unit;
+        if(k>=3){
+          for(const pin of placed)if(pin.beacon)r=Math.min(r,Math.hypot(pt.x-pin.x,pt.y-pin.y)-pin.r-1);
+          if(r<4.5)continue;
+        }
+        if(placed.some(v=>!(k>=3&&v.beacon)&&(v.x-pt.x)**2+(v.y-pt.y)**2<(r+(v.r??14)+gap)**2))continue;
+        paint(c,pt.x,pt.y,k,r/radius,pt.hazard);
+        placed.push({x:pt.x,y:pt.y,r,w:r});
       }
-      if(placed.some(v=>!(k>=3&&v.beacon)&&(v.x-pt.x)**2+(v.y-pt.y)**2<(r+(v.r??14)+gap)**2))continue;
-      paint(c,pt.x,pt.y,k,r/radius,pt.hazard);
+    }
+    drawBand(4);
+    drawBand(3);
+    // At the clock tower and academy an event shares a block with a boss.
+    // Reserve the crown first. The event returns to full size on zoom.
+    for(const ev of Coast.worldEvents||[]){
+      if(ev.home!==s.localZone)continue;
+      const done=!!s.worldEvents?.[ev.id];
+      if(ev.kind==="adventure"&&done)continue;
+      const pt=project(ev.x,Coast.floor(ev.x,ev.z)+.5,ev.z);
+      if(pt.x<0||pt.x>width||pt.y<0||pt.y>height)continue;
+      let r=8*unit;
+      for(const pin of placed)r=Math.min(r,Math.hypot(pt.x-pin.x,pt.y-pin.y)-(pin.r??14)-1);
+      if(r<4.5)continue;
+      paintEvent(c,pt.x,pt.y,ev.kind,done,r/8);
       placed.push({x:pt.x,y:pt.y,r,w:r});
     }
+    drawBand(2);
+    drawBand(1);
+    drawBand(0);
   }
   return {tier,paint,paintEvent,draw};
 })();
