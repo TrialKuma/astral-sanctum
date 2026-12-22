@@ -12,6 +12,20 @@ const GrandeProgression=(()=>{
   if(!globalThis.GrandeWorld&&globalThis.Grande?.region?.id==="north-ebisdo"){
     money.alloy="高阶武器改造核心";money.scroll="深海术式残卷";
   }
+  // Chests and adventures share their one-off flags across the party. Award
+  // the active hero's recipe at collection, even after a switch in the field.
+  function grantCache(s,rift,kind){
+    const items={};
+    if(kind!=="folio")items.alloy=1;
+    if(kind!=="forge"){
+      const skill=rift.skills[s.deck[0]??rift.starter];
+      items.scroll=1;
+      items[skill.cost[0]]=1;
+    }
+    const entries=Object.entries(items);
+    for(const [key,n] of entries)s.materials[key]+=n;
+    return {items,reward:entries.map(([key,n])=>money[key]+" +"+n).join(" · ")};
+  }
   function coreColor(a,Rift){
     if(a.elite&&a.coreSlot!=null)return Rift.palette[a.coreSlot];
     return Rift.skills[a.unlockSkill]?.cost[0]||(Rift.palette.includes(a.element)?a.element:Rift.palette[a.materialIndex||0]);
@@ -423,5 +437,5 @@ const GrandeProgression=(()=>{
       activeSkill:i=>currentCard(i),refreshDaily:()=>refreshDay()};
     return {api,snapshot,scatter,collect,step,travel,entered,reconcile,refreshDay,drawWeight,refund,onBreak,recordCast,inCombat};
   }
-  return {create,gear,card,dayKey,money,eliteLabel,countCast};
+  return {create,gear,card,dayKey,money,eliteLabel,grantCache,countCast};
 })();

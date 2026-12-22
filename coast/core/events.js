@@ -4,7 +4,7 @@
 // when a permanent perk is earned, without giving this system ownership of it.
 function createCoastEvents({
   session,state,atlas:world,resetMob,obtainOrb,draw,incapacitated,news,fx,grantBag,
-  gainStats,pushBanner,invalidate,save,calcOrbCapacity,dist
+  gainStats,pushBanner,invalidate,save,dist
 }){
   const {worldEvents,eventPerks,mobs,player:p}=state;
   const worldEventMap=new Map((Coast.worldEvents||[]).map(e=>[e.id,e]));
@@ -69,11 +69,6 @@ function createCoastEvents({
     }
     return spawned;
   }
-  // Only a one-time discovery outside the starting island grants a wild orb.
-  // Repeatable bonuses draw from the same learned colours as a normal hit.
-  function eventOrb(ev,first){
-    return first&&ev.home!=="port"?obtainOrb("prism",ev.kind):draw();
-  }
   function interactWorldEvent(id){
     const status=worldEventStatus(id);
     if(!status||incapacitated()||state.aim||state.travel)return false;
@@ -82,7 +77,8 @@ function createCoastEvents({
       if(!status.ready){news(status.label);return false;}
       state.frenzyUntil=state.time+(ev.duration||45);
       state.altarCooldowns[id]=state.time+(ev.cooldown||180);
-      eventOrb(ev,!worldEvents[id]);
+      if(!worldEvents[id]&&ev.home!=="port")obtainOrb("prism","altar");
+      else draw();
       fx("ring",ev.x,ev.z,{color:"#d896ff",radius:3.6,life:.65});
       if(!worldEvents[id]){
         worldEvents[id]=true;
@@ -132,10 +128,8 @@ function createCoastEvents({
       state.activeEvent=null;
       if(kind==="adventure"){
         worldEvents[id]=true;
-        state.orbCapacity=calcOrbCapacity();
-        state.orbSerial++;
-        eventOrb(ev,true);
-        pushBanner("城邦奇遇完成 · 元素珠槽上限 +1","全队珠槽容量已永久提升至 "+state.orbCapacity+" 格");
+        const {reward}=GrandeProgression.grantCache(state,session.rift,"folio");
+        news(reward);
         save();
       }else if(kind==="trial"){
         state.altarCooldowns[id]=state.time+90;

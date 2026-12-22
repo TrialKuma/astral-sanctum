@@ -19,7 +19,7 @@ const Expedition = (() => {
       saves.resume(campaign,day,CoastTuning);
     const flags = { invincible:false, freeCast:false, freezeFoes:false, stopBasic:false, stopRegen:false, legacyDrive:false };
     const trace=trial?{lastHit:null}:null;
-    const {state,chapter,partyLedger,sameDay,ownsWeapon,calcOrbCapacity}=createCoastState(session,atlas,saved,day);
+    const {state,chapter,partyLedger,sameDay,ownsWeapon}=createCoastState(session,atlas,saved,day);
     const {defeated}=state;
     const owned=i=>Number.isInteger(i)&&state.unlockedSkills[i];
 
@@ -278,7 +278,7 @@ const Expedition = (() => {
     }
     const {worldEventStatus,interactWorldEvent,tickWorldEvents,completeDialogue}=createCoastEvents({
       session,state,atlas,resetMob,obtainOrb,draw,incapacitated,news,fx,grantBag,
-      gainStats,pushBanner,invalidate,save,calcOrbCapacity,dist
+      gainStats,pushBanner,invalidate,save,dist
     });
     function ageEffects(){
       for (const e of state.effects) e.t = state.time-e.at;

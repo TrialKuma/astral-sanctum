@@ -59,6 +59,23 @@ test("七种珠面和怪物、技能的元素标识共用同一图集坐标，�
   assert.equal(marks.elementName("none"),"无属性");
 });
 
+test("全员技能卡名、详情与升级标题使用该技能的主元素珠面，耗珠按实际配方展示",()=>{
+  for(const hero of ["knibbs","ric","haart"]){
+    const {env,order,skills,body,detail,popup,click}=book(hero);
+    const tiles=body.innerHTML.match(/<li class="bp-tile"[\s\S]*?<\/li>/g);
+    for(const [n,i] of order.entries()){
+      const sk=skills[i],face=env.GrandeInsignia.crest(sk.elements[0]);
+      assert.ok(tiles[n].includes('class="bp-name">'+face),sk.name);
+      click({card:String(i)});
+      assert.ok(detail.innerHTML.includes('id="bp-card-heading">'+face+sk.name),sk.name);
+      assert.deepEqual(pips(detail.innerHTML),Array.from(sk.cost));
+      click({act:"upgrade"});
+      assert.ok(popup.open&&popup.innerHTML.includes(face+sk.name),sk.name);
+      click({act:"dismiss"});click({act:"back"});
+    }
+  }
+});
+
 test("三位角色和四地的每种属性收益都有同源图素，数字和单位与无障碍文本一致",()=>{
   const css=readFileSync(join(__dirname,"..","coast/insignia.css"),"utf8");
   const keys=new Set();

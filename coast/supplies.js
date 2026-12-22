@@ -157,20 +157,9 @@ globalThis.GrandeSupplies=(()=>{
       if(final&&!unlocked()){
         return {id:"receipt-lock",lines:[[game.hero,"锁面上刻着潮时和航线。"+hint(),"thoughtful"]]};
       }
-      const items={};
-      if(a.kind!=="folio")items.alloy=1;
-      if(a.kind!=="forge"){
-        const card=game.activeSkill(s.deck[0]??game.starter);
-        items.scroll=1;
-        items[card.cost[0]]=1;
-      }
-      const names=GrandeProgression.money;
-      // Bind at collection, not creation. Switching hero replaces the live
-      // material pouch, but the lid and both clues belong to the shared world.
-      for(const k of Object.keys(items))s.materials[k]+=items[k];
+      const {items,reward}=GrandeProgression.grantCache(s,game.catalogue.rift,a.kind);
       found[id]=true;
       game.save();
-      const reward=Object.keys(items).map(k=>names[k]+" +1").join(" · ");
       fx("release",a.x,a.z,{radius:1.14,color:"#ffe59c",life:.65});
       game.news(reward);
       if(final){

@@ -244,15 +244,13 @@ test("风刃按身体边界命中，切人后的飞行段仍按发射时等级�
   assert.equal(s.orbs.length,0);
 });
 
-test("4 处城邦风物奇遇将珠槽上限从 10 扩至 14、全队共享，且 14 格满槽防死锁正常工作",()=>{
-  const storage=new Map();
-  let w=boot({hero:"knibbs",storage});
+test("四地奇遇仍在原位，首通只给术式补给，满槽也不会挤珠或扩容",()=>{
+  const w=boot();
   w.CoastArt.landscape(true);
-  let g=w.Expedition.create();
+  const g=w.Expedition.create();
   g.state.story["pl-door"]=true;
   g.state.defeated["pl-giant"]=1;
 
-  // 验证全部 12 处大世界事件坐标均合法可通行
   assert.equal(w.Coast.worldEvents.length,12);
   for(const ev of w.Coast.worldEvents){
     assert.ok(w.Coast.walkable(ev.x,ev.z,true),ev.id+" walkable");
@@ -263,8 +261,13 @@ test("4 处城邦风物奇遇将珠槽上限从 10 扩至 14、全队共享，�
   }
 
   assert.equal(g.state.orbCapacity,10);
-  const adventures=["adv-port","adv-guild","adv-plorant","adv-north"];
-  adventures.forEach((id,idx)=>{
+  const adventures=w.Coast.worldEvents.filter(ev=>ev.kind==="adventure").map(e=>e.id);
+  assert.deepEqual([...adventures],["adv-port","adv-guild","adv-plorant","adv-north"]);
+  adventures.forEach(id=>{
+    const expected={...g.state.materials};
+    expected.scroll++;
+    expected[g.activeSkill(g.state.deck[0]).cost[0]]++;
+    g.state.orbs=Array(10).fill("fire");
     const ev=w.Coast.worldEvents.find(e=>e.id===id);
     g.state.player.x=ev.x;g.state.player.z=ev.z;
     const res=g.interactWorldEvent(id);
@@ -280,34 +283,89 @@ test("4 处城邦风物奇遇将珠槽上限从 10 扩至 14、全队共享，�
       advance(g,.35);
     }
     assert.equal(g.state.activeEvent,null);
-    assert.equal(g.state.orbCapacity,11+idx,id+" expanded capacity");
+    assert.equal(g.state.orbCapacity,10);
+    assert.equal(g.interactWorldEvent(id),false);
     const follow=w.Prologue.next(g);
     assert.equal(follow?.id,"outro-"+id);
     assert.ok(follow.settlement&&follow.lines.length>=2);
     assert.equal(w.Prologue.next(g).id,follow.id,"查看待播对白不消耗它");
     g.state.story[follow.id]=true;
-    if(id==="adv-port")assert.ok(!g.state.orbs.includes("prism"));
-    else assert.ok(g.state.prismSources.includes("adventure"));
+    assert.deepEqual([...g.state.orbs],Array(10).fill("fire"));
+    assert.deepEqual([...g.state.prismSources],[]);
+    assert.deepEqual({...g.state.materials},expected);
   });
-  assert.equal(g.state.orbCapacity,14);
+});
 
-  // 存满 14 颗珠子保存并切到 ric / haart，验证全员共享 14 格且读档不截断为 10 颗
-  g.state.orbs=Array(14).fill("fire");
+test("首岛奇遇奖励可直接升一次初始术式，重载后不能重复领取",()=>{
+  const storage=new Map(),w=boot({storage}),g=w.Expedition.create(),s=g.state;
+  const ev=w.Coast.worldEvents.find(e=>e.id==="adv-port"),i=s.deck[0];
+  assert.equal(g.cardInfo(i).upgrade.ready,false);
+  Object.assign(s.player,{x:ev.x,z:ev.z});
+  const orbs=[...s.orbs];
+  assert.ok(g.interactWorldEvent(ev.id).ok);
+  for(const m of s.activeEvent.mobs)m.dead=true;
+  advance(g,.05);
+  assert.deepEqual([...s.orbs],orbs);
+  assert.equal(g.cardInfo(i).upgrade.ready,true);
+  assert.equal(g.interactWorldEvent(ev.id),false);
+  const live=boot({storage}).Expedition.create();
+  assert.equal(live.interactWorldEvent(ev.id),false);
+  assert.ok(live.upgradeCard(i));
+  assert.equal(live.cardInfo(i).level,2);
+  assert.equal(live.state.materials.scroll,0);
+  assert.equal(live.state.materials.fire,0);
+});
+
+test("奇遇结算按当前角色首槽的实际升级材料发放，切人不会重复领取",()=>{
+  const w=boot({hero:"ric",run:"event-switch"}),g=w.Expedition.create(),s=g.state;
+  const ev=w.Coast.worldEvents.find(e=>e.id==="adv-guild");
+  Object.assign(s.player,{x:ev.x,z:ev.z});
+  assert.ok(g.interactWorldEvent(ev.id).ok);
+  assert.ok(g.requestSwitchHero("knibbs").ok);
+  // 流沙陷阵是土系，升级用风晶髓，初始卡则用火晶髓。
+  const i=g.catalogue.rift.order.find(i=>g.activeSkill(i).id==="N05");
+  s.imprints.N05=true;
+  assert.ok(g.resonate(i)&&g.equip(i,0));
+  for(const m of s.activeEvent.mobs)m.dead=true;
+  advance(g,.05);
+  assert.equal(s.materials.scroll,1);
+  assert.equal(s.materials.wind,1);
+  assert.equal(g.cardInfo(i).upgrade.ready,true);
+  assert.ok(g.requestSwitchHero("ric").ok);
+  assert.equal(g.interactWorldEvent(ev.id),false);
+  assert.equal(s.materials.scroll,0);
+  assert.ok(g.requestSwitchHero("knibbs").ok);
+  assert.equal(s.materials.wind,1);
+});
+
+test("旧档扩容不再生效，压回 10 格优先保留虹珠、来源与入手顺序，切人和重载不扩容",()=>{
+  const storage=new Map(),w=boot({hero:"knibbs",storage}),g=w.Expedition.create();
+  g.state.story["pl-door"]=true;
+  g.state.defeated["pl-giant"]=1;
+  for(const id of ["adv-port","adv-guild","adv-plorant","adv-north"])g.state.worldEvents[id]=true;
+  g.state.orbs=["prism","fire","earth","wind","wind","earth","prism",...Array(7).fill("fire")];
+  g.state.prismSources=["altar","adventure"];
   const [px,pz]=w.Coast.warps[g.zone()];
   g.state.player.x=px;g.state.player.z=pz;
   g.save();
 
-  let reloaded=boot({hero:"knibbs",storage}).Expedition.create();
-  assert.equal(reloaded.state.orbCapacity,14);
-  assert.equal(reloaded.state.orbs.length,14);
+  const reloaded=boot({hero:"knibbs",storage}).Expedition.create();
+  assert.equal(reloaded.state.orbCapacity,10);
+  assert.deepEqual([...reloaded.state.orbs],["prism","earth","prism",...Array(7).fill("fire")]);
+  assert.deepEqual([...reloaded.state.prismSources],["altar","adventure"]);
 
   reloaded.requestSwitchHero("ric");
   assert.equal(reloaded.hero,"ric");
+  assert.equal(reloaded.state.orbCapacity,10);
   const ricGame=boot({hero:"ric",storage}).Expedition.create();
-  assert.equal(ricGame.state.orbCapacity,14,"雷克共享 14 格珠槽上限");
+  assert.equal(ricGame.state.orbCapacity,10);
+  assert.ok(reloaded.requestSwitchHero("haart").ok);
+  assert.equal(reloaded.state.orbCapacity,10);
   assert.ok(reloaded.requestSwitchHero("knibbs").ok);
+});
 
-  // 验证 14 格满槽下的防死锁阀门
+test("固定十格，满槽有卡可用时不挤珠，全部缺色时保留原有防死锁规则",()=>{
+  const w=boot(),reloaded=w.Expedition.create();
   for(const i of w.Rift.order)reloaded.state.unlockedSkills[i]=true;
   reloaded.state.slots=4;
   reloaded.state.deck=[0,5]; // N01(fire*3), N04(fire*2+wind)
@@ -317,20 +375,18 @@ test("4 处城邦风物奇遇将珠槽上限从 10 扩至 14、全队共享，�
   reloaded.state.player.x=dummy.x;reloaded.state.player.z=dummy.z+2.5;
   reloaded.state.player.inv=999;
 
-  // 14/14 满槽且有卡可放（2 fire + 1 wind + 11 earth -> N04 可放）：严格锁止不挤珠
-  reloaded.state.orbs=["fire","fire","wind",...Array(11).fill("earth")];
+  reloaded.state.orbs=["fire","fire","wind",...Array(7).fill("earth")];
   assert.equal(reloaded.canCast(5),true);
   const lockedSnapshot=[...reloaded.state.orbs];
   for(let k=0;k<5;k++){reloaded.state.player.shotCd=0;advance(reloaded,.35);}
-  assert.deepEqual([...reloaded.state.orbs],lockedSnapshot,"14 格满槽有卡可放时不顶珠");
+  assert.deepEqual([...reloaded.state.orbs],lockedSnapshot);
 
-  // 14/14 满槽但全卡缺色死锁（1 fire + 6 wind + 7 earth -> N01/N04 均缺火珠）：自动替换废珠破死锁！
-  reloaded.state.orbs=["fire",...Array(6).fill("wind"),...Array(7).fill("earth")];
+  reloaded.state.orbs=["fire",...Array(4).fill("wind"),...Array(5).fill("earth")];
   assert.equal(reloaded.canCast(0),false);
   assert.equal(reloaded.canCast(5),false);
   for(let k=0;k<18&&!reloaded.canCast(5);k++){reloaded.state.player.shotCd=0;advance(reloaded,.35);}
-  assert.equal(reloaded.state.orbs.length,14);
-  assert.equal(reloaded.canCast(5),true,"14 格满槽死锁成功替换为火珠解锁");
+  assert.equal(reloaded.state.orbs.length,10);
+  assert.equal(reloaded.canCast(5),true);
 });
 
 test("元素狂热共鸣祭坛与古战试炼碑 / 大型净雾导魔塔独立二阶乘区全部实装生效",()=>{

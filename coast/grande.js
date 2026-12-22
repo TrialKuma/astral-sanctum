@@ -322,15 +322,15 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false,platform=globalThis.
   }
   function worldEvents(byId){
     const defs=[
-      // 4 处【城邦风物奇遇】（首通永久奖励：元素珠槽上限 +1，10 -> 14）
+      // 每处城邦风物奇遇首通发放一份术式补给。
       {id:"adv-port",home:"port",kind:"adventure",name:"浅滩牧场晶簇",lx:-45,lz:46.4,
         intro:[
           ["hunter","哎哟，几只偷食漏网晶簇的狂躁蟹钻进浅滩牧场了，再啃下去连蓄水槽都要被夹穿！","urgent"],
           ["knibbs","包在我身上，两下把这群偷嘴的家伙清干净！","resolve"]
         ],
         outro:[
-          ["knibbs","蟹壳底下还压着一枚成色极纯的聚灵海珠，镶进珠匣正好能多添一格槽位。","relieved"],
-          ["hunter","这枚海珠本就是早年渔会留下的旧物，会长尽管收着！","relieved"]
+          ["knibbs","水槽保住了。嘿，这几只蟹连术式残卷都啃？","relieved"],
+          ["hunter","幸好还看得清字。会长，连这枚晶髓一块收下吧！","relieved"]
         ],
         spawns:{type:"crab",kind:"crab",name:"偷晶狂躁蟹",element:"ice",count:4,hp:320,poise:56,power:11,size:1.05}},
       {id:"adv-guild",home:"guild",kind:"adventure",name:"失窃的陈年酒桶",lx:-65.2,lz:56,
@@ -339,7 +339,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false,platform=globalThis.
           ["ric","敢顺我酒窖里的压箱货……把酒桶放下，人可以滚远点。","scorn"]
         ],
         outro:[
-          ["ric","木桶没漏，封泥底下嵌的储魔铜环也完好无损。拿来扩充珠匣正好顺手。","relieved"],
+          ["ric","酒没漏。桶底还多了份术式残卷和一枚晶髓……算他们付的酒钱。","relieved"],
           ["informant","嘿嘿，老板这桶陈酿保住了，明晚咱们又能喝上口热乎的！","wry"]
         ],
         spawns:{skin:"thug",type:"shell",kind:"brute",name:"偷酒醉鬼",element:"fire",count:3,hp:460,poise:72,power:14,size:1.08}},
@@ -349,7 +349,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false,platform=globalThis.
           ["haart","趁没人路过，把旁边这口废晶箱敲碎，连纸带盒一块埋进碎晶堆里。","dry"]
         ],
         outro:[
-          ["haart","眼不见心不烦。箱底还剩一枚学院早年配发的扩容晶扣，正好归咱们了。","relieved"],
+          ["haart","这份术式残卷倒是值得留着。晶髓嘛，就当是我批公文的报酬吧。","relieved"],
           ["haart","只要公文找不着我，明天的质询会就自动不存在。","wry"]
         ],
         spawns:{regionSite:true,resource:true,skin:"crate",type:"crystal",kind:"crystal",name:"积灰的废晶箱",element:"none",count:1,hp:260,poise:0,power:0,size:1.25}},
@@ -359,8 +359,8 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false,platform=globalThis.
           ["knibbs","我最喜欢开这种海货盲盒了——哎，里头怎么钻出来一只拟态寄居蟹？！","alert"]
         ],
         outro:[
-          ["knibbs","好家伙，螺壳夹层里真养着一颗通透的潮汐珠托！这趟盲盒血赚！","relieved"],
-          ["ne-broker","哈哈，能在拟态蟹嘴底下掏出珠托，几位真是好彩头！","relieved"]
+          ["knibbs","别急着收摊，螺壳里还藏着只防水匣！","relieved"],
+          ["ne-broker","术式残卷，还有枚晶髓！哈哈，几位真是好彩头！","relieved"]
         ],
         spawns:{regionSite:true,skin:"shell",type:"shell",kind:"brute",name:"惊醒的拟态寄居蟹",element:"ice",count:1,hp:1850,poise:165,power:34,size:1.32,pattern:"slam",special:"slam",heavyMult:1.9,heavyCd:4.2,warning:.8}},
       // 4 处元素狂热共鸣祭坛，普攻成功产珠时再抽一颗已习得颜色。

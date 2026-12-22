@@ -61,12 +61,20 @@ function createCoastState(session,atlas,saved,day){
     weakDamage:Math.max(0,Number(saved.eventPerks?.weakDamage)||0),
     superCrit:Math.max(0,Number(saved.eventPerks?.superCrit)||0)
   };
-  const calcOrbCapacity=()=>{
-    if(trial)return session.profile.orbCapacity||10;
-    const bonus=["adv-port","adv-guild","adv-plorant","adv-north"].filter(id=>worldEvents[id]).length;
-    return 10+bonus;
-  };
-  const initialOrbCap=calcOrbCapacity();
+  // The field rack is fixed. Only the isolated simulator can override its size.
+  const orbCapacity=(trial&&profile.orbCapacity)||10;
+  let orbs=trial?CoastTuning.startingOrbs(profile):Array.isArray(saved.orbs)?
+    saved.orbs.filter(e=>elementNames.includes(e)||campaign&&e==="prism"):[];
+  if(orbs.length>orbCapacity){
+    // Pre-change journals can have up to 14 entries. Preserve rare prisms
+    // and the queue order of the retained beads, including their sources.
+    let excess=orbs.length-orbCapacity;
+    orbs=orbs.filter(e=>{
+      if(e==="prism"||!excess)return true;
+      excess--;
+      return false;
+    }).slice(-orbCapacity);
+  }
   const state={
     origin,
     day,story:saved.story||{},
@@ -75,8 +83,7 @@ function createCoastState(session,atlas,saved,day){
     dangerUntil:0,deaths:0,fallenAt:null,respawnAt:null,recoverUntil:null,lastGain:null,
     bag,heroBags,worldEvents,eventPerks,altarCooldowns:{},frenzyUntil:0,activeEvent:null,
     defeated,cooldowns,unlockedSkills,worldTier,bestHit,drops:[],
-    orbs:trial?CoastTuning.startingOrbs(profile):Array.isArray(saved.orbs)?saved.orbs.filter(e=>elementNames.includes(e)||campaign&&e==="prism").slice(-initialOrbCap):[],
-    prismSources:[],orbCapacity:initialOrbCap,bolts:[],projectiles:[],fields:[],shots:[],
+    orbs,prismSources:[],orbCapacity,bolts:[],projectiles:[],fields:[],shots:[],
     effects: [],
     events: [],
     banners: [],
@@ -94,5 +101,5 @@ function createCoastState(session,atlas,saved,day){
   const prismCount=state.orbs.filter(e=>e==="prism").length;
   const sources=Array.isArray(saved.prismSources)?saved.prismSources.slice(-prismCount):[];
   for(let i=0;i<prismCount;i++)state.prismSources.push(sources[i]||"saved");
-  return {state,chapter,partyLedger,sameDay,ownsWeapon,calcOrbCapacity};
+  return {state,chapter,partyLedger,sameDay,ownsWeapon};
 }

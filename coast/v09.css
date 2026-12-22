@@ -201,7 +201,6 @@
 }
 #field-tip b:not(:empty){color:#ffd68c;margin-right:.58em}
 #field-tip[data-cue="burst"] span{font:700 1.35em Georgia,serif;color:#ffebbb}
-#play-hud:has(#field-tip[data-cue="stock"]:not([hidden])) .rack,
 #play-hud:has(#field-tip[data-cue="basic"]:not([hidden])) #basic,
 #play-hud:has(#field-tip[data-cue="roll"]:not([hidden])) #roll,
 #play-hud:has(#field-tip[data-cue="resonate"]:not([hidden])) #resonate-use,
