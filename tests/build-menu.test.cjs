@@ -325,6 +325,39 @@ test("普通卡显示总击溃力，震荡卡按原技能系数显示整数百�
   }
 });
 
+test("六种晶髓、残卷与锻材各有对应图标，升级按技能实际消耗显示",()=>{
+  const {env,game,click,popup}=book("knibbs");
+  const css=readFileSync(join(__dirname,"..","coast/insignia.css"),"utf8");
+  const ids=["fire","ice","wind","earth","dark","light","scroll","alloy"];
+  assert.deepEqual(Object.keys(game.state.materials).sort(),[...ids].sort());
+  for(const id of ids){
+    assert.ok(env.GrandeInsignia.material(id).includes('data-material="'+id+'"'));
+    assert.ok(css.includes("[data-material="+id+"]"));
+  }
+  assert.equal(env.GrandeInsignia.material("unknown"),"");
+  click({card:String(env.Rift.index("N02"))});click({act:"upgrade"});
+  assert.match(popup.innerHTML,/data-material="scroll"/);
+  assert.match(popup.innerHTML,/data-material="wind"/);
+  assert.doesNotMatch(popup.innerHTML,/data-material="fire"/);
+});
+test("锻造台只有一个随机强化按钮，抽中前显示锁，命中后反馈首次激活和单次增幅",()=>{
+  const {ui,game,body,click,env}=book("knibbs");
+  game.state.materials.alloy=2;
+  ui.open("forge");
+  assert.equal(body.innerHTML.match(/data-act="modify"/g)?.length,1);
+  assert.doesNotMatch(body.innerHTML,/data-mod=/);
+  assert.equal(body.innerHTML.match(/data-active="false"/g)?.length,4);
+  assert.match(body.innerHTML,/data-material="alloy"/);
+  vm.runInContext("CoastPlatform.browser.random=()=>5.5/7",env);
+  click({act:"modify"});
+  assert.match(body.innerHTML,/弱点伤害 激活 \+20%/);
+  assert.match(body.innerHTML,/每次 \+5%/);
+  assert.equal(body.innerHTML.match(/data-active="true"/g)?.length,1);
+  assert.equal(body.innerHTML.match(/is-hit/g)?.length,1);
+  click({act:"modify"});
+  assert.match(body.innerHTML,/弱点伤害 \+20% → \+25%/);
+  assert.match(body.innerHTML,/data-act="modify" disabled>材料不足/);
+});
 test("技能卡按合计值取整，升级后与预览一致并保留实战精度",()=>{
   const {env,game,body,click,detail,popup}=book("ric");
   const i=env.Rift.index("R03");

@@ -46,8 +46,10 @@ function createCoastInput(controls){
     if(orbit||(!current().state.running&&!session.atlas)||session.gmOpen||controls.fallen)return;
     if(e.button!==0&&(!secondary||session.atlas))return;
     if(secondary)e.preventDefault();
-    orbit={id:e.pointerId,owner:e.currentTarget,secondary,x:e.clientX,y:e.clientY,turned:0,dragged:false,
-      rate:Math.PI/Math.max(196,Math.min(440,.74*Math.min(box.width,box.height)))};
+    const side=Math.min(box.width,box.height);
+    orbit={id:e.pointerId,owner:e.currentTarget,secondary,x:e.clientX,y:e.clientY,turned:0,lifted:0,dragged:false,
+      rate:Math.PI/Math.max(196,Math.min(440,.74*side)),
+      pitchSpan:Math.max(92,Math.min(210,.29*side))};
     orbit.owner.setPointerCapture(orbit.id);
   }
   function turn(e){
@@ -56,21 +58,21 @@ function createCoastInput(controls){
     // With another mouse button held, releasing the right button sends
     // pointermove instead of pointerup. Stop at that release as well.
     if(o.secondary&&e.type==="pointermove"&&!(e.buttons&2)){endOrbit();return;}
-    const dx=e.clientX-o.x;
+    const dx=e.clientX-o.x,dy=o.y-e.clientY;
     if(!o.dragged){
-      if(Math.hypot(dx,e.clientY-o.y)<7)return;
+      if(Math.hypot(dx,dy)<7)return;
       o.dragged=true;
       if(!session.atlas)document.body.classList.add("turning");
     }
     if(session.atlas)return;
     const pixels=Math.sign(dx)*Math.max(0,Math.abs(dx)-6);
-    if(o.turned===pixels)return;
-    const s=current().state;
-    view.orbit((o.turned-pixels)*o.rate,s.player);
-    o.turned=pixels;
-    // A stationary second finger emits no move events as the camera turns.
-    keyVector();
-    if(s.aim&&!s.aim.cancel&&cardPointer?.gain)projectAim(cardPointer.gain);
+    // Keep small vertical hand tremors out of a horizontal turn. Use
+    // increments so reversing a drag at either stop responds immediately.
+    const lift=Math.sign(dy)*Math.max(0,Math.abs(dy)-8);
+    if(o.turned===pixels&&o.lifted===lift)return;
+    view.orbit((o.turned-pixels)*o.rate,current().state.player,(lift-o.lifted)/o.pitchSpan);
+    o.turned=pixels;o.lifted=lift;
+    reproject();
   }
   function endOrbit(e){
     if(!orbit||e&&orbit.id!==e.pointerId)return;
@@ -315,7 +317,7 @@ function createCoastInput(controls){
     const a=cardPointer;
     if(!a||e.pointerId!==a.id)return;
     const game=current(),s=game.state;
-    const {rift,balance}=game.catalogue,motion=balance.live.motion;
+    const {balance}=game.catalogue,motion=balance.live.motion;
     const dx=e.clientX-a.x,dz=e.clientY-a.y,d=Math.hypot(dx,dz);
     if(!a.moved){
       if(d<=motion.aimStart)return;
@@ -332,7 +334,6 @@ function createCoastInput(controls){
       pad.style.width="";
       a.radius=pad.offsetWidth*.5*motion.aimReach/100;
       pad.style.width=(a.radius*2)+"px";
-      a.project=view.groundScale();
       a.bottom=surface.bottom-a.y;
       a.right=surface.right-a.x;
       pad.style.left=a.x-surface.left+"px";pad.style.top=a.y-surface.top+"px";
@@ -361,12 +362,21 @@ function createCoastInput(controls){
     const ratio=Math.min(1,radius/(d||1));
     pad.firstElementChild.style.transform="translate("+dx*ratio+"px,"+dz*ratio+"px)";
     if(d<6||inside)return;
-    a.gain=rift.drag(dx,dz,radius,a.project);
-    projectAim(a.gain);
+    a.drag={dx,dz,radius};
+    projectAim(a.drag);
   }
-  function projectAim(gain){
+  function projectAim({dx,dz,radius}){
+    const gain=current().catalogue.rift.drag(dx,dz,radius,view.groundScale());
     const v=view.groundVector(gain.x,gain.z);
     current().aimVector(v.x,v.z);
+  }
+  let lastScale;
+  function reproject(){
+    // The second thumb may stay still while the camera eases into its pose.
+    lastScale=view.groundScale();
+    if(stick||keys.size)keyVector();
+    const aim=current().state.aim;
+    if(aim&&!aim.cancel&&cardPointer?.drag)projectAim(cardPointer.drag);
   }
   bar.addEventListener("pointermove",aimAt);
   bar.addEventListener("pointerup",e=>{
@@ -393,6 +403,9 @@ function createCoastInput(controls){
     clear:clearInput,dismissSkill,
     get occupied(){return !!(stick||orbit||cardPointer||!peek.hidden);},
     get inspecting(){return !!(orbit||cardPointer||!peek.hidden);},
-    syncAim(){if(cardPointer?.moved&&!current().state.aim)cancelAim();}
+    syncAim(){
+      if(cardPointer?.moved&&!current().state.aim)cancelAim();
+      if((stick||keys.size||cardPointer?.drag)&&view.groundScale()!==lastScale)reproject();
+    }
   };
 }

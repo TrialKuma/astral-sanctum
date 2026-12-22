@@ -179,11 +179,7 @@ test("直感左轮 · 实测 30/60/120 帧下的连续出手，迅捷星只缩�
   const {CoastArt,Expedition:E,CoastTuning:T}=world("knibbs");
   CoastArt.landscape(true);
   for(let stars=0;stars<=3;stars++){
-    const g=E.create({trialProfile:T.defaults()}),s=g.state,p=s.player;
-    s.materials.alloy=4;
-    for(let j=0;j<stars;j++)assert.ok(g.modifyWeapon("wand","speed"));
-    if(stars===3)assert.equal(g.modifyWeapon("wand","speed"),false);
-    assert.equal(s.materials.alloy,4-stars);
+    const g=E.create({trialProfile:T.defaults(),previewState:{forge:{NW1:{speed:stars}}}}),s=g.state,p=s.player;
     const st=g.stats();
     close(st.atkRate,1+stars*.03);close(st.attackInterval,.82/(1+stars*.03));
     close(st.weapon.windup,.16);close(st.moveSpeed,6);

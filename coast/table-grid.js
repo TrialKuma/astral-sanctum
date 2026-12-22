@@ -18,7 +18,7 @@ globalThis.CoastGrid=(()=>{
       ["常用",["角色系数","mult breakScale magic"],["普攻","range interval windup boltSpeed pierceCount"]],
       ["出手与命中",["出手","type interval windup hitStop"],["弹道","range boltSpeed pierceCount dye"]],
       ["星级与改造",["暴击星","crit critMax"],["防御星","defense defenseMax"],["迅捷星","speed speedMax"],["每次改造","cost costQty"]],
-      ["词条",["词条 #","trait# start# max# step#"]],
+      ["词条",["词条 #","trait# start# step# max#"]],
       ["名称与说明",["武器","name description"]]
     ],
     monsters:[

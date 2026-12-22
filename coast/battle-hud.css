@@ -61,6 +61,7 @@
 }
 #numbers .hit-gain b{display:flex;align-items:center;gap:3px;font-weight:inherit;filter:drop-shadow(0 1px 1px #0a1b19c9)}
 #numbers .hit-gain .stat-icon{position:static;width:15px;height:15px}
+#numbers .hit-gain .material-icon{width:17px;height:17px}
 #numbers .notice.hit-note{
   font:600 15px/1.28 "Times New Roman",Georgia,"Harbor Ink","Songti SC",SimSun,serif;
   font-variant-numeric:lining-nums;
@@ -272,12 +273,14 @@
 }
 .vessel>strong .stat-icon{width:14px;height:14px;vertical-align:-3px}
 .vessel>strong u .stat-icon{margin-right:3px}
+.vessel>strong u .material-icon{width:15px;height:15px;margin-right:2px;vertical-align:-3px}
 .vessel>strong .stat-icon:not(:first-child){margin-left:3px}
 .vessel>strong u{color:#ffe98e;font-size:11px;text-decoration:none}
 .vessel>strong:has(u){
   position:relative;left:50%;transform:translateX(-50%);
   margin:0 0 17px;max-width:124px;
 }
+.vessel>strong:has(>.stat-icon):has(u){max-width:168px}
 .vessel>strong:has(u) u{overflow:hidden;text-overflow:ellipsis}
 .vessel.separate-reward:not(:has(>strong u))>strong{margin:0 auto 17px}
 .vessel.separate-reward>div b,.vessel:has(>strong u)>div b{width:100%;text-align:center}

@@ -388,7 +388,10 @@ for(const hero of ["knibbs","ric"]){
     const go=site=>{
       const m=mob(g,site);near(s.player,m,2);m.hp=1;s.player.shotCd=0;
       advance(g,.52);assert.ok(m.dead,site);assert.ok(!s.materials.scroll);
-      assert.equal(s.drops.filter(d=>d.source===site).length,3);
+      const dropped=s.drops.filter(d=>d.source===site);
+      assert.equal(dropped.length,3);
+      const preview=w.GrandeProgression.materialDrops(m.site,w.Rift,w.Grande.tables.formulas);
+      assert.deepEqual(json(dropped.map(d=>[d.kind,d.items])),json(preview));
       const [x,z]=w.Coast.warps[g.zone()];s.player.x=x;s.player.z=z;
       advance(g,1);
     };
@@ -417,26 +420,30 @@ for(const hero of ["knibbs","ric"]){
     const w=world({hero,kit:"dual"}),g=w.play(),s=g.state;
     s.materials.alloy=500;
     const slot=w.Grande.primary,other=hero==="ric"?"spear":"blade";
-    assert.equal(g.modifyWeapon(other,"crit"),false);
+    assert.equal(g.modifyWeapon(other),false);
     assert.equal(g.gearInfo(other),null);
     assert.equal(s.materials.alloy,500);
     {
       const gear=g.gearInfo(slot);assert.equal(gear.traits.length,4);
-      assert.equal(g.modifyWeapon(slot,"invalid"),false);
+      assert.equal(g.modifyWeapon(slot,"crit"),false);
+      assert.equal(s.materials.alloy,500);
       const old=g.stats();
-      for(const key of ["crit","defense","speed",...gear.traits.map(t=>t.id)]){
-        const max=gear.stars[key]?.[1]??gear.traits.find(a=>a.id===key).max;
-        let count=0;
-        while(g.modifyWeapon(slot,key)){
-          assert.ok(++count<=50);
-          const now=g.gearInfo(slot);
-          assert.ok(now.modify.costs[0].have>=0);
-        }
-        const full=g.gearInfo(slot);
-        assert.equal(full.stars[key]?.[0]??full.traits.find(a=>a.id===key).value,max);
-        const left=s.materials.alloy;assert.equal(g.modifyWeapon(slot,key),false);
-        assert.equal(left,s.materials.alloy);
+      const rolls=Object.values(gear.stars).reduce((n,[start,max])=>n+max-start,0)+
+        gear.traits.reduce((n,t)=>n+1+Math.ceil((t.max-t.activation)/t.step),0);
+      for(let i=0;i<rolls;i++){
+        const before={...s.forge[gear.id]},pool=g.gearInfo(slot).modify.pool;
+        const hit=g.modifyWeapon(slot);
+        assert.ok(hit&&pool.includes(hit.key)&&hit.previous<hit.value);
+        before[hit.key]++;
+        assert.deepEqual(json(s.forge[gear.id]),before);
+        assert.equal(s.materials.alloy,500-(i+1)*gear.modify.costs[0].need);
       }
+      const full=g.gearInfo(slot);
+      assert.ok(Object.values(full.stars).every(([v,max])=>v===max));
+      assert.ok(full.traits.every(t=>t.active&&t.value===t.max));
+      assert.equal(full.modify.pool.length,0);
+      const left=s.materials.alloy;assert.equal(g.modifyWeapon(slot),false);
+      assert.equal(left,s.materials.alloy);
       const after=g.stats();
       assert.ok(after.attackInterval<old.attackInterval);assert.ok(after.defense>old.defense);assert.ok(after.critRate>old.critRate);
       const related={poise:"poiseEff",magic:"skillMult",weakDamage:"weakMult",orbs:"orbChance",critDamage:"critMult",breakDamage:"breakMult"};
@@ -551,7 +558,7 @@ test("尼布斯新档沿南湾、双湾、北崖和风车高坡实走，拾取�
   route("harvest-0","harvest-3","harvest-4",[46,93],"dock-stag","harvest-1",[29,107],[24,106],[15,104],[6,99],"dock-salt","harvest-2","harvest-5","harvest-6","west-line-0","west-line-1","west-line-2","harvest-7",[-118,61],[-104,53],"west-pack",":west",">quay",
     [24,107],"harvest-9","harvest-10","vein-edge","harvest-11",[94,44],":east",[114,45],"vein-coast",[118,49],"harvest-12",[122,51],[136,42],[144,31],"east-pack",">quay",[12,106]);
   assert.equal(g.ownsWeapon("blade"),false);
-  assert.ok(g.modifyWeapon("wand","crit"));
+  const roll=g.modifyWeapon("wand");assert.ok(roll);
   assert.equal(g.state.weapon,"wand");
   route([16,104],[16,89],"vein-cantor","sand-pack","harvest-13","harbor-bellcrab","harvest-14","north-snail",[17,-60],"cliff-otter",
     [22,-74],[4,-74],[22,-77],[10,-77],"harvest-16","cliff-scout","cliff-gate",":outpost",">quay",[16,104]);
@@ -567,14 +574,89 @@ test("尼布斯新档沿南湾、双湾、北崖和风车高坡实走，拾取�
   assert.equal(Object.keys(s.beacons).length,5);
   assert.ok(g.cardInfo(2).level>=2&&g.cardInfo(3).level>=2);
   assert.ok(s.bag.salt&&s.bag.bud&&s.bag.mana&&s.bag.focus);
-  assert.ok(w.play().gearInfo("wand").stars.crit[0]>0);
+  assert.equal(w.play().state.forge.NW1[roll.key],1);
+});
+
+test("随机强化只从未满的项目等分抽一次，拒绝点选、材料不足、离台与战斗中的请求",()=>{
+  const w=world(),g=w.play(),s=g.state,slot=s.weapon;
+  let draws=0,next=.5;
+  w.random.random=()=>{draws++;return next;};
+  near(s.player,w.Coast.forges[0]);
+  assert.equal(g.modifyWeapon(slot),false);
+  s.materials.alloy=50;
+  assert.equal(g.modifyWeapon(slot,"weakDamage"),false);
+  s.dangerUntil=s.time+2;assert.equal(g.modifyWeapon(slot),false);s.dangerUntil=0;
+  s.player.x+=100;assert.equal(g.modifyWeapon(slot),false);
+  near(s.player,w.Coast.forges[0]);
+  s.fallenAt=0;assert.equal(g.modifyWeapon(slot),false);s.fallenAt=null;
+  assert.equal(draws,0);assert.equal(s.materials.alloy,50);
+  const keys=["crit","defense","speed","orbs","magic","weakDamage","critDamage"];
+  for(const [i,key] of keys.entries()){
+    assert.deepEqual(json(g.gearInfo(slot).modify.pool),keys);
+    next=(i+.5)/keys.length;
+    const hit=g.modifyWeapon(slot);
+    assert.equal(hit.key,key);
+    assert.equal(hit.activated,i>=3);
+    assert.equal(draws,i+1);
+  }
+  next=0;
+  while(g.gearInfo(slot).modify.pool.includes("crit"))assert.equal(g.modifyWeapon(slot).key,"crit");
+  assert.equal(g.modifyWeapon(slot).key,"defense");
+  assert.equal(s.materials.alloy,50-draws);
+});
+test("弱点首次强化 +20%，再中 +5%，实际属性和伤害随存档恢复，其他属性不跟着涨",()=>{
+  const w=world(),g=w.play(),s=g.state,slot=s.weapon;
+  near(s.player,w.Coast.forges[0]);s.materials.alloy=40;
+  const info=q=>q.gearInfo(slot).traits.find(t=>t.id==="weakDamage");
+  const spell={tags:["skill","fire"],elements:["fire"],baseDamage:100,breakPower:0};
+  const damage=(q,target,broken=false)=>w.Rift.resolveDamage(q.stats(),spell,{target,broken}).damage;
+  assert.equal(info(g).active,false);assert.equal(info(g).value,0);
+  assert.equal(damage(g,"ice"),200);assert.equal(damage(g,"none"),100);
+  w.random.random=()=>5.5/7;
+  assert.deepEqual(json(g.modifyWeapon(slot)),{key:"weakDamage",previous:0,value:20,star:false,activated:true});
+  assert.equal(damage(g,"ice"),220);
+  const again=w.play();
+  assert.equal(info(again).active,true);assert.equal(info(again).value,20);
+  assert.equal(damage(again,"ice"),220);
+  assert.deepEqual(json(again.modifyWeapon(slot)),{key:"weakDamage",previous:20,value:25,star:false,activated:false});
+  assert.equal(damage(again,"ice"),225);assert.equal(damage(again,"none"),100);
+  for(let i=2;i<37;i++)assert.equal(again.modifyWeapon(slot).key,"weakDamage");
+  assert.equal(info(again).value,200);assert.equal(again.state.materials.alloy,3);
+  assert.equal(damage(again,"ice"),400);assert.equal(damage(again,"ice",true),800);
+  assert.equal(again.gearInfo(slot).modify.pool.includes("weakDamage"),false);
+  assert.equal(w.play().state.forge.NW1.weakDamage,37);
+});
+test("武器表的首次激活、后续每次、封顶和光晶髓用量分别生效，老表零初值不会空抽",()=>{
+  const w=world({edit:cfg=>Object.assign(cfg.weapons.NW1,
+    {start3:22.5,step3:4,max3:28,cost:"light",costQty:2})});
+  const C=w.CoastTables,d=w.ctx.GrandeData;
+  const tools=patch=>{
+    const rows=json(d.weapons);
+    Object.assign(rows.NW1,patch);
+    return C.compile({weapons:C.stringify("weapons",rows)},d);
+  };
+  assert.throws(()=>tools({start3:0}),/首次激活/);
+  assert.throws(()=>tools({max3:10}),/首次激活/);
+  assert.throws(()=>tools({step3:0}),/后续/);
+  assert.throws(()=>tools({trait4:"weakDamage"}),/重复/);
+  assert.equal(tools({max3:22.5,step3:0}).weapons.NW1.max3,22.5);
+  const old=sources.weapons.replaceAll("首次激活","初始值").replaceAll("后续每次","每次增加")
+    .replace("weakDamage,20,200,5","weakDamage,0,20,4");
+  assert.equal(C.compile({weapons:old},d).weapons.NW1.start3,4);
+  const g=w.play(),s=g.state,slot=s.weapon;
+  near(s.player,w.Coast.forges[0]);s.materials.light=7;
+  w.random.random=()=>5.5/7;
+  for(const v of [22.5,26.5,28])assert.equal(g.modifyWeapon(slot).value,v);
+  assert.ok(!g.gearInfo(slot).modify.pool.includes("weakDamage"));
+  assert.equal(g.modifyWeapon(slot),false);
+  assert.equal(w.play().state.materials.light,1);
 });
 
 test("F3 试打采用当前卡级、觉醒和武器改造，清空精华只改试打背包",()=>{
   const w=world(),g=w.play(),s=g.state;
   Object.assign(s.materials,{fire:8,alloy:4,scroll:20});s.bag.salt=6;
   near(s.player,w.Coast.forges[0]);
-  assert.ok(g.modifyWeapon("wand","speed"));
+  assert.ok(g.modifyWeapon("wand"));
   assert.ok(g.upgradeCard(0));
   s.cards.N01.lit.return=true;g.save();
   const snapshot=JSON.stringify(w.storage);
@@ -582,6 +664,7 @@ test("F3 试打采用当前卡级、觉醒和武器改造，清空精华只改�
     const t=w.Expedition.create({trialProfile:w.CoastTuning.defaults(),previewState:s,emptyBag});
     assert.ok(t.gm.tryFormula({id:"dock-stag",weapon:"wand",broken:true,index:0,critical:"normal"}));
     assert.equal(t.state.bag.salt,emptyBag?0:6);
+    assert.deepEqual(json(t.state.forge),json(g.state.forge));
     assert.equal(t.stats().attackInterval,g.stats().attackInterval);
     assert.equal(t.activeSkill(0).baseDamage,g.activeSkill(0).baseDamage);
     assert.equal(t.activeSkill(0).extra.return,1);
@@ -815,8 +898,9 @@ test("百分比魔力从零起算，装备、拾取、改造只计一次，读�
   approx(g.stats().effectiveBreakPower,g.stats().baseBreak*.90*g.stats().poiseEff);
   const old=g.stats();g.gearInfo("wand");assert.equal(g.stats(),old);
   s.forge.NW1.magic=1;
-  g.save();approx(w.play().stats().magic,.5+(gun.magic+4)/100);
-  approx(g.gearInfo("wand").magic,gun.magic+4);
+  const activation=gun.traits.find(t=>t.id==="magic").activation;
+  g.save();approx(w.play().stats().magic,.5+(gun.magic+activation)/100);
+  approx(g.gearInfo("wand").magic,gun.magic+activation);
   approx(g.stats().attackPower,20);
   approx(g.stats().effectiveBreakPower,g.stats().baseBreak*.90*g.stats().poiseEff);
 });

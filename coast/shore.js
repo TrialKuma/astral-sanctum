@@ -126,7 +126,7 @@ const DamageReadout=(()=>{
         let width=0;
         for(const part of e.gains){
           const line=document.createElement("b");
-          line.innerHTML=TideMarks.attribute(part.key);
+          line.innerHTML=part.material?TideMarks.material(part.material):TideMarks.attribute(part.key);
           line.append(part.value);n.append(line);
           width=Math.max(width,18+part.value.length*8);
         }
@@ -507,6 +507,7 @@ function makeShoreHUD(view){
   function field(game,advice){
     const s=game.state,p=s.player,w=layer.clientWidth,h=layer.clientHeight;
     if(!w||!h)return;
+    const catalog=game.catalogue,recipe=catalog?.campaign?.tables.formulas;
     const tiny=h<295,spell=s.aim&&!s.aim.cancel?Rift.skills[s.aim.i]:null;
     const foot=project(p,0),stat=game.stats();
     const anchor={x:foot.x,y:Math.min(h-6,foot.y+(tiny?32:39))};
@@ -578,19 +579,31 @@ function makeShoreHUD(view){
       }
       const {qty}=game.reward(m),skill=!s.unlockedSkills[a.unlockSkill]&&Rift.skills[a.unlockSkill];
       const key=[game.hero,s.worldTier,a.loot,qty,skill?.id,a.eliteReward,a.loot==="silk"?s.bag.silk:""].join("-");
-      if(el.dataset.reward!==key||t.rules!==CoastBalance.live){
+      if(el.dataset.reward!==key||t.rules!==CoastBalance.live||t.recipe!==recipe){
         t.rules=CoastBalance.live;
+        t.recipe=recipe;
         const gains=qty?game.gainStats(a.loot,qty):[];
         const label=gains.map(v=>TideMarks.attribute(v.key)+v.value).join(" ");
-        const material=a.home==="north-ebisdo"?"核心 · 深海残卷":"共鸣晶髓 · 锻材";
-        const bonus=a.elite?GrandeProgression.eliteLabel(a,true):skill?skill.name+"晶髓":
-          !qty&&(a.leader||a.isBoss)?material:!qty?a.name:null;
+        const drops=recipe?GrandeProgression.materialDrops(a,catalog.rift,recipe):[];
+        const bonus=drops.length>0||skill||!qty;
+        t.prizeHalf=bonus?(label?84:62):0;
         t.prize.replaceChildren();
         if(label)t.prize.innerHTML=label;
         if(bonus){
           const item=document.createElement("u");
-          item.innerHTML=TideMarks.attribute("resource");
-          item.append(bonus);t.prize.append(item);
+          if(drops.length){
+            const materials=drops.flatMap(([,items])=>Object.entries(items));
+            // If an imprint or stat is also awarded, show just the material
+            // icons here. The pickup still shows the exact quantity.
+            const compact=!!(skill||label);
+            item.innerHTML=materials.map(([id,n])=>TideMarks.material(id)+(compact?"":"×"+n)).join(compact?"":" ");
+            item.setAttribute("aria-label",materials.map(([id,n])=>GrandeProgression.money[id]+" × "+n).join(" · "));
+            if(skill)item.append(skill.name);
+          }else{
+            item.innerHTML=TideMarks.attribute("resource");
+            item.append(skill?skill.name:a.name);
+          }
+          t.prize.append(item);
         }
         t.split=!!(m.group||bonus||gains.length>1||gains[0]?.value.length>3||String(m.maxHp).length>3);
         el.classList.toggle("separate-reward",t.split);
@@ -621,7 +634,7 @@ function makeShoreHUD(view){
       el.classList.toggle("danger",!!m.warn);
       // Reserve the reward and health rails for the whole life of a target,
       // including during a hit. Only new numbers consume these bounds.
-      const half=Math.max(pack?23:a.isBoss?48:a.resource?34:42,skill?62:0,Math.min(w*.45,info.length*5.5));
+      const half=Math.max(pack?23:a.isBoss?48:a.resource?34:42,showReward?t.prizeHalf:0,Math.min(w*.45,info.length*5.5));
       const x=pt.x,end=pt.y-3,left=pack?6:t.crest?11:0,below=info?20:4;
       const rail=pack?22:a.isBoss?38:m.maxSt?34:25,above=rail+(t.split&&showReward?16:0);
       el.classList.toggle("protected",!!priority);

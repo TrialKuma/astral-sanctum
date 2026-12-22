@@ -10,7 +10,7 @@ function makeCoastTables(){
   const extras=["return","exploit","weakBreak","sunder","quick"];
   const passives=["starter","draw","prism","burst"];
   const traits=["breakDamage","weakDamage","orbs","magic","poise","critDamage","recovery"];
-  const materials=["alloy","scroll","fire","wind","earth","ice","dark"];
+  const materials=["alloy","scroll","fire","wind","earth","ice","dark","light"];
   const int=(low,high)=>[low,high,true],num=(low,high)=>[low,high,false];
   const word=n=>({limit:n}),pick=(...values)=>({values});
   const col=(key,label,check)=>({key,label,check});
@@ -127,7 +127,7 @@ function makeCoastTables(){
   for(const [k,n] of [["crit","暴击"],["defense","防御"],["speed","迅捷"]])
     heads("weapons",n+"星",{[k]:"初始(★)",[k+"Max"]:"上限(★)"});
   heads("weapons","改造",{cost:"消耗材料",costQty:"单次用量"});
-  for(let i=1;i<=4;i++)heads("weapons","词条"+i,{["trait"+i]:"类型",["start"+i]:"初始值(%)",["max"+i]:"上限(%)",["step"+i]:"每次增加(%)"});
+  for(let i=1;i<=4;i++)heads("weapons","词条"+i,{["trait"+i]:"类型",["start"+i]:"首次激活(%)",["max"+i]:"上限(%)",["step"+i]:"后续每次(%)"});
   heads("formulas","说明",{name:"参数名称"});
   heads("formulas","配置",{value:"生效值",unit:"计量单位"});
   heads("monsters","位置",{area:"区域",ring:"圈层"});
@@ -140,7 +140,11 @@ function makeCoastTables(){
     if(!c.heading)Object.assign(c,{heading:c.label,title:c.label,section:"标识",unit:""});
   }
   function normalizeHeader(kind,header){
-    return header.map(name=>schema[kind].find(c=>c.heading===name)?.label??name);
+    return header.map(name=>{
+      if(kind==="weapons"&&/^词条[1-4]·/.test(name))
+        name=name.replace("初始值(%)","首次激活(%)").replace("每次增加(%)","后续每次(%)");
+      return schema[kind].find(c=>c.heading===name)?.label??name;
+    });
   }
   function csv(src){
     const body=src.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n");
@@ -218,7 +222,10 @@ function makeCoastTables(){
     for(let j=1;j<=4;j++){
       const id=r["trait"+j],a=r["start"+j],b=r["max"+j],c=r["step"+j];
       if(id==="none"){if(a||b||c)throw invalid("weapons",r.id,"trait"+j,"空词条请填 0");continue;}
-      if(seen.has(id)||a>b||!c||b>100&&["recovery","orbs"].includes(id))throw invalid("weapons",r.id,"trait"+j,"词条 "+j+" 重复、范围或步长不正确");
+      if(seen.has(id))throw invalid("weapons",r.id,"trait"+j,"同一武器的词条不能重复");
+      if(!a||a>b)throw invalid("weapons",r.id,"start"+j,"首次激活需大于 0，且不超过上限");
+      if(a<b&&!c)throw invalid("weapons",r.id,"step"+j,"后续每次强化需大于 0");
+      if(b>100&&["recovery","orbs"].includes(id))throw invalid("weapons",r.id,"max"+j,"上限不能超过 100%");
       seen.add(id);
     }
   }
@@ -231,7 +238,7 @@ function makeCoastTables(){
   function read(kind,source,previous){
     const rows=csv(source),cols=schema[kind],result={};
     if(!rows.length||!cols)throw Error("未识别表头");
-    const header=normalizeHeader(kind,rows.shift());
+    const original=rows.shift(),header=normalizeHeader(kind,original);
     if(kind==="monsters"){
       // Preserve authored timings when a designer imports a whole pre-timing sheet.
       // A partial set of new columns is an editing error.
@@ -277,7 +284,12 @@ function makeCoastTables(){
         if(Object.hasOwn(result,id))throw Error("重复 ID");
         const r=Object.fromEntries(cols.map(({key,label,check},j)=>[key,decode(check,row[map[j]],label)]));
         if(kind==="skills")checkSkill(r);
-        if(kind==="weapons")checkWeapon(r);
+        if(kind==="weapons"){
+          // Earlier sheets used zero as the unmodified bonus. Keep the first roll meaningful.
+          for(let j=1;j<=4;j++)if(!r["start"+j]&&!original.includes("词条"+j+"·首次激活(%)"))
+            r["start"+j]=Math.min(r["max"+j],r["step"+j]);
+          checkWeapon(r);
+        }
         if(kind==="formulas"){
           const spec=specs[id];
           if(id==="magicBase"&&r.unit==="点")legacyMagic=true;

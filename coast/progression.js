@@ -6,7 +6,7 @@ const GrandeProgression=(()=>{
   const positive=n=>Math.max(0,Math.min(1e9,Math.trunc(Number(n))||0));
   const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
   const money={alloy:"星纹锻材",scroll:"术式残卷",
-    fire:"火共鸣晶髓",ice:"冰共鸣晶髓",earth:"土共鸣晶髓",wind:"风共鸣晶髓",dark:"暗共鸣晶髓"};
+    fire:"火共鸣晶髓",ice:"冰共鸣晶髓",earth:"土共鸣晶髓",wind:"风共鸣晶髓",dark:"暗共鸣晶髓",light:"光共鸣晶髓"};
   // This journal uses the northern forge and its local scrolls. The same
   // recipes and quantities apply. Neither material can leak into another save.
   if(!globalThis.GrandeWorld&&globalThis.Grande?.region?.id==="north-ebisdo"){
@@ -42,6 +42,17 @@ const GrandeProgression=(()=>{
     if(alloy!==undefined)return short?"锻材":money.alloy+" × "+alloy;
     return short?Rift.elements[color]+"晶髓 · 残卷":money[color]+" × "+cores+" · "+money.scroll+" × "+scroll;
   }
+  // Both the overhead preview and the actual drops use the active hero's recipe.
+  function materialDrops(a,Rift,cfg){
+    if(!a.isBoss&&!a.leader&&!a.elite)return [];
+    const elite=a.elite?eliteMaterials(a,Rift,cfg):null;
+    const mult=a.id==="warden-32"?3:["grove-gate","keeper-23","skipper-29"].includes(a.id)?2:1;
+    const bundles=elite?.alloy!==undefined?[["metal",{alloy:elite.alloy}]]:
+      [["core",{[elite?.color??coreColor(a,Rift)]:(elite?.cores??cfg.coreDrop)*mult}],
+       ["scroll",{scroll:(elite?.scroll??cfg.lordScroll)*mult}]];
+    if(a.leader||a.isBoss)bundles.push(["metal",{alloy:cfg.metalDrop*mult}]);
+    return bundles;
+  }
   const bonusNames={breakDamage:"痛击",weakDamage:"弱点看破",orbs:"聚能产珠",magic:"同调余韵",
     poise:"摧锋",critDamage:"致命一击",recovery:"咏唱加速"};
   const bonusInfo={breakDamage:"提高击溃伤害",weakDamage:"提高弱点伤害",orbs:"提高普攻产珠率",magic:"提高魔力",
@@ -76,9 +87,13 @@ const GrandeProgression=(()=>{
     for(let i=1;i<=4;i++){
       const id=row["trait"+i],max=row["max"+i],step=row["step"+i];
       if(id==="none")continue;
-      const value=Math.min(max,+(row["start"+i]+step*positive(bank[id])).toFixed(6));
+      // The journal records successful rolls. A trait grants nothing until
+      // its first hit, which pays the activation amount instead of a step.
+      const rolls=positive(bank[id]),activation=row["start"+i];
+      const value=rolls?Math.min(max,+(activation+step*(rolls-1)).toFixed(6)):0;
       perks[id]=value;
-      traits.push({id,name:bonusNames[id],value,max,step,unit:"%",description:bonusInfo[id]+" "+value+"%。"});
+      traits.push({id,name:bonusNames[id],active:rolls>0,activation,value,max,step,unit:"%",
+        description:bonusInfo[id]+" "+value+"%。"});
     }
     return {id:row.id,row,stars,perks,traits};
   }
@@ -186,10 +201,12 @@ const GrandeProgression=(()=>{
     function gearInfo(slot){
       if(!Object.hasOwn(weapons,slot))return null;
       const w=weapons[slot],v=gear(s,slot,Grande),{row,stars,traits}=v,owned=ownsWeapon(slot);
-      const atForge=!!nearForge()&&!inCombat()&&!s.travel;
+      const atForge=!!nearForge()&&!inCombat()&&!s.travel&&s.fallenAt==null&&s.recoverUntil==null;
       const modify=costs([[row.cost,row.costQty]]);
-      modify.ready&&=atForge&&owned&&
-        (Object.values(stars).some(([a,b])=>a<b)||traits.some(t=>t.value<t.max));
+      // Each unfinished stat has one chance, independent of its remaining ranks.
+      modify.pool=Object.keys(stars).filter(k=>stars[k][0]<stars[k][1]);
+      for(const t of traits)if(t.value<t.max)modify.pool.push(t.id);
+      modify.ready&&=atForge&&owned&&!s.aim&&modify.pool.length>0;
       const sheet=ctx.sheet(slot);
       let description=row.description;
       if(row.id==="NW1"){
@@ -201,14 +218,22 @@ const GrandeProgression=(()=>{
         attack:sheet.basicDamage,breakPower:sheet.breakPower,magic:sheet.weaponMagic,
         interval:sheet.attackInterval,range:w.range};
     }
-    function modifyWeapon(slot,key){
+    function modifyWeapon(slot){
+      // Reject legacy targeted requests without charging for a different roll.
+      if(arguments.length!==1)return false;
       const info=gearInfo(slot);
-      if(!info?.modify.ready||s.aim)return false;
-      const star=Object.hasOwn(info.stars,key)?info.stars[key]:null;
-      if(star?star[0]>=star[1]:!info.traits.some(t=>t.id===key&&t.value<t.max))return false;
+      if(!info?.modify.ready)return false;
+      const {pool}=info.modify;
+      const key=pool[Math.floor(platform.random()*pool.length)];
+      const trait=info.traits.find(t=>t.id===key);
+      const previous=trait?trait.value:info.stars[key][0];
       pay(info.modify);
       const record=s.forge[info.id];
-      record[key]=positive(record[key])+1;invalidate();s.orbSerial++;save();return true;
+      record[key]=positive(record[key])+1;
+      invalidate();s.orbSerial++;save();
+      const after=gear(s,slot,Grande);
+      const value=trait?after.perks[key]:after.stars[key][0];
+      return {key,previous,value,star:!trait,activated:!!trait&&!trait.active};
     }
     function passives(id){
       const effects=[];
@@ -262,23 +287,14 @@ const GrandeProgression=(()=>{
       s.drops.push({id:source+"-"+(++serial),source,kind,home,x,z,items,imprint,age:0,spawnAt:s.time});
     }
     function scatter(m){
-      const a=m.site,cfg=f();
-      if(!a.isBoss&&!a.leader&&!a.elite)return;
+      const a=m.site,bundles=materialDrops(a,Rift,f());
+      if(!bundles.length)return;
       const i=a.unlockSkill,sk=Rift.skills[i],mark=sk&&!s.unlockedSkills[i]?sk.id:null;
-      const elite=a.elite?eliteMaterials(a,Rift,cfg):null;
-      const islandBoss=["grove-gate","keeper-23","skipper-29","warden-32"].includes(a.id);
-      const mult=a.id==="warden-32"?3:islandBoss?2:1;
-      const bundles=elite?.alloy!==undefined?[["metal",{alloy:elite.alloy}]]:
-        [["core",{[elite?.color??coreColor(a,Rift)]:(elite?.cores??cfg.coreDrop)*mult},mark],["scroll",{scroll:(elite?.scroll??cfg.lordScroll)*mult}]];
-      if(a.leader||a.isBoss){
-        const items={alloy:cfg.metalDrop*mult};
-        bundles.push(["metal",items]);
-      }
       for(let j=0;j<bundles.length;j++){
-        const [kind,items,key]=bundles[j],angle=j*2*Math.PI/bundles.length+.4;
+        const [kind,items]=bundles[j],angle=j*2*Math.PI/bundles.length+.4;
         let x=m.x+.69*Math.cos(angle),z=m.z+.69*Math.sin(angle);
         if(!Coast.walkable(x,z,true)){x=m.x;z=m.z;}
-        addDrop(a.id,kind,a.home,x,z,items,key);
+        addDrop(a.id,kind,a.home,x,z,items,kind==="core"?mark:null);
       }
     }
     function restore(list){
@@ -301,7 +317,7 @@ const GrandeProgression=(()=>{
         addDrop(site.id,d.kind,site.home,ok?d.x:site.x,ok?d.z:site.z,items,d.imprint===mark?mark:null);
       }
     }
-    function pulse(a,kind){s.relicPulse={x:a.x,z:a.z,kind,time:.8};}
+    function pulse(a,kind){s.relicPulse={x:a.x,z:a.z,sourceId:a.id,kind,time:.8};}
     function collect(d){
       if(d.age<.6||dist(d,p)>f().pickupRadius)return false;
       if(Coast.clear&&!Coast.clear(p,d))return false;
@@ -312,8 +328,9 @@ const GrandeProgression=(()=>{
         marks[d.imprint]=true;
         s.orbSerial++;
       }
-      const label=Object.entries(d.items).map(([k,v])=>money[k]+" +"+v).join("  ");
-      fx("number",d.x,d.z,{text:label,color:"#ffe399",size:15,life:1.4,lift:({core:38,metal:10,scroll:-18})[d.kind]});
+      const gains=Object.entries(d.items).map(([material,n])=>({material,value:"+"+n}));
+      const label=gains.map(g=>money[g.material]+" "+g.value).join("  ");
+      if(gains.length)fx("number",d.x,d.z,{text:label,gains,life:1.4});
       pulse(d,"pickup");
       return true;
     }
@@ -437,5 +454,5 @@ const GrandeProgression=(()=>{
       activeSkill:i=>currentCard(i),refreshDaily:()=>refreshDay()};
     return {api,snapshot,scatter,collect,step,travel,entered,reconcile,refreshDay,drawWeight,refund,onBreak,recordCast,inCombat};
   }
-  return {create,gear,card,dayKey,money,eliteLabel,grantCache,countCast};
+  return {create,gear,card,dayKey,money,eliteLabel,materialDrops,grantCache,countCast};
 })();

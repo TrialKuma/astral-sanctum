@@ -102,6 +102,7 @@
       if(!session.atlas)hud.syncDeck();
       if(!session.gmOpen||s.running||gmRedraw){
         view.render(game,session.atlas,atlas.selected,dt,story.active);
+        if(!session.atlas)input.syncAim();
         opening.present();
       }
       story.update(!hud.fallen&&session.ordinary&&!session.atlas&&!session.gmOpen,
@@ -113,7 +114,6 @@
       }
       gmRedraw=false;
       if(!session.atlas&&now>uiAt){
-        input.syncAim();
         party.render();
         hud.update(now,story.active);
         session.refreshGM();

@@ -234,6 +234,53 @@ test("拖入取消区、丢失捕获、长按均不施法，点击只施放一�
   assert.deepEqual(casts,[[1,2]]);
 });
 
+test("右键和罗盘拖动都支持俯仰，斜拖两轴同时变化，轻触仍打开地图",()=>{
+  const {canvas,map,state,controls,session}=inputFixture(),drags=[];
+  controls.view.orbit=(yaw,p,lift)=>{assert.equal(p,state.player);drags.push([yaw,lift]);};
+  const mouse={pointerType:"mouse",button:2,buttons:2,clientX:80,clientY:500};
+  canvas.fire("pointerdown",mouse);
+  canvas.fire("pointermove",{...mouse,clientY:496});
+  assert.equal(drags.length,0);
+  canvas.fire("pointermove",{...mouse,clientY:410});
+  assert.equal(drags[0][0],0);assert.ok(drags[0][1]>0);
+  canvas.fire("pointermove",{...mouse,clientX:115,clientY:421});
+  assert.ok(drags[1][0]<0&&drags[1][1]<0);
+  canvas.fire("pointermove",{...mouse,buttons:1});
+  assert.equal(drags.length,2);assert.ok(!canvas.hasPointerCapture(1));
+  const touch={pointerType:"touch",pointerId:2,clientY:80};
+  map.fire("pointerdown",touch);
+  map.fire("pointerup",{...touch,clientY:150});
+  assert.ok(drags[2][1]<0);assert.equal(drags[2][0],0);
+  assert.ok(!session.atlas);
+  map.fire("pointerdown",touch);
+  map.fire("pointerup",{...touch,clientY:82});
+  assert.ok(session.atlas);
+  map.fire("pointerdown",touch);
+  map.fire("pointermove",{...touch,clientY:200});
+  map.fire("pointerup",{...touch,clientY:200});
+  assert.equal(drags.length,3);assert.ok(session.atlas);
+});
+
+test("俯仰缓动时保持摇杆和瞄准的屏幕方向，取消施法时不重新锁定",()=>{
+  const {controls,input,state,canvas,card,bar,session}=inputFixture();
+  let scale=1;
+  controls.view.groundScale=()=>scale;
+  controls.view.moveVector=(x,z)=>({x,z:z/scale});
+  session.current().catalogue.rift.drag=(x,z,r,s)=>({x,z:z/s});
+  canvas.fire("pointerdown");
+  canvas.fire("pointermove",{clientX:84,clientY:634});
+  const z=state.manual.z;
+  bar.fire("pointerdown",{target:card,pointerId:2,clientX:240,clientY:600});
+  bar.fire("pointermove",{target:card,pointerId:2,clientX:270,clientY:570});
+  assert.equal(state.aim.z,-30);
+  scale=.5;input.syncAim();
+  assert.equal(state.manual.z,z*2);
+  assert.equal(state.aim.z,-60);assert.equal(state.aim.x,30);
+  state.aim.cancel=true;scale=.25;input.syncAim();
+  assert.equal(state.aim.z,-60);
+  input.clear();
+});
+
 test("键盘优先处理弹窗和对话，点按罗盘只在抬起时切地图",()=>{
   const {window,controls,map,session,state,casts}=inputFixture();
   controls.panels.modalOpen=true;

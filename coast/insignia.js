@@ -52,6 +52,10 @@ window.GrandeInsignia=(()=>{
     const x=(index%6)*20,y=Math.floor(index/6)*100/3;
     return `<span class="stat-icon" data-stat="${attributes[index]}" aria-hidden="true" style="background-position:${x}% ${y}%"></span>`;
   }
+  const materials=["fire","ice","wind","earth","dark","light","scroll","alloy"];
+  function material(id){
+    return materials.includes(id)?`<span class="material-icon" data-material="${id}" aria-hidden="true"></span>`:"";
+  }
   // Shock is a percentage on the skill itself. Ordinary cards show points
   // across the whole cast. Only round the final numbers presented to players.
   function skillStats(card,shock=card.shock){
@@ -84,5 +88,5 @@ window.GrandeInsignia=(()=>{
     }).replace("震荡",()=>term("shock")).replace("附魔",()=>term("enchant"));
     return body+notes.join("");
   }
-  return {crest,elementName,portrait,weapon,attribute,skillStats,skillDescription};
+  return {crest,elementName,portrait,weapon,attribute,material,skillStats,skillDescription};
 })();

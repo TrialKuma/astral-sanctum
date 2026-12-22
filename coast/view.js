@@ -42,6 +42,26 @@ function makeCurtainCamera(){
   };
 }
 
+// A signed offset keeps the original framing at zero, even when switching
+// between portrait, landscape and the close camera. The lower stop leaves
+// the top of the lens below the horizon so the ground footprint stays finite.
+function makeFieldPitch(){
+  let target=0,current=0;
+  return {
+    adjust(delta){
+      if(Number.isFinite(delta))target=Math.max(-1,Math.min(1,target+delta));
+    },
+    degrees(dt,normal,close,room,panorama){
+      current+=(target-current)*(1-Math.exp(-dt*23));
+      if(Math.abs(target-current)<.0001)current=target;
+      const low=20-4*close+6*room,high=56-7*close;
+      // Ease the tilt back toward the authored reveal only while the entire
+      // hall is framed. Leaving it restores the player's own angle.
+      return normal+Math.abs(current)*((current<0?low:high)-normal)*(1-.7*panorama);
+    }
+  };
+}
+
 async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,assets,spawnPoint){
   const T=window.RiftFileThree,platform=CoastPlatform.browser;
   const world=globalThis.GrandeWorld;
@@ -765,9 +785,13 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   // Play is viewed obliquely so that the street facades have a visible return.
   // Keep one basis for the camera, movement, aiming and route indicator.
   let yaw=bookView?-134*Math.PI/180:visit?.startsWith?.("meridian")?0:(window.Grande?.plan?.yaw??Math.PI/12),cs=Math.cos(yaw),sn=Math.sin(yaw);
-  function orbit(delta,p){
-    if(!delta||!Number.isFinite(delta))return;
+  const pitch=makeFieldPitch();
+  function orbit(delta,p,lift=0){
+    if(!Number.isFinite(delta)||!Number.isFinite(lift)||(!delta&&!lift))return;
     if(venue?.turn(delta))return;
+    pitch.adjust(lift);
+    dirty=true;
+    if(!delta)return;
     yaw=(yaw+delta)%(Math.PI*2);
     cs=Math.cos(yaw);sn=Math.sin(yaw);
     // Rotate the existing lead as well as the eye. The runner then stays
@@ -777,7 +801,6 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       focus.x=p.x+x*c+z*s;
       focus.z=p.z+z*c-x*s;
     }
-    dirty=true;
   }
   let frozen=null,groundRatio=.6,lastCityVersion=0,roomBlend=0;
   let firstPass=true;
@@ -800,6 +823,15 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   }
   let shakeEnabled=true;
   const streetClip=new T.Frustum(),streetSphere=new T.Sphere();
+  // When the eye is low, the back edge of the view can reach several
+  // streets ahead. A symmetric box of that length also contains everything
+  // behind the runner. Measure how far an object is outside the real planes.
+  function outsideStreet(x,y,z){
+    const point=streetSphere.center.set(x,y,z);
+    let gap=0;
+    for(const plane of streetClip.planes)gap=Math.max(gap,-plane.distanceToPoint(point));
+    return gap;
+  }
   const hideBounds=globalThis.CoastDelivery?.catalog?.hideBounds;
   // A creature may turn during the opening. Use a cylinder enclosing every
   // facing of the baked mesh, with room for idle motion at the screen edge.
@@ -926,7 +958,8 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     // Frame an equal span at the focus plane. Actual perspective lets roofs
     // recede in play, while the surveyed map keeps a constant metre scale.
     camera=atlas?mapCamera:playCamera;
-    let tilt=T.MathUtils.degToRad(T.MathUtils.lerp(tall?36:35,26,close));
+    const basePitch=T.MathUtils.lerp(tall?36:35,26,close);
+    let tilt=atlas?Math.asin(chartSlope):T.MathUtils.degToRad(pitch.degrees(dt,basePitch,close,roomBlend,overlook));
     const fov=T.MathUtils.lerp(tall?20:17,23,close);
     let tangent=Math.tan(T.MathUtils.degToRad(fov*.5));
     let distance=cameraHeight*.5/tangent;
@@ -954,7 +987,11 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     }
     const snap=atlas||lastMode!==atlas||focus.distanceToSquared(desired)>25*25;
     if(snap)focus.copy(desired);else focus.lerp(desired,1-Math.exp(-dt*9));
-    let reach=distance*Math.cos(tilt),eyeHeight=distance*Math.sin(tilt);
+    // Pivot at the runner, not at the lead point down the street. Rotating
+    // the lead vector as well keeps the same screen position at either stop.
+    const delta=tilt-T.MathUtils.degToRad(basePitch);
+    let reach=distance*Math.cos(tilt)+lead*(1-Math.cos(delta));
+    let eyeHeight=distance*Math.sin(tilt)-lead*Math.sin(delta);
     const bank=atlas?null:area?area.landscape?.cameraBank:game.zone()==="port"?curtain?.cameraBank:null;
     const fitted=waterCamera(bank,focus,sn,cs,lead,reach,eyeHeight,tilt,tangent,dt,snap);
     if(fitted){
@@ -966,20 +1003,21 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     // The far edge of a perspective ground footprint is wider than the near
     // edge. Give the streamers the full frustum, including uphill approaches.
     const spread=atlas?1:1/(1-tangent/Math.tan(tilt));
-    const span=fitted?2*eyeHeight*tangent/Math.sin(tilt):cameraHeight;
+    const shifted=!atlas&&(delta!==0||fitted);
+    const aimShift=shifted?reach-eyeHeight/Math.tan(tilt):0;
+    const span=shifted?2*eyeHeight*tangent/Math.sin(tilt):cameraHeight;
     const widthAtBack=span*aspect*.5*spread;
-    const depthAtBack=span*.5*spread/(atlas?chartSlope:Math.sin(tilt));
+    const depthAtBack=span*.5*spread/(atlas?chartSlope:Math.sin(tilt))+Math.abs(aimShift);
     const halfWidth=atlas?widthAtBack:Math.abs(cs)*widthAtBack+Math.abs(sn)*depthAtBack;
     const halfDepth=atlas?depthAtBack:Math.abs(cs)*depthAtBack+Math.abs(sn)*widthAtBack;
     const shake=!shakeEnabled||atlas||s.aim?0:Math.min(.25,s.shake)*cameraHeight/height*26;
     const shakeX=Math.sin(s.time*114)*shake,shakeZ=Math.cos(s.time*79)*shake*.62;
     camera.position.set(focus.x+camOffset[0]+shakeX,focus.y+camOffset[1],focus.z+camOffset[2]+shakeZ);
-    const aimShift=fitted?reach-eyeHeight/Math.tan(tilt):0;
     camera.lookAt(focus.x+shakeX+aimShift*sn,focus.y,focus.z+shakeZ+aimShift*cs);camera.updateMatrixWorld();
     if(!atlas){
       const eye=camera.position,alt=eye.y-surfaceAt(p.x,p.z);
       const depth=alt*Math.sin(tilt)+((eye.x-p.x)*sn+(eye.z-p.z)*cs)*Math.cos(tilt);
-      groundRatio=T.MathUtils.clamp(alt/depth,.35,1);
+      groundRatio=T.MathUtils.clamp(alt/depth,.2,1);
     }
     const looking=venue?.compose(s,atlas,camera,aspect);
     if(looking)hero.visible=false;
@@ -1004,15 +1042,17 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     flora?.(focus,atlas,halfWidth,halfDepth);
     if(quay)quay.visible=!atlas;
     chartScenery.visible=atlas;
+    const adapt=globalThis.CoastDelivery?.catalog,lowEye=!atlas&&delta<0;
+    if((adapt||lowEye)&&!atlas)streetClip.setFromProjectionMatrix(cityMatrix.multiplyMatrices(
+      camera.projectionMatrix,camera.matrixWorldInverse));
     for(const tile of tiles.values()){
-      const visible=atlas?!tile.closeOnly:inView(tile.x,tile.z);
+      // A tile is 22 m square. Leave space for its trees and their shadows.
+      const visible=atlas?!tile.closeOnly:inView(tile.x,tile.z)&&
+        (!lowEye||outsideStreet(tile.x,surfaceAt(tile.x,tile.z)+3,tile.z)<30);
       if(visible&&!tile.group)materializeTile(tile);
       if(tile.group)tile.group.visible=visible;
     }
     for(const o of guides)o.visible=!atlas&&inView(o.position.x,o.position.z);
-    const adapt=globalThis.CoastDelivery?.catalog;
-    if(adapt&&!atlas)streetClip.setFromProjectionMatrix(cityMatrix.multiplyMatrices(
-      camera.projectionMatrix,camera.matrixWorldInverse));
     for(const {o,r,h} of landmarks){
       o.visible=atlas||inView(o.position.x,o.position.z);
       if(!o.visible)continue;
@@ -1118,13 +1158,15 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       let o=creatures[j];
       const pad=3*m.site.size;
       const dx=Math.abs(m.x-focus.x)-halfWidth,dz=m.z-focus.z;
-      if(!o&&!atlas&&dx<40&&Math.abs(dz)<halfDepth+40&&!m.site.resource&&!m.site.regionSite){
+      const nearBox=dx<40&&Math.abs(dz)<halfDepth+40;
+      const gap=lowEye&&nearBox?outsideStreet(m.x,surfaceAt(m.x,m.z)+pad*.65,m.z)-pad*1.5:-Infinity;
+      if(!o&&!atlas&&nearBox&&gap<28&&!m.site.resource&&!m.site.regionSite){
         TideFauna.warm(skinKey(m.site));
       }
-      if(!o&&(atlas||dx>=Math.max(pad,18)||Math.abs(dz)>=halfDepth+Math.max(2*pad,18)))continue;
+      if(!o&&(atlas||gap>=18||dx>=Math.max(pad,18)||Math.abs(dz)>=halfDepth+Math.max(2*pad,18)))continue;
       const falling=m.dead&&m.fall!=null&&t-m.fall<.38;
       if(m.site.regionSite&&stream&&!stream.ready(m.site.home))continue;
-      if(!atlas&&dx<pad&&dz> -halfDepth-pad&&dz<halfDepth+pad*2&&(game.available(m)||falling)){
+      if(!atlas&&gap<6&&dx<pad&&dz> -halfDepth-pad&&dz<halfDepth+pad*2&&(game.available(m)||falling)){
         if(!o)o=creatures[j]=spawn(m.site);
         if(!o.parent)scene.add(o);
         const survey=world?.get(m.site.home)||region;
@@ -1161,7 +1203,7 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
         }
       }else if(o?.parent)scene.remove(o);
       else if(!atlas&&!o&&game.available(m)){
-        const range=Math.max(dx,Math.abs(dz)-halfDepth);
+        const range=Math.max(dx,Math.abs(dz)-halfDepth,gap);
         if(range<18&&range<nextRange){nextRange=range;nextSpawn=j;spawnSite=m.site;}
       }
     }

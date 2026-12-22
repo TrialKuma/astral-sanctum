@@ -1,13 +1,35 @@
 "use strict";
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
 const root=path.join(__dirname,"..");
+test("镜头保留原始角度、俯仰有界、遇到限位后可以立刻反向，缓动与帧率无关",()=>{
+  const source=require("node:fs").readFileSync(path.join(root,"coast/view.js"),"utf8");
+  const create=require("node:vm").runInNewContext(source+"\nmakeFieldPitch");
+  for(const [normal,close,low,high] of [[35,0,20,56],[36,0,20,56],[26,1,16,49]]){
+    const pitch=create(),frame=(dt,room=0,front=0)=>pitch.degrees(dt,normal,close,room,front);
+    assert.equal(frame(0),normal);
+    pitch.adjust(-100);assert.equal(frame(1),low);
+    pitch.adjust(.05);assert.ok(frame(1/60)>low);
+    pitch.adjust(-1);assert.equal(frame(1,1),low+6);
+    assert.ok(frame(1,0,1)>low);
+    pitch.adjust(100);assert.equal(frame(1),high);
+    pitch.adjust(NaN);assert.equal(frame(1),high);
+  }
+  const run=hz=>{
+    const p=create();p.adjust(-1);let angle;
+    for(let i=0;i<hz/10;i++)angle=p.degrees(1/hz,36,0,0,0);
+    return angle;
+  };
+  assert.ok(Math.abs(run(30)-run(120))<1e-8);
+});
+
 function checkCurtainCamera(r){
   const source=require("node:fs").readFileSync(path.join(root,"coast/view.js"),"utf8");
   const fit=require("node:vm").runInNewContext(source+"\nmakeCurtainCamera()");
   const bank=r.landscape.cameraBank;
   assert.ok(bank.length>400);
   for(const [x,z] of [[-39.4,-116],[8,-106],[168,-136],[183.7,-80.5],[-163.8,-54.6]]){
-    for(const [reach,lead,deg,fov] of [[80,4.5,36,20],[54,2,35,17],[16,2,26,23]]){
+    for(const [reach,lead,deg,fov] of [[80,4.5,36,20],[54,2,35,17],[16,2,26,23],
+      [119,5.2,20,20],[71,5.2,56,20],[29,2,16,23],[20,2,49,23]]){
       const tilt=deg*Math.PI/180,rise=reach*Math.tan(tilt),tangent=Math.tan(fov*Math.PI/360);
       const screenY=(run,h,angle,lens)=>Math.tan(Math.atan2(h,run)-angle)/lens;
       const original=screenY(reach-lead,rise,tilt,tangent);

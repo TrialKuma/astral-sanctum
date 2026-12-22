@@ -161,7 +161,7 @@ const GrandeTablesLab=(()=>{
         style.onload=resolve;style.onerror=()=>reject(Error("无法载入配表样式"));
         document.head.append(style);
       });
-      const script=src=>CoastPlatform.browser.assets.script("./coast/"+src+".js?v=1",{timeout:15000});
+      const script=src=>CoastPlatform.browser.assets.script("./coast/"+src+".js?v=2",{timeout:15000});
       const js=script("config/table-sheet").then(()=>script("table-grid"));
       resources=Promise.all([css,js]).catch(e=>{style.remove();resources=null;throw e;});
       return resources;

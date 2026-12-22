@@ -7,7 +7,7 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,target,s
   const {player:p,story,defeated:d}=s;
   const heads=new Map(s.mobs.filter(m=>!m.member).map(m=>[m.site.id,m]));
   const sentries=s.mobs.filter(m=>m.site.hazard);
-  let previous=null,receipt=null,tip=null,quietUntil=0,resistedUntil=0,nextUpgradeCheck=0;
+  let previous=null,receipt=null,tip=null,quietUntil=0,resistedUntil=0,nextUpgradeCheck=0,nextForgeCheck=0;
   const near=(m,r)=>!!m&&!m.dead&&dist(p,m)<=r;
   function hit(m,action,result,broken,basic){
     if(basic||m.site.resource||m.practice||!result.damage)return;
@@ -211,8 +211,11 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,target,s
       return local("wet","共鸣","冰、暗术式更强");
     if(!story["tip-rest"]&&p.hp<stats().maxHp*.45&&s.time>s.dangerUntil&&!s.mobs.some(m=>m.aggressive&&!m.dead))
       return local("rest","休整","回营地罗盘回血");
-    if(!story["tip-forge"]&&s.materials.alloy>0&&session.career.api.nearForge())
-      return local("forge","锻造","用锻材改造武器","forge");
+    if(!story["tip-forge"]&&s.time>=nextForgeCheck){
+      nextForgeCheck=s.time+.5;
+      if(session.career.api.nearForge()&&session.career.api.gearInfo(s.weapon)?.modify.ready)
+        return local("forge","锻造","随机强化一项武器属性","forge");
+    }
     if(!story["tip-beacon"]&&s.relicPulse?.kind==="activate"&&s.relicPulse.time>0&&s.time>8)
       return local("beacon","信标","脱战后可传送回来");
     if(!story["tip-aim"]&&s.deck.length>=2&&near(m,18)&&!m.aggressive)

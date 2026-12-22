@@ -53,6 +53,23 @@ function field(){
   const run=(pt=end)=>{end=pt;hud.field(game);return layer.children.find(e=>e.dataset.mob==="stag"&&!e.removed);};
   return {c,game,run,m,bearing,layer,ui};
 }
+test("首领属性与三项材料同时保留，切换角色配方和热改表后奖品同步更新",()=>{
+  const {c,game,m,run}=field();
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../coast/progression.js"),"utf8"),c);
+  const formulas={metalDrop:1,coreDrop:2,lordScroll:1};
+  m.site.leader=true;
+  game.catalogue={rift:{skills:[],palette:["fire"]},campaign:{tables:{formulas}}};
+  const label=()=>run().children[0];
+  const row=label(),materials=()=>label().children.at(-1).innerHTML;
+  assert.match(row.innerHTML,/data-stat="attack"/);
+  assert.match(materials(),/data-material="fire".*data-material="scroll".*data-material="alloy"/);
+  game.hero="ric";game.catalogue.rift.palette=["dark"];
+  assert.match(materials(),/data-material="dark"/);
+  game.reward=()=>({qty:0});
+  assert.match(materials(),/×2/);
+  game.catalogue.campaign.tables.formulas={...formulas,coreDrop:7};
+  assert.match(materials(),/×7/);
+});
 test("敌人或物件经过普攻和翻滚按钮时，两枚按钮都保持可见",()=>{
   const {run,m,ui}=field();
   const dim=key=>ui[key].classes.has("over-enemy");

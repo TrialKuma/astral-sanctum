@@ -6,7 +6,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
   const roman=["Ⅰ","Ⅱ","Ⅲ","Ⅳ"];
   const starTypes={crit:"暴击",defense:"防御",speed:"迅捷"};
   const traits={breakDamage:"击溃伤害",weakDamage:"弱点伤害",orbs:"普攻产珠率",magic:"魔力",
-    poise:"击溃力",critDamage:"暴击伤害",recovery:"施法后摇"};
+    poise:"击溃力强化",critDamage:"暴击伤害",recovery:"施法后摇"};
   const icon=GrandeInsignia;
   const html=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
   const num=v=>Number.isFinite(v)?String(Math.round(v)):"—";
@@ -19,7 +19,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
   const focusY={N01:13,N02:13,N03:8,N04:15,N05:20,N06:28,N07:41,
     R01:6,R02:35,R03:13,R04:22,R05:25,R06:23,H01:9,H02:15,H03:24,H04:13};
   let profile=Grande.hero,name=Grande.title,weapon=Grande.primary;
-  let tab,slot,card,modKey,focusBefore,toastTimer,learnTimer;
+  let tab,slot,card,lastRoll,focusBefore,toastTimer,learnTimer;
   const editButton=dialog.querySelector('[data-act="edit-deck"]');
   let editing=false,selectedSlot=null,replacement=null;
 
@@ -75,8 +75,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
   const section=(title,aside="")=>`<h3 class="bp-subhead"><span>${title}</span>${aside}</h3>`;
   const metric=(label,value,key=label)=>`<div><dt>${icon.attribute(key)}${html(label)}</dt><dd>${value}</dd></div>`;
   const costList=costs=>`<div class="bp-materials">${costs.map(c=>{
-    const picture=c.id==="scroll"?"scroll":Object.hasOwn(Rift.colors,c.id)?"core":"metal";
-    return `<span><img src="./coast/assets/collection/${picture}.webp" alt="">${html(c.name)}
+    return `<span>${icon.material(c.id)}${html(c.name)}
       <b class="${c.have<c.need?"lacking":""}">${num(c.have)}</b> / ${num(c.need)}</span>`;
   }).join("")}</div>`;
   const tone=i=>Rift.colors[Rift.skills[i].elements?.[0]]||"#efdca3";
@@ -367,7 +366,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
       ${forge?`<div class="bp-bench">${illustration(`./coast/assets/collection/${profile}-${weapon}.webp`)}</div>`:illustration(portrait)}
       ${forge?"":`<a class="bp-model" target="_blank" rel="noopener" href="${html(Grande.pageLink("atelier"))}&amp;gear=${weapon}">近览 ↗</a>`}
       <div class="bp-platform">
-        ${forge?"":`<div class="bp-person">
+        ${forge?forgeTitle(forge):`<div class="bp-person">
           <h3>${html(name)}</h3>
           <button type="button" data-act="heroes" aria-controls="hero-view" aria-haspopup="dialog">切换角色</button>
         </div>`}
@@ -391,52 +390,55 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
       </section>`;
   }
 
-  function options(info){
-    const stars=Object.entries(starTypes).map(([id,label])=>{
-      const [value,max]=info.stars[id];
-      return {id,name:label,value,max,step:1,star:true};
-    });
-    return [...stars,...info.traits];
+  const effectName=id=>starTypes[id]||traits[id];
+  const amount=(id,value)=>starTypes[id]?value+"★":(id==="recovery"?"−":"+")+value+"%";
+  function forgeTitle(info){
+    let result="";
+    if(lastRoll){
+      const {key,activated,previous,value}=lastRoll;
+      result=effectName(key)+" "+(activated?"激活 ":amount(key,previous)+" → ")+amount(key,value);
+    }
+    return `<div class="bp-forge-title">
+      <h3>${html(info.name)}</h3>
+      <p role="status" class="bp-roll-result">${html(result)}</p>
+    </div>`;
   }
   function smith(g){
-    const info=g.gearInfo(weapon),choices=options(info);
-    const current=choices.find(o=>o.id===modKey)||choices.find(o=>o.value<o.max)||choices[0];
-    modKey=current.id;
-    const item=o=>{
-      const selected=o.id===modKey;
-      const maxed=o.value>=o.max;
-      const value=o.star?`<b class="bp-stars" aria-label="${num(o.value)} 星，最高 ${num(o.max)} 星">${
-        o.max>0&&o.max<=6?"★".repeat(o.value)+`<i>${"★".repeat(o.max-o.value)}</i>`:num(o.value)+" ★"}</b>`:
-        `<b>${num(o.value)}${html(o.unit)}</b>`;
-      return `<button data-mod="${html(o.id)}" aria-pressed="${selected}" class="${o.star?"bp-star-row":"bp-trait"}">
-        <span>${icon.attribute(o.star?o.name:traits[o.id])}${html(o.name)}</span>${value}
-        ${maxed?'<small aria-label="已满">✓</small>':""}</button>`;
-    };
-    const {atForge}=info,stage=info.modify;
-    const full=current.value>=current.max;
-    const ready=atForge&&stage.ready&&!full;
-    const label=!atForge?(g.inCombat?.()?"脱战后锻造":"需在营地锻造"):full?"已满级":!ready?"材料不足":"改造";
-    const value=num(Math.min(current.value+current.step,current.max));
-    const next=current.star?html(current.name)+" "+value+" ★":
-      html(traits[current.id]||current.name)+" "+(current.id==="recovery"?"−":"+")+value+html(current.unit);
-    const preview=`<p class="bp-next">${full?"当前":"改造后"} <b>${next}</b></p>`;
-    return `${studio(g,true)}
+    const info=g.gearInfo(weapon),stage=info.modify;
+    const full=!stage.pool.length;
+    const label=full?"强化已满":!info.atForge?(g.inCombat?.()?"脱战后锻造":"需在营地锻造"):!stage.ready?"材料不足":"随机强化";
+    const hit=id=>lastRoll?.key===id?" is-hit":"";
+    const stars=Object.entries(starTypes).map(([id,name])=>{
+      const [value,max]=info.stars[id];
+      const dots=max>0&&max<=6?"★".repeat(value)+`<i>${"★".repeat(max-value)}</i>`:value+" / "+max+" ★";
+      return `<div class="bp-star-row${hit(id)}" data-stat="${id}">
+        <span>${icon.attribute(name)}${name}</span>
+        <b class="bp-stars" aria-label="${value} 星，最高 ${max} 星">${dots}</b></div>`;
+    });
+    const effects=info.traits.map(t=>{
+      const {id,active,value,max,step,activation}=t,done=value>=max;
+      const detail=active?"每次 "+amount(id,step):"激活 "+amount(id,activation);
+      return `<div class="bp-trait${hit(id)}" data-stat="${id}" data-active="${active}">
+        <span>${icon.attribute(traits[id])}${traits[id]}</span>
+        ${active?`<b>${amount(id,value)}</b>`:`<span aria-label="未激活">${lock}</span>`}
+        <small>${done?"已满级":detail+(max===activation?"":`<span>上限 ${amount(id,max)}</span>`)}</small>
+      </div>`;
+    });
+    return `${studio(g,info)}
       <section class="bp-pane bp-smith" data-scroll="detail">
-        <div class="bp-arm-name"><h3>${html(info.name)}</h3></div>
-        <p class="bp-sentence">${html(info.description)}</p>
         <div class="bp-gains">
-          <div class="bp-star-list">${choices.filter(o=>o.star).map(item).join("")}</div>
-          ${info.traits.length?section("专属词条")+`<div class="bp-traits">${info.traits.map(item).join("")}</div>`:""}
+          <div class="bp-star-list">${stars.join("")}</div>
+          ${effects.length?section("武器特效")+`<div class="bp-traits">${effects.join("")}</div>`:""}
         </div>
         <div class="bp-smith-foot">
-          ${preview}${full?"":costList(stage.costs)}
-          ${action("modify",label,!ready)}
+          ${full?"":costList(stage.costs)}
+          ${action("modify",label,!stage.ready)}
         </div>
       </section>`;
   }
 
   function focusKey(el){
-    const keys=["act","deckSlot","card","quick","mod","extra"];
+    const keys=["act","deckSlot","card","quick","extra"];
     const key=el&&keys.find(k=>el.dataset[k]!=null);
     return key&&[key,el.dataset[key]];
   }
@@ -495,7 +497,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
         art.src="./coast/assets/collection/"+name+".webp";
       }
     }
-    modKey=null;
+    lastRoll=null;
     slot=Math.max(0,Math.min(at,s.deck.length,s.slots-1));
     card=Rift.order.includes(picked)?picked:s.deck[slot]??s.deck[0]??Rift.starter;
     if(Rift.order.includes(picked)&&s.deck.includes(card))slot=s.deck.indexOf(card);
@@ -567,7 +569,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
     if(q.buildTab){
       const next=q.buildTab;
       if(tab===next)return;
-      tab=next;modKey=null;editing=false;resetSelection();
+      tab=next;lastRoll=null;editing=false;resetSelection();
       toast.classList.remove("visible");
       render(true);
       return;
@@ -594,8 +596,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
       }
       return;
     }
-    if(q.mod!=null||q.deckSlot!=null||q.card!=null)toast.classList.remove("visible");
-    if(q.mod!=null)modKey=q.mod;
+    if(q.deckSlot!=null||q.card!=null)toast.classList.remove("visible");
     if(q.deckSlot!=null){
       const n=+q.deckSlot;
       if(n>=s.slots){tell(`习得 ${n+1} 张术式后开启`);return;}
@@ -623,7 +624,8 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
         }
         break;
       case "modify":
-        if(g.modifyWeapon(weapon,modKey)){feedback("改造完成");return;}
+        lastRoll=g.modifyWeapon(weapon);
+        if(lastRoll){feedback();return;}
         break;
       case "fit":
         if(s.deck[slot]===card){

@@ -7,6 +7,25 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
   world.name="引路信标 · 营火与战利品";scene.add(world);
   const fx=makeLightBatch(), mint=[.30,.96,.93], gold=[1,.70,.22], warm=[1,.29,.07];
   const pale=[1,.90,.57], jade=[.75,1,.95], violet=[.82,.52,1], coral=[1,.52,.32], ink=[.08,.043,.02];
+  // FX use display colours. The scan uses a linear approximation of the
+  // same swatch. The fourth channel selects stone (+1), metal (-1) or
+  // unchanged artwork (0). All instances share the same shader program.
+  const plain={light:gold,edge:pale,paint:{value:new T.Vector4(0,0,0,0)}};
+  function finish(r,g,b,mode=1){
+    return {light:[r,g,b],edge:[.48+.52*r,.48+.52*g,.48+.52*b],
+      paint:{value:new T.Vector4(r*r,g*g,b*b,mode)}};
+  }
+  const cores={fire:finish(1,.19,.10),ice:finish(.12,.68,1),wind:finish(.08,.95,.53),
+    earth:finish(.81,.405,.185),dark:finish(.65,.28,1),light:finish(.91,.88,.77)};
+  const paper=finish(1,.78,.40,0),steel=finish(.79,.89,1,-1);
+  function dropFinish(d){
+    if(d.kind==="metal")return steel;
+    if(d.kind==="scroll")return paper;
+    if(d.kind==="core"&&d.items){
+      for(const id in d.items)if(Object.hasOwn(cores,id)&&d.items[id]>0)return cores[id];
+    }
+    return plain;
+  }
   const {sin,cos,PI,min,max,abs}=Math;
   const clamp=x=>max(0,min(1,x));
   const landmarks=[],eventSlots=[];
@@ -56,15 +75,16 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
     model.castShadow=model.receiveShadow=fixed;
     // If the player walks behind a relay, fade the casing with its glow.
     mat.transparent=fixed;
-    shade(mat,relay);
+    shade(mat,relay,slot.finish);
     world.add(model);
     return model;
   }
 
-  function shade(mat,relay){
+  function shade(mat,relay,finish=plain){
     mat.onBeforeCompile=shader=>{
       shader.uniforms.relay=relay;
-      shader.fragmentShader="uniform vec3 relay;\n"+shader.fragmentShader.replace("#include <emissivemap_fragment>",`
+      shader.uniforms.dropPaint=finish.paint;
+      shader.fragmentShader="uniform vec3 relay;\nuniform vec4 dropPaint;\n"+shader.fragmentShader.replace("#include <emissivemap_fragment>",`
         #include <emissivemap_fragment>
         vec3 paint = diffuseColor.rgb;
         if(relay.y >= 0.) {
@@ -76,7 +96,18 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
           float cinder = smoothstep(.4,.85,paint.r)*smoothstep(.2,.54,paint.r-paint.g)*(1.-smoothstep(.02,.13,paint.b));
           totalEmissiveRadiance += vec3(1.,.26,.02)*cinder*relay.z;
         }
-        if(relay.z < 0.) {
+        if(dropPaint.w > 0.) {
+          // Reuse the amber scan's facets and highlights under the new hue.
+          float facet = max(1.-smoothstep(.024,.16,paint.b/max(.015,paint.r)),
+            smoothstep(.45,.85,paint.r)*smoothstep(.08,.32,paint.g));
+          vec3 stone = dropPaint.rgb*(.085+.43*paint.r+.95*paint.g)+.35*paint.g*paint.g;
+          paint = mix(paint,stone,facet);
+          diffuseColor.rgb = paint;
+          totalEmissiveRadiance += .42*stone*facet*(-relay.z);
+        }else if(dropPaint.w < 0.) {
+          paint = dropPaint.rgb * dot(paint,vec3(.82,.66,.24));
+          diffuseColor.rgb = paint;
+        }else if(relay.z < 0.) {
           float amber = smoothstep(.10,.75,paint.r)*(1.-smoothstep(.055,.33,paint.b));
           totalEmissiveRadiance += vec3(.76,.31,.036)*amber*(-relay.z);
         }
@@ -145,6 +176,7 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
 
   function dropped(d,slot,state){
     const {x,z}=d,t=state.time,base=slot.base??=ground(x,z),{y}=base,m=instance(slot);
+    const {light,edge}=slot.finish;
     const f=clamp((d.age??1)/.43), k=slot.phase+t*2.8;
     const core=slot.kind==="core",metal=slot.kind==="metal";
     const lift=.19+f*(core?.60:metal?.72:.43)+sin(f*PI)*.71+sin(k)*.08;
@@ -157,15 +189,17 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
       slot.relay.value.set(.55+.13*sin(k),-1,core?-.9-.25*sin(k):0);
     }
     fx.add(0,x,y+.054,z,.62,.43,ink,.48,0,0,base);
-    fx.add(5,x,y+.077,z,.61,.61,gold,.39+.09*sin(k),0,t,base);
-    fx.add(2,x,y+1.38,z,.50,1.87,gold,.56+.11*sin(k));
-    fx.add(3,x,y+lift,z,1.07,1.14,gold,.31+.06*sin(k));
+    fx.add(5,x,y+.077,z,.61,.61,light,.39+.09*sin(k),0,t,base);
+    fx.add(2,x,y+1.38,z,.50,1.87,light,.56+.11*sin(k));
+    fx.add(3,x,y+lift,z,1.07,1.14,light,.31+.06*sin(k));
     for(let j=0;j<(full?5:3);j++){
       const a=k*.67+j*3.49, r=.43+.14*sin(a),w=(j*.41+t*.61)%1;
-      fx.add(4,x+r*cos(a),y+.11+1.49*w,z+r*sin(a),.11,.18,pale,sin(w*PI)*.86,.11);
+      fx.add(4,x+r*cos(a),y+.11+1.49*w,z+r*sin(a),.11,.18,edge,sin(w*PI)*.86,.11);
     }
   }
 
+  // The pulse lasts longer than the mesh that flies to the player's hand.
+  let pickupPulse,pickupFinish=plain;
   function pickupAndTravel(state){
     const p=state.player,t=state.time,travel=state.travel,pulse=state.relicPulse;
     if(travel){
@@ -180,7 +214,11 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
     if(!pulse||pulse.time<=0)return;
     const {x,z}=pulse,base=ground(x,z),{y}=base,f=clamp(1-pulse.time/.8);
     const pickup=pulse.kind==="pickup",activated=pulse.kind==="activate";
-    const tint=pickup?gold:mint,edge=pickup?pale:jade;
+    if(pickup&&pulse!==pickupPulse){
+      pickupPulse=pulse;
+      pickupFinish=items.get(pulse.sourceId)?.finish||plain;
+    }
+    const tint=pickup?pickupFinish.light:mint,edge=pickup?pickupFinish.edge:jade;
     const radius=(pickup?1.32:2.83)*(1-(1-f)**3)+.22;
     fx.add(5,x,y+.095,z,radius,radius,tint,1-f,0,t,base);
     fx.add(3,x,y+1,z,radius*.93,radius*1.1,tint,.38*(1-f));
@@ -213,7 +251,7 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
     m.scale.copy(models.get(slot.kind).scale).multiplyScalar(r*(1-f));
     m.rotation.y=angle+f*2.2;
     slot.relay.value.x=.65+arc;
-    fx.add(3,x,y,z,.71,.75,pale,.48*arc);
+    fx.add(3,x,y,z,.71,.75,slot.finish.edge,.48*arc);
     return true;
   }
 
@@ -273,7 +311,7 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
       let slot=items.get(d.id);
       if(!slot||slot.pickup||slot.x!==d.x||slot.z!==d.z||slot.kind!==d.kind){
         slot?.model?.removeFromParent();slot?.model?.material.dispose();
-        slot={x:d.x,z:d.z,phase:d.x*1.83+d.z*.92,kind:d.kind,home:d.home};
+        slot={x:d.x,z:d.z,phase:d.x*1.83+d.z*.92,kind:d.kind,home:d.home,finish:dropFinish(d)};
         items.set(d.id,slot);
       }
       slot.found=true;dropped(d,slot,state);
