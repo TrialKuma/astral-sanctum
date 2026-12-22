@@ -1,6 +1,6 @@
 const {test}=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
-const source=fs.readFileSync(path.join(__dirname,"../coast/shore.js"),"utf8");
+const source=["insignia","shore"].map(name=>fs.readFileSync(path.join(__dirname,"../coast/"+name+".js"),"utf8")).join("\n");
 const p={x:0,z:0,hp:100};
 function field(){
   // A CSS-pixel field with deliberately overlapping hero, controller and NPC
@@ -39,7 +39,7 @@ function field(){
   by("show-map").bounds={left:274,top:12,width:106,height:106};
   by("resonate-use").hidden=by("bearing").hidden=true;
   by("bearing").bounds={left:4,top:95,width:158,height:28};
-  const c={window:{GrandeInsignia:{crest(){},attribute(key){return key;}}},document:{getElementById:by,createElement:()=>new Part()},
+  const c={window:{},document:{getElementById:by,createElement:()=>new Part()},
     performance:{now:()=>2500},Coast:{waypoints:[],resources:{}},Rift:{order:[],skills:[],affinity:()=>1,elements:{}},
     CoastBalance:{live:{combat:{breakTime:6.5},growth:{salt:1}}}};
   vm.createContext(c);vm.runInContext(source,c);
@@ -169,7 +169,7 @@ test("物件开始扣血、与敌人重合或走过角色身边时，不卸载�
   const pin=run({x:96,y:301});assert.ok(pin.classes.has("protected"));
   const current=()=>layer.children.find(v=>v.dataset.mob==="crate"&&!v.removed);
   const node=current(),reward=node.children[0];
-  assert.match(reward.innerHTML,/attack\+1/);
+  assert.match(reward.innerHTML,/data-stat="attack"[^>]*><\/span>\+1/);
   for(const [hp,x,y] of [[210,195,361],[193,196,361],[66,195,458],[63,341,594],[8,96,301]]){
     crate.hp=hp;run({x,y});
     assert.equal(current(),node);

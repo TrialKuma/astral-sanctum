@@ -64,6 +64,7 @@
 .gm-target-select { display: flex; margin-bottom: 7px; }
 .gm-target-select select { max-width: 100%; }
 #gm-quantity { width: 68px; }
+#gm-orb-tools .sigil { width: 16px; vertical-align: -3px; margin-right: 5px; }
 .gm-command-row [data-orb=fire] { border-color: #bc8d68; color: #7a4826; }
 .gm-command-row [data-orb=ice] { border-color: #8eafb8; color: #2f6375; }
 .gm-command-row [data-orb=wind] { border-color: #8cae89; color: #42643c; }

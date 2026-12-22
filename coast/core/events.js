@@ -4,7 +4,7 @@
 // when a permanent perk is earned, without giving this system ownership of it.
 function createCoastEvents({
   session,state,atlas:world,resetMob,obtainOrb,draw,incapacitated,news,fx,grantBag,
-  gainLabel,pushBanner,invalidate,save,calcOrbCapacity,dist
+  gainStats,pushBanner,invalidate,save,calcOrbCapacity,dist
 }){
   const {worldEvents,eventPerks,mobs,player:p}=state;
   const worldEventMap=new Map((Coast.worldEvents||[]).map(e=>[e.id,e]));
@@ -86,10 +86,11 @@ function createCoastEvents({
       fx("ring",ev.x,ev.z,{color:"#d896ff",radius:3.6,life:.65});
       if(!worldEvents[id]){
         worldEvents[id]=true;
+        const gains=gainStats(ev.firstLoot,ev.firstQty);
+        const gainText=gains.map(part=>part.label+" "+part.value).join(" · ");
         grantBag(ev.firstLoot,ev.firstQty);
-        const gainText=gainLabel(ev.firstLoot,ev.firstQty);
         pushBanner("元素狂热激活 · 45秒","移速 +15% · 普攻产珠时多抽一颗 · 首通 "+gainText);
-        fx("number",p.x,p.z,{text:"首通 "+gainText,color:"#ffe399",size:16,life:1.3});
+        fx("number",p.x,p.z,{text:"首通 "+gainText,gains,life:1.3});
       }else{
         news("元素狂热 45秒 · 移速 +15% · 普攻产珠时多抽一颗");
       }
@@ -143,7 +144,8 @@ function createCoastEvents({
           eventPerks[ev.perkKey]=ev.perkValue;
           invalidate();
           pushBanner("古战试炼突破！","首通永久奖励 · "+ev.perkLabel);
-          fx("number",p.x,p.z,{text:ev.perkLabel,color:"#ffdf89",size:17,life:1.5});
+          const key=ev.perkKey==="orbRate"?"orb":ev.perkKey;
+          fx("number",p.x,p.z,{text:ev.perkLabel,gains:[{key,value:"+"+ev.perkValue+"%"}],life:1.5});
         }else{
           const elapsed=Math.max(.1,(ev.duration||35)-Math.max(0,endsAt-state.time));
           news("试炼完成 · 用时 "+Math.round(elapsed)+" 秒");

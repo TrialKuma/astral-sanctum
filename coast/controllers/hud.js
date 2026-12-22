@@ -93,10 +93,14 @@ function createCoastHUD({current,detail,sound}){
     rack.setAttribute("aria-expanded",String(open));
     if(open)renderOrbOdds();
   }
+  let oddsKey;
   function renderOrbOdds(){
-    const game=current(),{rift}=game.catalogue;
-    const odds=game.orbOdds().map(({color,chance})=>rift.elements[color]+" "+Math.round(chance*100)+"%");
-    by("orb-odds").textContent=odds.length?"产珠时各色概率 · "+odds.join("　"):"当前没有产珠颜色";
+    const odds=current().orbOdds();
+    const key=odds.map(({color,chance})=>color+Math.round(chance*100)).join("/");
+    if(key===oddsKey)return;
+    oddsKey=key;
+    by("orb-odds").innerHTML=odds.length?"各色占比"+odds.map(({color,chance})=>
+      `<b>${TideMarks.crest(color)}${Math.round(chance*100)}%</b>`).join(""):"当前没有产珠颜色";
   }
   rack.onclick=()=>toggleOrbInfo(orbInfo.hidden);
   document.addEventListener("pointerdown",e=>{
@@ -129,7 +133,7 @@ function createCoastHUD({current,detail,sound}){
       const name=Object.hasOwn(sourceNames,id)?sourceNames[id]:"旧存档 · 来源未记录";
       sources.set(name,(sources.get(name)||0)+1);
     }
-    orbInfo.querySelector("strong").textContent=wild?"虹珠 · 可代替任意一颗元素珠":"元素珠";
+    orbInfo.querySelector("strong").innerHTML=wild?TideMarks.crest("prism")+"虹珠 · 可代替任意一颗元素珠":"元素珠";
     orbInfo.querySelector("p").textContent=[...sources].map(([name,n])=>name+" × "+n).join("　");
     slots.forEach((queueIndex,position)=>{
       const pip=beads.children[position];

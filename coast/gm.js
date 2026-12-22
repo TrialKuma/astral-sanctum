@@ -24,9 +24,12 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       `<details><summary>${g.name}</summary>${fields}</details>`;
   }).join("");
   const zones = Coast.islands.map(i=>`<option value="${i.id}">${i.name}</option>`).join("");
-  by("gm-orb-tools").querySelectorAll("[data-orb]:not([data-orb=prism])").forEach(button=>button.remove());
-  by("gm-orb-tools").insertAdjacentHTML("afterbegin",Rift.palette.map(k=>
-    `<button type="button" data-orb="${k}">${Rift.elements[k]}珠 +1</button>`).join(""));
+  const orbTools=by("gm-orb-tools");
+  orbTools.querySelectorAll("[data-orb]").forEach(button=>button.remove());
+  orbTools.insertAdjacentHTML("afterbegin",[...Rift.palette,"prism"].map(k=>{
+    const name=GrandeInsignia.elementName(k)+"珠 +1";
+    return `<button type="button" data-orb="${k}" aria-label="${name}">${GrandeInsignia.crest(k)}${name}</button>`;
+  }).join(""));
   const skills = Rift.order.map(i=>
     `<label class="gm-check"><input type="checkbox" name="gm-skill" value="${i}">${Rift.skills[i].name}</label>`).join("");
   const bags = Object.entries(Coast.resources).map(([k,item])=>

@@ -156,16 +156,6 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
 
 /* Separate plate and combat costs use exactly the same ordered recipe. */
 .bp-orbs{display:flex;align-items:center;justify-content:center;gap:2px}
-.bp-orbs .pip.fire{--core:#e93419;--element:#ff8c5f}
-.bp-orbs .pip.earth{--core:#e59900;--element:#ffe674}
-.bp-orbs .pip.wind{--core:#009968;--element:#79f0bb}
-.bp-orbs .pip.ice{--core:#197fef;--element:#8ef1ff}
-.bp-orbs .pip.dark{--core:#7022c7;--element:#d7a4ff}
-.bp-orbs .pip:not(.empty){
- background:radial-gradient(ellipse at 32% 27%,#fff8 0 5%,transparent 27%),
- radial-gradient(circle at 50% 56%,var(--core) 38%,var(--element) 82%);
- box-shadow:0 0 0 1px #06131eab,0 1px 4px #030b15bd,inset 0 -1px 2px #030b1566}
-.bp-orbs .pip:is(.wild,.prism){background:conic-gradient(#f096ba,#ffcc69,#41ffc7,#47caff,#b68cff,#f096ba)}
 .bp-card{position:relative;isolation:isolate;display:block;container:bpCard/inline-size;width:100%;min-width:0;
  --frame:polygon(0 7px,7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px));
  filter:drop-shadow(0 4px 4px #0007)}
@@ -186,7 +176,6 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
 .bp-face .bp-level{right:5%;top:7px;color:#fff9da;font:600 italic clamp(11px,12cqw,16px)/1 var(--number)}
 .bp-face .bp-orbs{top:7px;left:5%;gap:1px}
 .bp-face .bp-orbs .pip{width:clamp(8px,11.4cqw,15px)}
-.bp-face .bp-orbs .pip::before{inset:18%;filter:none}
 .bp-caption{display:grid;gap:2px;inset:auto 0 0;padding:15% 2% 5%;pointer-events:none;
  background:linear-gradient(transparent,#051320d1 42%,#061521f5);text-align:center}
 .bp-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
@@ -271,7 +260,7 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
 .bp-awake[data-state=active]{box-shadow:0 0 0 1px #ffce77,0 0 10px #f5c26d57}
 .bp-awake[data-state=active] .bp-crest{filter:none}
 .bp-affinity{position:absolute;bottom:-3px;right:-3px;display:block;width:17px}
-.bp-affinity .sigil{position:relative;width:100%;display:block;inset:auto;background:#142938;border:1px solid var(--edge)}
+.bp-affinity .sigil{width:100%;display:block}
 
 /* The same pair of choices occupies the base of the hero and forge scenes. */
 .bp-studio{position:relative;min-height:0;isolation:isolate;overflow:hidden;display:flex;align-items:flex-end;
@@ -374,12 +363,54 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
 .bp-growth{margin:0;font-size:14px;font-variant-numeric:tabular-nums}
 .bp-growth>div{display:grid;grid-template-columns:1.5fr 1fr 1fr;align-items:center;padding:9px 0;border-bottom:1px solid #e0d8b721}
 .bp-growth dt{display:flex;align-items:center;gap:5px;white-space:nowrap}
-.bp-growth>div:first-child{color:#ecce95}
 .bp-growth dd{margin:0;text-align:right;font:600 16px/1.4 var(--number);overflow-wrap:anywhere}
 .bp-growth dd:last-child{position:relative;padding-left:18px;color:#a4f4ca}
 .bp-growth dd:last-child::before{content:"→";position:absolute;left:12%;color:#a4b8bc}
-.bp-training{display:flex;gap:10px;align-items:center;font-size:13px;line-height:1.55;color:#f8dcab}
+.bp-training{margin:10px 0 0;display:flex;gap:10px;align-items:center;font-size:13px;line-height:1.55;color:#f8dcab}
 .bp-training .bp-crest{flex:none}
+/* An upgrade is a comparison with a purchase, all visible in one glance. */
+.bp-prompt:has(>.bp-changes){
+ max-height:94cqh;padding:18px 20px;gap:12px
+}
+.bp-prompt:has(>.bp-changes) h3{gap:7px;line-height:1.25;padding-right:32px}
+.bp-level-change{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;
+ margin-left:auto;color:#edcc8e;font:600 16px/1.2 var(--number)}
+.bp-level-change i{color:var(--dim);font-style:normal}
+.bp-level-change b{color:#a4f4ca}
+.bp-changes{align-self:stretch;display:grid;align-content:center;min-width:0}
+.bp-changes .bp-crest{width:28px}
+.bp-prompt:has(>.bp-changes) .bp-materials{font-size:13px;gap:5px 12px}
+.bp-prompt:has(>.bp-changes) .bp-btn{min-height:42px}
+@container build (width >= 420px) and (height < 535px){
+ .bp-prompt:has(>.bp-changes){
+   width:min(590px,95cqw);padding:clamp(10px,4cqh,20px) clamp(14px,3cqw,22px);
+   grid-template-columns:minmax(0,1.26fr) minmax(0,1fr);grid-template-rows:auto 1fr auto;
+   gap:clamp(6px,2.7cqh,13px) clamp(12px,3cqw,24px)
+ }
+ .bp-prompt:has(>.bp-changes) h3{
+   grid-column:1/-1;min-height:31px;border-bottom:1px solid var(--line);
+   padding-bottom:clamp(6px,2.4cqh,11px);font-size:18px
+ }
+ .bp-prompt:has(>.bp-changes) [data-act=dismiss]{top:4px;right:4px;width:42px;height:42px}
+ .bp-changes{grid-area:2/1/4/2;padding-right:clamp(10px,3cqw,24px);border-right:1px solid var(--line)}
+ .bp-changes .bp-growth>div{padding:clamp(4px,1.9cqh,9px) 0}
+ .bp-changes .bp-growth>div:first-child{padding-top:0}
+ .bp-changes .bp-growth>div:last-child{border-bottom:0}
+ .bp-changes .bp-training{margin:5px 0 0;padding-top:6px;border-top:1px solid var(--line)}
+ .bp-prompt:has(>.bp-changes) .bp-materials{
+   display:grid;align-content:center;justify-content:stretch;gap:clamp(4px,2cqh,10px);font-size:14px
+ }
+ .bp-prompt:has(>.bp-changes) .bp-materials b{margin-left:auto}
+ .bp-prompt:has(>.bp-changes) .bp-materials img{width:25px;height:24px;margin-right:3px}
+ .bp-prompt:has(>.bp-changes) .bp-btn{grid-column:2;min-height:42px;font-size:16px}
+}
+@container build (width < 420px) and (height < 520px){
+ .bp-prompt:has(>.bp-changes){padding:12px 15px;gap:7px;width:95cqw}
+ .bp-prompt:has(>.bp-changes) h3{font-size:17px}
+ .bp-changes .bp-growth>div{padding:4px 0}
+ .bp-changes .bp-training{margin-top:5px}
+ .bp-prompt:has(>.bp-changes) .bp-materials{font-size:12px;gap:3px 10px}
+}
 .bp-prompt:has(.bp-expanded){padding-top:0;width:min(452px,94cqw);overscroll-behavior:contain}
 .bp-prompt:has(.bp-expanded) h3{grid-area:1/1;position:sticky;top:0;min-height:53px;z-index:1;background:#142e3a;
  padding:0 42px 0 0;border-bottom:1px solid var(--line)}
@@ -725,7 +756,85 @@ body:has(#app:not(.wide)) dialog#build-view{width:min(98vw,max(338px,55dvh),512p
  .bp-shelf{padding-block:6px 3px}
  .bp-slots{margin-block:6px 9px}
 }
+/* Short mobile browser windows can be narrower than the usual two-column
+   breakpoint even in landscape. Keep the painting beside the actions. */
+@container build (width >= 380px) and (width < 530px) and (height < 500px){
+ .bp-detail-view{--plate:min(23cqw,43cqh);--gut:10px;width:97cqw}
+ .bp-inspect{grid-template-columns:var(--plate) minmax(0,1fr);gap:10px}
+ .bp-detail{gap:clamp(4px,1.8cqh,8px)}
+ .bp-card-title{padding-right:27px;gap:5px}
+ .bp-card-title h3{font-size:16px}
+ .bp-detail .bp-level{font-size:14px}
+ .bp-marks .sigil,.bp-shape{width:15px}
+ .bp-detail .bp-sentence{font-size:12px;line-height:1.33}
+ .bp-detail .bp-metrics{padding-block:4px}
+ .bp-detail .bp-metrics>div{gap:2px}
+ .bp-detail .bp-metrics dt{font-size:11px}
+ .bp-detail .bp-metrics dt .stat-icon{display:none}
+ .bp-detail .bp-metrics dd{font-size:15px}
+ .bp-detail .bp-metrics .bp-orbs .pip{width:11px}
+ .bp-extras{justify-content:flex-start;gap:9px}
+ .bp-awake{width:clamp(29px,13.5cqh,39px)}
+ .bp-detail .bp-btn,.bp-detail .bp-source{font-size:14px;min-height:36px;padding:6px}
+}
 .bp-detail-view .bp-toast{top:7px;left:50%;max-width:80%;padding:5px 15px;font-size:14px}
 @media(prefers-reduced-motion:reduce){
  #build-view *,#build-view ::before,#build-view ::after{animation:none!important;transition:none!important}
 }
+
+/* The new spell uses the inspected painting. Its title briefly replaces
+   the first three rows, leaving the close and equipment controls in place. */
+.bp-detail-view[data-learned] .bp-detail{position:relative}
+.bp-detail-view[data-learned] .bp-detail:has(.bp-learned)>:is(.bp-card-title,.bp-sentence,.bp-metrics){
+ opacity:0;visibility:hidden;animation:bp-read-in .3s 2.11s ease-out forwards}
+.bp-learned{
+ position:absolute;grid-column:1;grid-row:1/4;inset:0;pointer-events:none;
+ display:flex;flex-direction:column;align-items:center;justify-content:center;
+ isolation:isolate;container-type:size;overflow:hidden;
+ mask-image:linear-gradient(transparent,#000 11% 89%,transparent);
+ text-align:center;color:var(--gold);
+ background:radial-gradient(ellipse closest-side,color-mix(in srgb,var(--tone) 15%,transparent),transparent);
+ animation:bp-unseal 2.17s both
+}
+.bp-learned::before,.bp-learned::after{
+ content:"";position:absolute;z-index:-1;width:min(108cqw,241cqh);aspect-ratio:1;border-radius:50%}
+.bp-learned::before{
+ background:repeating-conic-gradient(#e7c4805e 0 1deg,transparent 1deg 6deg);
+ mask-image:radial-gradient(closest-side,transparent 78%,black 79% 81%,transparent 82%);
+ animation:bp-dial 2.5s ease-out}
+.bp-learned::after{
+ background:radial-gradient(closest-side,transparent 74%,#ffd69150 74.5%,transparent 75% 85%,#fff0c638 85.5%,transparent 86%),
+   repeating-conic-gradient(transparent 0deg 44deg,#ffdd9973 44deg 46deg,transparent 46deg 90deg);
+ mask-image:radial-gradient(closest-side,transparent 67%,black 75% 86%,transparent 90%);
+ transform:rotate(11deg);opacity:.58}
+.bp-learned>span{display:flex;align-items:center;gap:.65em;
+ font:700 clamp(14px,15cqh,20px)/1.2 var(--title);letter-spacing:.23em;
+ text-indent:.23em;text-shadow:0 2px 6px #020d16}
+.bp-learned>span::before,.bp-learned>span::after{
+ content:"";width:clamp(43px,17cqw,96px);height:.66em;
+ background:linear-gradient(90deg,transparent 0%,#e6be76 69%,#fff0bb);
+ clip-path:polygon(0 50%,69% 41%,75% 22%,79% 39%,87% 39%,92% 0,95% 34%,100% 50%,95% 66%,92% 100%,87% 61%,79% 61%,75% 78%,69% 59%)}
+.bp-learned>span::after{transform:scaleX(-1)}
+.bp-learned strong{display:flex;gap:.25em;align-items:center;
+ color:#fff4d3;letter-spacing:.065em;
+ font:700 clamp(20px,min(10.2cqw,28cqh),42px)/1.3 var(--title);
+ text-shadow:0 2px 4px #06151d,0 0 18px color-mix(in srgb,var(--tone) 46%,transparent);
+ margin-block:clamp(4px,5cqh,12px);
+ animation:bp-etched-name .53s cubic-bezier(.18,.82,.32,1) both}
+.bp-learned .sigil{width:1em;box-shadow:0 0 0 1px #0e1f29,0 0 12px color-mix(in srgb,var(--tone) 52%,transparent)}
+.bp-learned small{color:color-mix(in srgb,var(--tone) 40%,white);font:600 clamp(13px,11cqh,16px)/1.4 var(--title);letter-spacing:.16em;text-indent:.16em}
+.bp-detail-view[data-learned] .bp-plate{animation:bp-lift .59s ease-out,bp-card-wake 2.25s ease-out}
+.bp-detail-view[data-learned] .bp-face::after{
+ inset:-30%;background:linear-gradient(114deg,transparent 35%,#fff6c31a 39%,#fff3c28c 48%,#fffadb 50%,#ffffcf3b 52%,transparent 64%);
+ opacity:0;animation:bp-polish .8s ease-out}
+@keyframes bp-polish{from{opacity:.2;transform:translateX(-80%)}30%{opacity:.95}to{opacity:0;transform:translateX(80%)}}
+@keyframes bp-lift{
+ from{transform:perspective(500px) rotateY(13deg) scale(.975)}
+ 48%{transform:perspective(500px) rotateY(-3deg) scale(1.045)}}
+@keyframes bp-card-wake{
+ 13%{filter:brightness(1.21) drop-shadow(0 0 11px var(--tone))}
+ 31%,80%{filter:brightness(1.05) drop-shadow(0 0 12px color-mix(in srgb,var(--tone) 46%,transparent))}}
+@keyframes bp-etched-name{from{opacity:0;transform:translateY(6px) scale(1.12)}to{opacity:1;transform:none}}
+@keyframes bp-dial{from{transform:rotate(-38deg)}to{transform:rotate(2deg)}}
+@keyframes bp-unseal{0%,89%{opacity:1}100%{opacity:0}}
+@keyframes bp-read-in{from{visibility:visible;opacity:0}to{visibility:visible;opacity:1}}

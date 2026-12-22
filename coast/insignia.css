@@ -8,7 +8,24 @@
 .weapon-icon{background:url("./assets/grande-gear.webp") no-repeat;background-size:300% 200%;filter:drop-shadow(0 1px 1px #000b)}
 .weapon-icon[data-weapon-art^="haart-"]{background-image:url("./assets/collection/haart-gear.webp");background-size:200% 100%}
 .weapon-icon[data-weapon-art="haart-wand"]{background-position:100% 0}
-.sigil>svg:first-child{filter:drop-shadow(0 1px 0 #0a172a75)}
+/* One set of atlas coordinates for cost pips, monster affinities, the
+   skill book, the editor and the flight sprite. A wildcard pays in prism. */
+.pip.fire,[data-element=fire]{--orb-x:0%;--element:#ff8267;--core:#ef3824}
+.pip.ice,[data-element=ice]{--orb-x:16.66667%;--element:#91dfff;--core:#2389f4}
+.pip.wind,[data-element=wind]{--orb-x:33.33333%;--element:#8bf6ae;--core:#15ad69}
+.pip.earth,[data-element=earth]{--orb-x:50%;--element:#efb06e;--core:#b66925}
+.pip.dark,[data-element=dark]{--orb-x:66.66667%;--element:#d2a4ff;--core:#9735ed}
+.pip.light,[data-element=light]{--orb-x:83.33333%;--element:#fff8e8;--core:#ffdfad}
+.pip:is(.prism,.wild),[data-element=prism]{--orb-x:100%;--element:#d1faff;--core:#8ce4fc}
+.sigil,.pip:not(.empty){
+ border:0;background:url("./assets/ui/orb-faces.webp") var(--orb-x,0%) center/700% 100% no-repeat;
+ box-shadow:0 0 0 1px #071723b3,0 1px 3px #030e18ad
+}
+.sigil{
+ display:inline-block;position:relative;vertical-align:middle;flex:none;
+ width:22px;aspect-ratio:1;border-radius:50%
+}
+.sigil[data-element=none]{background-image:url("./assets/ui/orb-neutral.webp");background-size:100% 100%}
 
 .stat-icon{display:inline-block;flex:none;width:1.18em;aspect-ratio:1;vertical-align:-.22em;pointer-events:none;background:url("./assets/ui/attribute-icons.webp") no-repeat 0 0/600% 400%}
 .stat-icon[data-stat="hp"]{filter:contrast(0) sepia(1) saturate(2.58) hue-rotate(-50deg) brightness(0.953)}

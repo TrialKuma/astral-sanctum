@@ -60,8 +60,9 @@
  .tune-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
  .tune-left{padding:12px 8px}
  .tune-active{padding:12px}
- .tune-orb .sigil{display:none}
- #spell-editor .tune-orb select{padding:6px}
+ .tune-recipe{flex-wrap:wrap}
+ #spell-editor .tune-orb .sigil{width:15px;left:5px}
+ #spell-editor .tune-recipe .tune-orb select{padding:6px 2px 6px 22px}
  .tune-recipe>label{width:auto;margin-right:auto}
  #spell-editor [data-pick],.tune-columns{font-size:12px;padding-inline:5px}
 }

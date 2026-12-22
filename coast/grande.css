@@ -24,10 +24,6 @@
 #skillbar .sk-cost .pip{width:calc(var(--key)*.26);border-width:1px}
 #skillbar .sk-cost[data-cost="4"] .pip{width:calc(var(--key)*.23)}
 #skillbar .sk-cost[data-cost="4"] .pip:is(:last-child,:first-child){top:calc(.09 * var(--key))}
-.pip.dark{--element:#cf9dff;--core:#7425db}
-.pip.earth{--element:#ffdc7a;--core:#ad6719}
-.pip.earth::before{clip-path:polygon(50% 6%,96% 40%,92% 86%,8% 86%,4% 40%)}
-.pip.dark::before{clip-path:polygon(50% 0,70% 34%,100% 50%,70% 66%,50% 100%,30% 66%,0% 50%,30% 34%)}
 /* Dragging up from the rightmost skill must clear the whole top row. */
 .action-dock{--rise:var(--row-1)}
 .action-dock:has([data-slot="1"]:not([hidden])){--rise:var(--row-2)}

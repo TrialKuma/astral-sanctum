@@ -1,6 +1,6 @@
 "use strict";
 
-function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
+function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}){
   const body=dialog.querySelector("#build-body");
   const tabs=dialog.querySelectorAll("[data-build-tab]");
   const roman=["Ⅰ","Ⅱ","Ⅲ","Ⅳ"];
@@ -19,7 +19,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   const focusY={N01:13,N02:13,N03:8,N04:15,N05:20,N06:28,N07:41,
     R01:6,R02:35,R03:13,R04:22,R05:25,R06:23,H01:9,H02:15,H03:24,H04:13};
   let profile=Grande.hero,name=Grande.title,weapon=Grande.primary;
-  let tab,slot,card,modKey,focusBefore,toastTimer;
+  let tab,slot,card,modKey,focusBefore,toastTimer,learnTimer;
   const editButton=dialog.querySelector('[data-act="edit-deck"]');
   let editing=false,selectedSlot=null,replacement=null;
 
@@ -63,6 +63,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     prompt.innerHTML=`<button data-act="dismiss" aria-label="关闭">×</button>
       <h3 id="bp-question">${title}</h3>${contents}${confirm}`;
     prompt.showModal();
+    prompt.scrollTop=0;
   }
   function dismiss(){
     if(!prompt.open)return;
@@ -250,7 +251,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     const upgrade=c.upgrade?action("upgrade",full?"已满级":"升级",full):"";
     return upgrade+action("fit",fit,!verb,!!upgrade);
   }
-  function inspection(g){
+  function inspection(g,learned){
     const c=cardInfo(g,card),sk=Rift.skills[card];
     return `<button data-act="back" aria-label="返回技能卡册" autofocus>×</button>
       <div class="bp-inspect" style="--tone:${tone(card)}">
@@ -268,11 +269,22 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
           </dl>
           ${awakenings(c)}
           <div class="bp-actions">${cardActions(g.state,c)}</div>
+          ${learned?`<div class="bp-learned" role="status">
+            <span>新技能</span><strong>${icon.crest(sk.elements[0])}${html(sk.name)}</strong>
+            <small>${learned==="equipped"?"已出战":"已收入卡册"}</small>
+          </div>`:""}
         </div>
       </div>`;
   }
+  function clearLearned(){
+    if(!detail.dataset.learned)return;
+    clearTimeout(learnTimer);
+    delete detail.dataset.learned;
+    detail.querySelector(".bp-learned")?.remove();
+  }
   function inspect(i){
     if(!Rift.order.includes(i))return;
+    clearLearned();
     card=i;
     toast.classList.remove("visible");
     detail.innerHTML=inspection(getGame());
@@ -281,6 +293,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
   }
   function back(){
     dismiss();
+    clearLearned();
     if(!detail.open)return;
     detail.close();
     detail.replaceChildren();
@@ -310,13 +323,13 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     const nextStats=icon.skillStats(preview.next,c.shock);
     const training=c.extras.filter(e=>e.level===next&&!e.active).map(e=>
       `<p class="bp-training">${crest(e.id)}开启修习 · ${html(e.name)}</p>`).join("");
-    const growth=`<dl class="bp-growth">
-      <div><dt>等级</dt><dd>Lv.${c.level}</dd><dd>Lv.${next}</dd></div>
+    const growth=`<div class="bp-changes"><dl class="bp-growth">
       ${currentStats.map(({label,value},i)=>`<div><dt>${icon.attribute(label)}${label}</dt>
         <dd>${value}</dd><dd>${nextStats[i].value}</dd></div>`).join("")}
-    </dl>${training}`;
+    </dl>${training}</div>`;
     const skill=Rift.skills[card];
-    ask(`${icon.crest(skill.elements[0])}${html(skill.name)}`,growth+costList(c.upgrade.costs),
+    const levels=`<span class="bp-level-change">Lv.${c.level} <i>→</i> <b>Lv.${next}</b></span>`;
+    ask(`${icon.crest(skill.elements[0])}${html(skill.name)}${levels}`,growth+costList(c.upgrade.costs),
       action("level-up",c.upgrade.ready?"确认升级":"材料不足",!c.upgrade.ready));
   }
 
@@ -427,7 +440,8 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
     const key=el&&keys.find(k=>el.dataset[k]!=null);
     return key&&[key,el.dataset[key]];
   }
-  function render(reset=false){
+  function render(reset=false,learned){
+    clearLearned();
     const g=getGame(),s=g.state;
     const focus=!reset&&focusKey(document.activeElement?.closest("button"));
     const scroll=new Map();
@@ -449,7 +463,14 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
       if(el.scrollLeft!==left)el.scrollLeft=left;
       if(el.scrollTop!==top)el.scrollTop=top;
     }
-    if(detail.open)detail.innerHTML=inspection(g);
+    if(detail.open){
+      detail.innerHTML=inspection(g,learned);
+      if(learned){
+        detail.dataset.learned=learned;
+        detail.scrollTop=0;
+        learnTimer=setTimeout(clearLearned,2600);
+      }
+    }
     if(focus){
       const scope=detail.open?detail:body;
       let btn=[...scope.querySelectorAll("button")].find(b=>b.dataset[focus[0]]===focus[1]);
@@ -583,8 +604,10 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero}){
       case "upgrade":showUpgrade(g);return;
       case "resonate":
         if(g.resonate(card)){
-          if(s.deck.includes(card))slot=s.deck.indexOf(card);
-          feedback("习得 · "+Rift.skills[card].name);
+          const equipped=s.deck.includes(card);
+          if(equipped)slot=s.deck.indexOf(card);
+          render(false,equipped?"equipped":"stored");
+          onLearn?.(card);
           return;
         }
         break;

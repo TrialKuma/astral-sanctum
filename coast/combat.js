@@ -124,8 +124,10 @@ const CoastCombat=(()=>{
       if(superCrit)state.shake=Math.max(state.shake,.55);
       const critical=superCrit?"超暴击 ":crit?"暴击 ":"";
       const advantage=result.affinity==="weak"?"克制 ":result.affinity==="resist"?"抵抗 ":"";
-      const spread=superCrit?1.4:crit?1.2:1;
-      fx("number",m.x+(session.random()-.5)*spread,m.z,{
+      // Legacy hit scatter consumed one draw in the combat stream. Keep
+      // seeded crits and orb drops identical, never use it for positioning.
+      session.random();
+      fx("number",m.x,m.z,{
         // Keep the log intact. The field paints the result of this hit, even
         // if the same hit depletes the target's last point of poise below.
         text:damage?critical+advantage+fmtDmg:"",

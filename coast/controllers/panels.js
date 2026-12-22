@@ -47,6 +47,7 @@ function createCoastPanels({session,view,opening,party,atlas,hud,music,sound,cle
   const buildView=by("build-view");
   let buildOwner;
   const build=createBuildPanel({dialog:buildView,chooseHero:party.chooseHero,getGame:current,orbPips:hud.orbPips,
+    onLearn:()=>sound.awaken?.(),
     show(){
       buildOwner=current();
       session.setBuilding(true);

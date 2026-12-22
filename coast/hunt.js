@@ -278,7 +278,7 @@ const Expedition = (() => {
     }
     const {worldEventStatus,interactWorldEvent,tickWorldEvents,completeDialogue}=createCoastEvents({
       session,state,atlas,resetMob,obtainOrb,draw,incapacitated,news,fx,grantBag,
-      gainLabel,pushBanner,invalidate,save,calcOrbCapacity,dist
+      gainStats,pushBanner,invalidate,save,calcOrbCapacity,dist
     });
     function ageEffects(){
       for (const e of state.effects) e.t = state.time-e.at;

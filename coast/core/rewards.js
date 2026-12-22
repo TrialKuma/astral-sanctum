@@ -47,8 +47,9 @@ function createCoastRewards({
       default:return [];
     }
   }
+  const describe=gains=>gains.map(part=>part.label+" "+part.value).join(" · ");
   function gainLabel(loot,n){
-    return gainStats(loot,n).map(part=>part.label+" "+part.value).join(" · ");
+    return describe(gainStats(loot,n));
   }
   function tagGain(loot,n){
     if(!n)return "";
@@ -121,7 +122,7 @@ function createCoastRewards({
       if (u>=1) {
         state.drops.splice(i, 1);
         if(!drop.qty)continue;
-        const before=stats(), increase=gainLabel(drop.loot,drop.qty);
+        const before=stats(),gains=gainStats(drop.loot,drop.qty),increase=describe(gains);
         grantBag(drop.loot,drop.qty);
         const after=stats();
         if(drop.loot==="bud"){
@@ -136,8 +137,7 @@ function createCoastRewards({
           state.lastGain={time:state.time,text:compare,loot:drop.loot,until:state.time+3.6};
         }
         fx("gain",p.x,p.z,{life:.12});
-        const item = Coast.resources[drop.loot];
-        fx("number",p.x,p.z,{text:increase,color:item.color,size:15,life:1.1});
+        if(gains.length)fx("number",p.x,p.z,{text:increase,gains,life:1.1});
         save();
       }
     }

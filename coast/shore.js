@@ -115,8 +115,23 @@ const DamageReadout=(()=>{
   function paint(layer,n,e,w,h){
     if(n.readout?.event===e&&n.readout.w===w&&n.readout.h===h)return n.readout;
     n.lane=null;
+    if(n.readout?.gain)n.removeAttribute("aria-label");
     if(e.digits===undefined){
       delete n.dataset.tier;delete n.dataset.ink;
+      if(e.gains?.length){
+        n.className="notice hit-gain";
+        n.setAttribute("aria-label",e.text);
+        n.style.color="";n.style.fontSize="";
+        n.replaceChildren();
+        let width=0;
+        for(const part of e.gains){
+          const line=document.createElement("b");
+          line.innerHTML=TideMarks.attribute(part.key);
+          line.append(part.value);n.append(line);
+          width=Math.max(width,18+part.value.length*8);
+        }
+        return n.readout={event:e,w,h,half:width/2,hh:e.gains.length*9,gain:true};
+      }
       n.textContent=e.text;
       if(e.text==="BREAK"){
         if(!layer.seal){
@@ -184,50 +199,52 @@ const DamageReadout=(()=>{
     n.style.fontSize=size+"px";
     // Reserve the peak footprint from the first frame, including the tags.
     const half=Math.max(width*size/124,labelWidth)*.585+3;
-    const hh=(size+mark+(e.broken&&label?size*.055:0))*.585+2;
+    const hh=(size+mark+(e.broken&&label?size*.055:0))*.54+2;
     return n.readout={event:e,w,h,half,hh,damage:true};
   }
-  // Match the actual occupied edges. A fixed step can miss the gap between
-  // a health rail and the preceding number, pushing a volley across the hero.
-  const columns=[0,1,-1,1.45,-1.45];
-  function place(n,x,y,boxes,w,h,top){
-    const {half,hh,side}=n.readout,step=Math.min(116,2*half+17)*side;
-    const base=Math.min(h-hh-3,Math.max(top+hh,y));
-    let best=Infinity,px=Math.min(w-half-3,Math.max(half+3,x)),py=base;
-    for(let k=0;k<columns.length*2;k++){
-      // Near the top, the only free lane may be below the target.
-      const down=k>=columns.length;
-      if(down&&best<Infinity)break;
-      const dx=columns[k%columns.length]*step;
-      const u=Math.min(w-half-3,Math.max(half+3,x+dx));
-      const lateral=1.24*Math.abs(u-x);
-      if(lateral>=best)continue;
-      let v=base;
-      for(let pass=0;pass<5;pass++){
-        let next=v;
-        for(let j=0;j<boxes.length;j++){
-          const b=boxes[j];
-          if(Math.abs(b[0]-u)<b[2]+half+2&&Math.abs(b[1]-v)<b[3]+hh+3){
-            next=down?Math.max(next,b[1]+b[3]+hh+4):Math.min(next,b[1]-b[3]-hh-4);
-          }
-        }
-        if(next===v){
-          const cost=lateral+Math.abs(v-y);
-          if(cost<best){px=u;py=v;best=cost;}
-          break;
-        }
-        if(next<top+hh||next>h-hh-3||lateral+Math.abs(y-next)>=best)break;
-        v=next;
-      }
-      if(best<39)break;
-    }
+  function pin(n,x,y,boxes){
     n.hidden=false;
-    n.lane=[Math.round(px),Math.round(py),half,hh];
+    n.lane=[Math.round(x),Math.round(y),n.readout.half,n.readout.hh];
     boxes.push(n.lane);
     n.style.translate=n.lane[0]+"px "+n.lane[1]+"px";
   }
+
+  // A hit belongs on the ray from the hero through the target. Only try a
+  // vertical offset when a health rail, another hit or the screen blocks it.
+  function place(n,hero,boxes,w,h,top){
+    const {half,hh,damage,gain}=n.readout;
+    const x=gain?hero[0]+hero[2]+8+half:n.anchor.x,y=gain?hero[1]:n.anchor.y;
+    const dx=x-hero[0],dy=y-hero[1],len=Math.hypot(dx,dy);
+    const ux=len>2?dx/len:0,uy=len>2?dy/len:-1;
+    const min=top+hh,max=h-hh-3;
+    const clampX=u=>Math.min(w-half-3,Math.max(half+3,u));
+    const clampY=v=>Math.min(max,Math.max(min,v));
+    const overlaps=(b,u,v)=>Math.abs(b[0]-u)<b[2]+half+2&&Math.abs(b[1]-v)<b[3]+hh+3;
+    let px=clampX(x),py=clampY(y),best=Infinity;
+    // Do not alternate columns or follow the player once the hit is placed.
+    // Receipts stay in a single column on the right, even for split drops.
+    for(let d=damage?16:0;d<=(damage?112:0);d+=8){
+      const u=clampX(x+ux*d),base=clampY(y+uy*d);
+      for(const dir of [-1,1]){
+        let v=base;
+        while(v>=min&&v<=max){
+          const b=boxes.find(b=>overlaps(b,u,v));
+          if(!b){
+            const miss=Math.abs((u-x)*uy-(v-y)*ux);
+            const behind=(u-x)*ux+(v-y)*uy< -8;
+            const cost=damage?Math.hypot(u-x,v-y)+miss*2+(behind?h:0):Math.abs(v-base);
+            if(cost<best){px=u;py=v;best=cost;}
+            break;
+          }
+          v=b[1]+dir*(b[3]+hh+4);
+        }
+      }
+      if(best<=d+2)break;
+    }
+    pin(n,px,py,boxes);
+  }
   const visibleHits=new Map(),maxHits=4,fresh=[];
-  function layout(layer,rectangles,heroX,w,h,top){
+  function layout(layer,rectangles,hero,w,h,top){
     const nodes=layer.children;
     // Existing numbers own their screen pixels until they expire. Reserve
     // those rectangles before placing anything that arrived this frame.
@@ -257,11 +274,7 @@ const DamageReadout=(()=>{
       if(n.lane)rectangles.push(n.lane);
       else fresh.push(n);
     }
-    for(const n of fresh){
-      const {x,y}=n.anchor;
-      n.readout.side=x<heroX?-1:1;
-      place(n,x,y,rectangles,w,h,top);
-    }
+    for(const n of fresh)place(n,hero,rectangles,w,h,top);
     fresh.length=0;
   }
   return {layout};
@@ -300,7 +313,12 @@ function makeShoreHUD(view){
     }
     const info=by("resonate-use"),pick=Rift.order.find(i=>s.imprints[Rift.skills[i].id]&&!s.unlockedSkills[i]);
     info.hidden=!!(blocked||pick===undefined);
-    if(!info.hidden){info.dataset.card=pick;put(info,"共鸣 · "+Rift.skills[pick].name);}
+    if(!info.hidden&&info.dataset.imprint!==Rift.skills[pick].id){
+      info.dataset.card=pick;
+      info.dataset.imprint=Rift.skills[pick].id;
+      info.innerHTML=TideMarks.portrait(pick);
+      info.append("共鸣 · "+Rift.skills[pick].name);
+    }
   }
   // A site has one clock. No charge ornament on a live target, and no
   // countdown for a group that still has a living member.
@@ -397,7 +415,7 @@ function makeShoreHUD(view){
     const pin={node,echo:node.querySelector(".echo"),prize:node.children[0],hp:node.querySelector("div i"),count:node.querySelector("b"),
       extra:node.children[2],label:node.lastElementChild};
     if(site&&!site.resource){
-      pin.prize.insertAdjacentHTML("afterend",'<span class="crest-anchor">'+TideMarks.crest(site.element)+'</span>');
+      pin.prize.insertAdjacentHTML("afterend",'<span class="crest-anchor">'+TideMarks.crest(site.element,true)+'</span>');
       pin.crest=node.querySelector(".sigil");
     }
     return pin;
@@ -546,7 +564,7 @@ function makeShoreHUD(view){
       if(t.crest){
         if(t.crest.dataset.element!==a.element){
           const anchor=t.crest.parentNode;
-          anchor.innerHTML=TideMarks.crest(a.element);
+          anchor.innerHTML=TideMarks.crest(a.element,true);
           t.crest=anchor.firstElementChild;t.factor=null;
         }
         const factor=Rift.affinity(stat,spell,a.element);
@@ -555,7 +573,7 @@ function makeShoreHUD(view){
           const mark=factor>1?"up":factor<1?"down":"";
           if(mark)t.crest.dataset.advantage=mark;
           else delete t.crest.dataset.advantage;
-          t.crest.setAttribute("aria-label",(Rift.elements[a.element]||"无属性")+(mark?mark==="up"?" · 克制":" · 抵抗":""));
+          t.crest.setAttribute("aria-label",TideMarks.elementName(a.element)+(mark?mark==="up"?" · 克制":" · 抵抗":""));
         }
       }
       const {qty}=game.reward(m),skill=!s.unlockedSkills[a.unlockSkill]&&Rift.skills[a.unlockSkill];
@@ -618,7 +636,7 @@ function makeShoreHUD(view){
     for(const [m,t] of pins)if(!seen.has(m)){t.node.remove();pins.delete(m);}
     drawClocks(clocks,rectangles,w,h);
     nextStop(game,seen,w,h);
-    DamageReadout.layout(by("numbers"),rectangles,anchor.x,w,h,top);
+    DamageReadout.layout(by("numbers"),rectangles,body,w,h,top);
     return guide(game,advice,stat);
   }
   return {field,prize};

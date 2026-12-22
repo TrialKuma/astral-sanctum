@@ -1214,13 +1214,11 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       // Project the impact once. Following a moving camera or the recoil of
       // the next shot makes a short-lived number impossible to read.
       if(!n.anchor||n.anchor.width!==width||n.anchor.height!==height){
-        const pt=pos(e.x,surfaceAt(e.x,e.z)+(e.y?e.y+.56:2.4),e.z);
-        pt.y-=(e.lift||0)+32;
-        if(e.skill===-1){
-          const flank=pt.x<108?1:pt.x>width-108?-1:e.side||1;
-          pt.x+=flank*(56+(e.crit?21:0));
-          pt.y+=12;
-        }
+        // Use the same centre height as the player's on-screen body. The
+        // HUD projects hits along that line, independent of the firing hand.
+        const hit=e.digits!==undefined;
+        const pt=pos(e.x,surfaceAt(e.x,e.z)+(hit?1.39:e.y?e.y+.56:2.4),e.z);
+        if(!hit)pt.y-=(e.lift||0)+32;
         n.anchor={x:pt.x,y:pt.y,event:e,width,height};
         n.style.transform="translate(-50%,-50%)";
       }

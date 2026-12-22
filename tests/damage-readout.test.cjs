@@ -9,19 +9,21 @@ class Node{
   set textContent(s){this.children=[];this.value=s;}
   get textContent(){return this.children.length?this.children.map(n=>n.textContent).join(""):this.value||"";}
   replaceChildren(...nodes){this.children=nodes;this.value="";}
-  append(n){this.children.push(n);}
+  append(n){this.children.push(typeof n==="string"?{textContent:n}:n);}
+  setAttribute(k,v){this[k]=v;}
+  removeAttribute(k){delete this[k];}
 }
 
 function field(){
   const layer=new Node(),draw=vm.runInNewContext(shore+"\nDamageReadout.layout",{
-    window:{},document:{createElement:()=>new Node()}
+    window:{GrandeInsignia:{attribute:k=>'<span data-stat="'+k+'"></span>'}},document:{createElement:()=>new Node()}
   });
   const add=(event,x=195,y=320)=>{
     const n=new Node();
     n.anchor={x,y,event};n.textContent=event.text;layer.append(n);
     return n;
   };
-  const render=(boxes=[])=>draw(layer,boxes,195,390,780,56);
+  const render=(boxes=[])=>draw(layer,boxes,[195,390,19,28],390,780,56);
   return {layer,add,render};
 }
 
@@ -39,6 +41,7 @@ test("触发 BREAK 的白字按击溃前结算，下一发弱点超暴击二档�
   const basic=s.effects.find(e=>e.kind==="number"&&e.weight);
   assert.equal(basic.broken,false);assert.equal(basic.element,"none");assert.equal(basic.color,"#ffffff");
   assert.match(basic.digits,/^\d+$/);
+  assert.equal(basic.x,m.x);assert.equal(basic.z,m.z);
   const call=s.effects.find(e=>e.kind==="number"&&e.text==="BREAK");
   assert.ok(call);assert.equal(call.digits,undefined);
   m.simCrit="super";
@@ -46,6 +49,7 @@ test("触发 BREAK 的白字按击溃前结算，下一发弱点超暴击二档�
   for(let j=0;j<55;j++)g.step(1/120);
   const burst=s.effects.find(e=>e.kind==="number"&&e.skill===Rift.index("N01"));
   assert.ok(burst.broken&&burst.crit);assert.equal(burst.affinity,"weak");
+  assert.equal(burst.x,m.x);assert.equal(burst.z,m.z);
   assert.equal(burst.element,"fire");assert.equal(burst.text,"超暴击 克制 "+burst.digits);
   // Later changes to the enemy do not recolour earlier numbers.
   m.broken=0;m.site={...m.site,element:"fire"};
@@ -121,6 +125,42 @@ test("同一击的节点只绘制一次，空伤害、治疗、格挡和下一�
   assert.equal(n.className,"damage hit-readout");
   assert.equal(n.textContent,"18");assert.equal(n.dataset.tier,"0");assert.equal(n.dataset.ink,"none");
   assert.notEqual(n.children[0].className,"break-focus");
+});
+
+test("八个方向的每一击都从目标处向外延伸，左右手与暴击不改变方向",()=>{
+  for(const [dx,dy] of [[80,0],[60,70],[0,80],[-60,70],[-80,0],[-60,-70],[0,-80],[60,-70]]){
+    const x=195+dx,y=390+dy;
+    const ui=field(),n=ui.add({},x,y);
+    for(const side of [-1,1])for(const crit of [true,false]){
+      n.anchor.event={digits:"42",skill:-1,side,crit};
+      ui.render();
+      const [u,v]=n.lane;
+      assert.ok((u-x)*dx+(v-y)*dy>0);
+      assert.ok(Math.abs((u-x)*dy-(v-y)*dx)<Math.hypot(dx,dy));
+    }
+  }
+});
+
+test("拾取属性时只在角色右边显示收益图标和增量，多种属性保留各自的单位",()=>{
+  const {Expedition,CoastTuning}=boot({hero:"knibbs",run:"receipt"});
+  const g=Expedition.create({trialProfile:CoastTuning.defaults()}),s=g.state,p=s.player;
+  const attack=g.stats().baseAtk;
+  s.drops.push({sx:p.x,sz:p.z,loot:"salt",qty:1,life:.18,spawnAt:s.time});
+  for(let i=0;i<30;i++)g.step(1/120);
+  const e=s.effects.find(e=>e.gains);
+  assert.equal(g.stats().baseAtk,attack+1);
+  assert.equal(e.text,"攻击力 +1");
+  const ui=field(),n=ui.add(e,80,40);ui.render();
+  assert.equal(n["aria-label"],e.text);
+  assert.equal(n.textContent,"+1");
+  assert.match(n.children[0].innerHTML,/data-stat="attack"/);
+  assert.ok(n.lane[0]-n.lane[2]>195+19);assert.equal(n.lane[1],390);
+  const second=ui.add({text:"魔力 +2% · 回复 +1/秒",gains:[{key:"magic",value:"+2%"},{key:"regen",value:"+1/秒"}]});
+  ui.render();assert.equal(second.textContent,"+2%+1/秒");assert.equal(second.children.length,2);
+  assert.equal(second.lane[0]-second.lane[2],n.lane[0]-n.lane[2]);
+  assert.ok(Math.abs(second.lane[1]-n.lane[1])>=second.lane[3]+n.lane[3]);
+  n.anchor.event={digits:"15",element:"none"};ui.render();
+  assert.equal(n["aria-label"],undefined);assert.equal(n.textContent,"15");
 });
 
 test("命中后角色跑动、镜头旋转、新数字出现都不会移动或反复隐藏之前的数字",()=>{

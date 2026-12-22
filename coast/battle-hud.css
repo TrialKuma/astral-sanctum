@@ -54,6 +54,13 @@
   width:6.7742em;height:1.2903em;overflow:hidden;text-shadow:none;
   background:var(--hit-seal) center/100% 100% no-repeat
 }
+#numbers .notice.hit-gain{
+  display:grid;gap:2px;font:700 13px/16px Bahnschrift,"Segoe UI",system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;color:#bdffce;paint-order:stroke fill;
+  -webkit-text-stroke:2px #102921d9;text-shadow:0 1px 2px #132a24
+}
+#numbers .hit-gain b{display:flex;align-items:center;gap:3px;font-weight:inherit;filter:drop-shadow(0 1px 1px #0a1b19c9)}
+#numbers .hit-gain .stat-icon{position:static;width:15px;height:15px}
 #numbers .notice.hit-note{
   font:600 15px/1.28 "Times New Roman",Georgia,"Harbor Ink","Songti SC",SimSun,serif;
   font-variant-numeric:lining-nums;
@@ -171,24 +178,14 @@
 }
 #skillbar .locked .tide-art{opacity:.67;filter:saturate(.65)}
 #skillbar :active>.tide-art{transform:scale(.91)}
-#skillbar .sk-cost .pip{box-shadow:0 0 0 1px #0b1824ce,0 1px 3px #030e18}
+#beads .pip:not(.empty){box-shadow:0 0 5px color-mix(in srgb,var(--core),transparent 50%)}
 #skillbar .sk-cost .pip:not(.filled){
-  border-color:color-mix(in srgb,var(--element) 72%,#142339);background:#031321ed;
+  background-color:#071925;box-shadow:0 0 0 1px color-mix(in srgb,var(--element) 65%,#112635)
 }
-#skillbar .sk-cost .pip:not(.filled)::before{opacity:.66;background:var(--element);filter:none}
+#skillbar .sk-cost .pip:not(.filled)::before{
+  content:"";position:absolute;inset:0;background:#04141e9c;border-radius:inherit
+}
 #skillbar .sk-cost .filled{animation:charge .24s ease-out}
-/* The five game colours share the baked faces of the original gradient and
-   cutout glyph. Empty sockets, rainbow glints and card art stay independent. */
-.pip.fire{--face-x:0%}
-.pip.ice{--face-x:25%}
-.pip.wind{--face-x:50%}
-.pip.earth{--face-x:75%}
-.pip.dark{--face-x:100%}
-:is(#beads .pip,#skillbar .sk-cost .pip.filled):is(.fire,.ice,.wind,.earth,.dark):not(.wild){
- background:url("./assets/ui/orb-faces.webp") var(--face-x) center/500% 100% no-repeat;
-}
-:is(#beads .pip,#skillbar .sk-cost .pip.filled):is(.fire,.ice,.wind,.earth,.dark):not(.wild)::before{content:none}
-#beads .pip:is(.fire,.ice,.wind,.earth,.dark){box-shadow:0 0 7px color-mix(in srgb,var(--core),transparent 24%)}
 @keyframes charge{from{transform:scale(.7);filter:brightness(2)}}
 /* Leave the reticle and danger areas clear while aiming. */
 .aiming #play-hud .action-dock :is(#skillbar button,#basic,#roll){
@@ -264,11 +261,9 @@
 .vessel.danger>small{color:#ffe9db;background:#a62927ed;border-radius:2px;padding:1px 5px}
 .vessel .crest-anchor .sigil{
   top:-3px;right:calc(100% - 1px);width:19px;
-  background:#152330;border:1px solid #0f1922;
-  box-shadow:0 1px 2px #08131d6b;z-index:1;
+  box-shadow:0 0 0 1px #0f1922,0 1px 3px #08131d8a;z-index:1;
 }
 .vessel.boss .crest-anchor .sigil{width:22px}
-.vessel .sigil>svg:first-child{filter:none}
 .vessel>strong{
   display:flex;align-items:center;gap:2px;width:max-content;margin:0 0 2px auto;
   font-weight:700;line-height:15px;

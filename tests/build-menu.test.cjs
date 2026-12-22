@@ -37,6 +37,27 @@ function book(hero,kit="full"){
 }
 const pips=markup=>Array.from(markup.matchAll(/<i class="pip ([a-z]+)"><\/i>/g),m=>m[1]);
 
+test("七种珠面和怪物、技能的元素标识共用同一图集坐标，克制箭头独立显示",()=>{
+  const {env}=book("knibbs"),marks=env.GrandeInsignia;
+  const css=readFileSync(join(__dirname,"..","coast/insignia.css"),"utf8");
+  for(const [i,key] of ["fire","ice","wind","earth","dark","light","prism"].entries()){
+    const card=marks.crest(key),target=marks.crest(key,true);
+    assert.ok(card.includes('data-element="'+key+'"'));
+    assert.ok(target.includes('data-element="'+key+'"'));
+    assert.doesNotMatch(card,/<svg/);
+    assert.equal((target.match(/<svg/g)||[]).length,1);
+    assert.match(target,/class="affinity-arrow"/);
+    const rule=css.split("\n").find(line=>line.includes("[data-element="+key+"]"));
+    assert.ok(rule.includes(".pip"));
+    assert.equal(Math.round(parseFloat(rule.split("--orb-x:")[1])*6/100),i);
+  }
+  assert.match(css,/\.sigil,\.pip:not\(\.empty\)[^}]+orb-faces\.webp/);
+  assert.match(css,/\.sigil\[data-element=none\][^}]+orb-neutral\.webp/);
+  assert.equal(marks.crest("invalid"),marks.crest("none"));
+  assert.equal(marks.elementName("light"),"光");
+  assert.equal(marks.elementName("none"),"无属性");
+});
+
 test("三位角色和四地的每种属性收益都有同源图素，数字和单位与无障碍文本一致",()=>{
   const css=readFileSync(join(__dirname,"..","coast/insignia.css"),"utf8");
   const keys=new Set();
@@ -146,6 +167,8 @@ test("新档锁定卡可预览，HUD 共鸣与升级保留二级卡片",()=>{
   ui.openCard(b);assert.equal(detail.open,true);
   assert.match(detail.innerHTML,/data-act="resonate"/);
   click({act:"resonate"});assert.deepEqual(Array.from(game.state.deck),[a,b]);
+  assert.equal(detail.dataset.learned,"equipped");
+  assert.match(detail.innerHTML,/class="bp-learned"/);
   click({act:"upgrade"});assert.equal(popup.open,true);
   assert.match(popup.innerHTML,/总基础伤害.*?50.*?55/s);
   assert.match(popup.innerHTML,/总击溃力.*?70.*?77/s);
@@ -153,7 +176,27 @@ test("新档锁定卡可预览，HUD 共鸣与升级保留二级卡片",()=>{
   assert.doesNotMatch(popup.innerHTML,/等级倍率|每段|常态伤害|击溃伤害|满级|估算|实战施放/);
   click({act:"level-up"});assert.equal(popup.open,false);
   assert.equal(detail.open,true);assert.equal(game.cardInfo(b).level,2);
+  assert.equal(detail.dataset.learned,undefined);
+  assert.doesNotMatch(detail.innerHTML,/class="bp-learned"/);
   assert.match(detail.innerHTML,/Lv\.2/);
+});
+
+test("满编共鸣提示收入卡册，切换卡片不重播，也不挤掉已装备的技能",()=>{
+  const {game,order,ui,detail,click}=book("knibbs","");
+  for(const i of order.slice(1,4)){
+    game.state.imprints[game.cardInfo(i).id]=true;
+    assert.ok(game.resonate(i));
+  }
+  const next=order[4];
+  game.state.imprints[game.cardInfo(next).id]=true;
+  ui.openCard(next);assert.doesNotMatch(detail.innerHTML,/bp-learned/);
+  click({act:"resonate"});
+  assert.equal(detail.dataset.learned,"stored");
+  assert.match(detail.innerHTML,/新技能[\s\S]*已收入卡册/);
+  assert.deepEqual(Array.from(game.state.deck),order.slice(0,4));
+  click({act:"back"});ui.openCard(next);
+  assert.equal(detail.dataset.learned,undefined);
+  assert.doesNotMatch(detail.innerHTML,/bp-learned/);
 });
 
 test("未提供卡图或觉醒配置时仍可查看四项读数并返回",()=>{
