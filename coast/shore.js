@@ -17,109 +17,167 @@ function keepVitals(m,nearest){
   return m===nearest||!!m.warn||m.aggressive||m.hp<m.maxHp||m.red>0||m.broken>0;
 }
 
-// Interactive labels clear the fixed controls. Health always follows the model.
-function clearPin(x,end,half,above,below,boxes,ceiling,bottom){
-  let y=Math.min(bottom-below,end);
-  const blocked=(b,y)=>Math.abs(x-b[0])<half+b[2]&&y+below>b[1]-b[3]&&y-above<b[1]+b[3];
-  for(let i=0;i<boxes.length;i++){
-    const b=boxes.find(b=>blocked(b,y));
-    if(!b)break;
-    y=b[1]-b[3]-below;
-  }
-  if(y>=ceiling+above)return y;
-  y=ceiling+above;
-  for(let i=0;i<boxes.length;i++){
-    const b=boxes.find(b=>blocked(b,y));
-    if(!b)break;
-    y=b[1]+b[3]+above;
-  }
-  return Math.min(y,bottom-below);
-}
-
 // One SVG sheet for every hit, with one cell per glyph and two rows per
 // element. A row is selected on spawn. No live SVG filters, layout reads,
 // per-frame raster work or per-value texture cache.
 const DamageReadout=(()=>{
   const chars="0123456789!,";
+  // Upright lining figures. Keep counters open at the scale of a basic hit.
   const glyphs=[
-    [66,"M33 -1C56 -1 65 13 65 33V66Q65 101 33 101Q1 101 1 66V33C1 12 12 -1 33 -1ZM33 15Q22 15 22 34V66Q22 85 33 85Q44 85 44 66V34Q44 15 33 15Z"],
-    [47,"M1 22L27 0H39V83L47 99H4L15 84V29L1 36Z"],
-    [65,"M1 31L3 13Q15 -1 35 -1Q64 -1 64 26Q64 41 51 53L24 80H52L66 72L62 100H1V83L34 48Q49 33 42 22Q36 11 19 20L3 34Z"],
-    [65,"M4 8Q18 -1 34 -1Q62 -1 62 24Q62 40 47 47Q65 52 65 71Q65 101 30 101Q11 101 1 93L0 70Q15 83 29 83Q44 83 44 70Q44 56 24 56H16V40H24Q42 40 42 27Q42 16 30 16Q18 16 3 28Z"],
-    [70,"M37 0H60V60H70L68 77H60V100H39V77H0V60ZM39 27L17 60H39Z"],
-    [65,"M6 0H64L58 19H24L22 39Q31 34 41 35Q65 37 64 66Q64 101 29 101Q9 101 0 89L3 68Q15 82 29 82Q44 82 44 67Q44 45 13 58L3 53Z"],
-    [66,"M58 1L60 19Q24 13 21 43Q30 36 41 36Q65 36 65 67Q65 101 34 101Q0 101 1 58Q1 -3 58 1ZM33 53C17 53 18 84 33 84C49 84 49 53 33 53Z"],
-    [65,"M1 0H65V16L29 100H5L41 19H19L1 29Z"],
-    [66,"M14 47Q3 39 3 25Q3 -1 33 -1Q63 -1 63 25Q63 39 52 47Q66 53 66 71Q66 101 33 101Q0 101 0 71Q0 55 14 47ZM33 15C19 15 19 40 33 40C47 40 47 15 33 15ZM33 56C17 56 17 85 33 85C49 85 49 56 33 56Z"],
-    [66,"M8 99L6 81Q42 87 45 57Q36 64 25 64Q1 64 1 33Q1 -1 32 -1Q66 -1 65 42Q65 103 8 99ZM33 47C49 47 48 16 33 16C17 16 17 47 33 47Z"],
-    [28,"M2 1L29 0L22 67L6 69ZM3 78L25 77L24 100L2 100Z"],
-    [22,"M2 79L22 78L20 97L9 108H0L6 97H1Z"]
+    [68,"M34 -1C57 -1 67 22 67 50S57 101 34 101S1 78 1 50S11 -1 34 -1ZM34 7C22 7 18 25 18 50S22 93 34 93S50 75 50 50S46 7 34 7Z"],
+    [47,"M1 18L29 0H33V82Q33 94 47 96V100H0V96Q16 94 16 82V19L3 23Z"],
+    [64,"M3 26Q7 -1 34 -1Q62 -1 62 25Q62 45 41 64L17 86H43Q55 86 60 74L64 75L59 100H1V94L31 59Q45 42 45 28Q45 11 29 11Q15 11 8 28Z"],
+    [62,"M4 21Q12 -1 34 -1Q58 -1 58 20Q58 36 39 46Q61 49 61 69Q61 88 41 97Q18 107 1 93L5 76H9Q14 93 29 93Q44 93 44 72Q44 50 18 52V46Q42 39 42 23Q42 10 29 10Q17 10 9 24Z"],
+    [72,"M44 0H55V65H72L69 75H55V86Q55 95 65 96V100H29V96Q40 94 40 86V75H0V68ZM40 20L12 65H40Z"],
+    [61,"M11 1H45Q54 1 58 -2L59 0L54 15H18L14 39C38 31 60 42 60 67Q60 87 42 96Q20 107 1 94L5 76H9Q14 93 29 93Q43 93 43 71Q43 44 6 50L4 48Z"],
+    [66,"M57 -2L59 4Q26 15 19 47Q28 38 40 38Q65 38 65 67Q65 101 33 101Q1 101 1 62Q1 17 57 -2ZM18 59Q18 93 34 93Q49 93 49 68Q49 47 34 47Q24 47 18 55Z"],
+    [63,"M5 -2Q10 1 24 1H62V7L29 100H11L49 15H22Q10 15 5 28H1Z"],
+    [63,"M17 49Q4 40 4 25Q4 -1 32 -1Q59 -1 59 23Q59 36 44 46Q62 58 62 73Q62 101 31 101Q1 101 1 76Q1 60 17 49ZM38 42Q47 35 47 23Q47 6 32 6Q18 6 18 19Q18 30 38 42ZM23 53Q14 61 14 75Q14 94 31 94Q48 94 48 79Q48 68 23 53Z"],
+    [66,"M9 102L7 96Q40 85 47 53Q38 62 26 62Q1 62 1 33Q1 -1 33 -1Q65 -1 65 38Q65 83 9 102ZM48 41Q48 7 32 7Q17 7 17 32Q17 53 32 53Q42 53 48 45Z"],
+    [21,"M3 4L10 -1L18 4L13 68H8ZM1 91L10 82L20 91L10 100Z"],
+    [23,"M4 100Q14 94 12 91L3 84L11 75Q20 78 20 86Q20 96 7 104Z"]
   ];
-  // Highlight, core, foot, bevel, then the four transitions out of gold.
+  // Small caps are cut to keep the bowls and horizontal strokes open.
+  const caps={
+    W:[109,"M0 0H35V6Q27 7 30 18L43 69L56 0H67L82 69L95 16Q97 7 88 6V0H109V6Q104 7 102 17L81 101H71L55 35L41 101H30L9 18Q7 7 0 6Z"],
+    E:[66,"M0 0H62V25H57Q54 9 38 9H28V44H40Q49 44 50 32H55V65H50Q49 53 40 53H28V81Q28 91 38 91Q57 91 61 73H66L64 100H0V94Q9 94 9 83V17Q9 6 0 6Z"],
+    A:[78,"M34 -1H45L70 84Q73 94 79 94V100H45V94Q55 94 52 84L48 70H22L18 84Q15 94 24 94V100H0V94Q6 94 9 83ZM25 60H45L35 22Z"],
+    K:[78,"M0 0H37V6Q28 6 28 17V46L54 14Q60 6 50 6V0H76V6Q69 6 63 14L42 40L69 84Q75 94 80 94V100H55L29 54V83Q29 94 38 94V100H0V94Q9 94 9 83V17Q9 6 0 6Z"],
+    C:[68,"M63 5L65 34H60Q56 8 41 8Q21 8 21 50Q21 92 42 92Q56 92 63 66H68L65 94Q55 101 40 101Q1 101 1 50Q1 -1 43 -1Q55 -1 63 5Z"],
+    R:[85,"M0 0H41Q74 0 74 26Q74 43 55 51L75 84Q82 94 89 95V100H68Q61 99 56 90L37 56H29V83Q29 94 40 95V100H0V95Q11 94 11 83V17Q11 6 0 5ZM29 10V47H36Q55 47 55 28Q55 10 36 10Z"],
+    I:[38,"M0 0H38V6Q29 6 29 17V83Q29 94 38 94V100H0V94Q9 94 9 83V17Q9 6 0 6Z"],
+    T:[72,"M1 0H71L72 29H67Q62 9 49 9H46V83Q46 94 57 94V100H15V94Q26 94 26 83V9H23Q10 9 5 29H0Z"],
+    S:[59,"M53 5L55 29H50Q47 8 31 8Q17 8 17 21Q17 30 36 40Q58 52 58 72Q58 101 26 101Q13 101 3 95L1 67H6Q11 92 28 92Q42 92 42 77Q42 66 24 57Q2 45 2 28Q2 -1 32 -1Q44 -1 53 5Z"],
+    B:[70,"M0 0H37Q66 0 66 23Q66 39 48 46Q69 51 69 71Q69 100 38 100H0V94Q9 94 9 83V17Q9 6 0 6ZM28 9V43H33Q46 43 46 25Q46 9 33 9ZM28 52V81Q28 91 35 91Q49 91 49 72Q49 52 34 52Z"]
+  };
+  // Washes are intentionally close in value. Only the upper third catches
+  // the gold of a broken guard. Keep plain attacks white.
   const inks={
-    none: ["fff","fff","fff","415965","ffde7a","ffe8a1","fff1c0","fffbeb"],
-    fire: ["ffdfad","ff7952","f9432e","aa211b","ffd667","ffc36d","ffa965","ff905c"],
-    ice:  ["efffff","73ddff","36abff","11629c","ffda6c","ffe1a1","e5e9d7","abe8fa"],
-    wind: ["deffe6","64f2bb","0fd494","008565","ffdc72","f8e597","ceeeac","93f3b9"],
-    earth:["ffdfb9","ed995a","a74821","5f2715","ffda67","ffd675","ffc478","f7af6b"],
-    dark: ["f4dcff","cb97ff","a965ff","6337a3","ffda6b","ffdfa2","f5d7d1","dfbbf5"],
-    light:["fffef0","fff8b0","ffe868","bc922f","ffdb68","ffe894","fff2b1","fff9ce"]
+    none: ["ffffff","ffffff","ffffff","faedc6","fff8e5"],
+    fire: ["ffbb98","f39c7b","e57a5e","f7d798","f2b588"],
+    ice:  ["d9eff4","abd7eb","8cc3db","ebdfbc","c9dbda"],
+    wind: ["c6edda","94d3be","7ac8ad","e8dfb4","bcdabd"],
+    earth:["f4c597","e2a66e","c58753","f4cd89","eab679"],
+    dark: ["e6dcf4","c7b4e7","b198d8","f1ddba","d9c9d9"],
+    light:["fff3cb","f7e2a4","efce89","fbe4a6","f9e6ad"]
   };
   const elements=Object.keys(inks),tiers=[.52,.75,1];
-  function sheet(){
-    const paths=glyphs.map(([w,d],i)=>`<path transform="translate(${100*i+58-w/2} 0)" d="${d}"/>`).join("");
-    let defs=`<g id="glyphs" fill-rule="evenodd" stroke-linejoin="round" transform="skewX(-9)">${paths}</g>`;
-    let rows="";
-    for(const name of elements){
-      const [high,core,low,edge,honey,soft,mix,tint]=inks[name];
-      for(const broken of [0,1]){
-        const row=elements.indexOf(name)*2+broken;
-        const colors=broken?["ffcb44",honey,soft,mix,tint,core,low]:[high,core,low];
-        const stops=broken?[0,.12,.21,.3,.415,.57,1]:[0,.39,1];
-        const ramp=colors.map((c,i)=>`<stop offset="${stops[i]}" stop-color="#${c}"/>`).join("");
-        defs+=`<linearGradient id="r${row}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="100">${ramp}</linearGradient>`;
-        rows+=`<g transform="translate(0 ${row*124+10})">
-          <use href="#glyphs" fill="#21161b" stroke="#21161b" stroke-width="11" y="6"/>
-          <use href="#glyphs" fill="#21161b" stroke="#21161b" stroke-width="9"/>
-          <use href="#glyphs" fill="#${edge}" stroke="#${edge}" stroke-width="3" y="4"/>
-          <use href="#glyphs" fill="url(#r${row})"/></g>`;
-      }
-    }
-    const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${100*chars.length} ${248*elements.length}" preserveAspectRatio="none"><defs>${defs}</defs>${rows}</svg>`;
+  function image(width,height,body){
+    const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">${body}</svg>`;
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
   }
+  // Bake the ink keyline and penumbra as static vector layers. No live
+  // text filter or highlight pass, regardless of the number of projectiles.
+  function ink(id,fill,stroke){
+    return `<use href="#${id}" fill="#101a20" stroke="#101a20" stroke-width="${stroke+6}" opacity=".34" y="2"/>
+      <use href="#${id}" fill="#142027" stroke="#142027" stroke-width="${stroke}" opacity=".9" y="1"/>
+      <use href="#${id}" fill="${fill}" stroke="${fill}" stroke-width="${stroke>8?0:1.4}"/>`;
+  }
+  function sheet(paths,width,small=false){
+    let defs=`<g id="glyphs" fill-rule="evenodd" stroke-linejoin="round">${paths}</g>`;
+    let rows="";
+    for(const name of elements){
+      const [high,core,low,mix,tint]=inks[name];
+      for(const broken of [0,1]){
+        const row=elements.indexOf(name)*2+broken;
+        const colors=small?["fff4dc",broken?"f0cc88":high]:
+          broken?["ffedb8","f7d58b",mix,tint,core,low]:[high,core,low];
+        const stops=small?[0,1]:broken?[0,.15,.3,.415,.6,1]:[0,.54,1];
+        const ramp=colors.map((c,i)=>`<stop offset="${stops[i]}" stop-color="#${c}"/>`).join("");
+        defs+=`<linearGradient id="r${row}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="100">${ramp}</linearGradient>`;
+        rows+=`<g transform="translate(0 ${row*124+11})">${ink("glyphs","url(#r"+row+")",small?14:6)}</g>`;
+      }
+    }
+    return image(width,248*elements.length,`<defs>${defs}</defs>${rows}`);
+  }
 
+  function lettering(word,tracking){
+    let x=0,paths="";
+    for(const ch of word){
+      if(ch===" "){x+=38;continue;}
+      const [advance,d]=caps[ch];
+      paths+=`<path transform="translate(${x} 0)" d="${d}"/>`;
+      x+=advance+tracking;
+    }
+    return {paths,width:x-tracking};
+  }
+
+  function stampSheet(layer){
+    const labels={};
+    let x=0,paths="";
+    for(const word of ["WEAK","CRIT","RESIST","WEAK CRIT","RESIST CRIT"]){
+      const mark=lettering(word,12);
+      labels[word]={start:x,width:mark.width+48};
+      paths+=`<g transform="translate(${x+24} 0)">${mark.paths}</g>`;
+      x+=labels[word].width;
+    }
+    layer.style.setProperty("--hit-caps",sheet(paths,x,true));
+    return {labels,width:x};
+  }
+
+  function breakSeal(){
+    const mark=lettering("BREAK",24);
+    return image(840,160,`<defs>
+      <linearGradient id="brass" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#fff0be"/><stop offset=".58" stop-color="#f1d18c"/><stop offset="1" stop-color="#d3aa64"/>
+      </linearGradient>
+      <path id="rule" fill-rule="evenodd" d="M6 80L98 76L118 58L140 80L118 102L98 84ZM106 80L118 92L130 80L118 68ZM112 80L118 74L124 80L118 86Z"/>
+      <g id="seal" fill-rule="evenodd" stroke-linejoin="round">
+        <use href="#rule"/><use href="#rule" transform="translate(840 0) scale(-1 1)"/>
+        <g transform="translate(${(840-mark.width)/2} 30)">${mark.paths}</g>
+      </g>
+    </defs>${ink("seal","url(#brass)",6)}`);
+  }
+
+  const noteColors={
+    "#7fffb0":"#ade8bd","#86ffe1":"#ade5ce","#fb7185":"#f79d8a",
+    "#ffe3a6":"#f6dda5","#67e8f9":"#b7e5e6","#ffdf89":"#efcf8d"
+  };
   function paint(layer,n,e,w,h){
     if(n.readout?.event===e&&n.readout.w===w&&n.readout.h===h)return n.readout;
     n.lane=null;
     if(e.digits===undefined){
-      // A notice may reuse a former damage node. Restore its own content and
-      // size, including healing, loot, incoming damage and the BREAK call.
-      if(n.readout){
-        n.className="notice";
-        n.textContent=e.text;n.style.color=e.color;n.style.fontSize=e.size?e.size+"px":"";
-        delete n.dataset.tier;delete n.dataset.ink;
+      delete n.dataset.tier;delete n.dataset.ink;
+      n.textContent=e.text;
+      if(e.text==="BREAK"){
+        if(!layer.seal){
+          layer.style.setProperty("--hit-seal",breakSeal());layer.seal=true;
+        }
+        const size=Math.min(26,Math.max(19,Math.min(w,h)*.055));
+        n.className="notice hit-break";
+        n.style.color="transparent";n.style.fontSize=size+"px";
+        return n.readout={event:e,w,h,half:size*3.39+2,hh:size*.65+2};
       }
+      const size=e.size||15;
+      n.className="notice hit-note";
+      n.style.color=noteColors[e.color]||e.color;n.style.fontSize=size+"px";
       const width=Array.from(e.text).reduce((v,c)=>v+(c.charCodeAt(0)>255?1.02:.62),0);
-      return n.readout={event:e,w,h,half:Math.min(w*.38,Math.max(13,width*(e.size||14)/2+5)),hh:(e.size||14)*.59+2};
+      return n.readout={event:e,w,h,half:Math.min(w*.38,Math.max(13,width*size/2+5)),hh:size*.66+2};
     }
     if(!layer.hitSheet){
-      layer.style.setProperty("--hit-sheet",sheet());layer.hitSheet=true;
+      const paths=glyphs.map(([w,d],i)=>`<path transform="translate(${100*i+50-w/2} 0)" d="${d}"/>`).join("");
+      layer.style.setProperty("--hit-sheet",sheet(paths,100*chars.length));layer.hitSheet=true;
     }
     const weak=e.affinity==="weak",resist=e.affinity==="resist";
     const label=[weak?"WEAK":resist?"RESIST":"",e.crit?"CRIT":""].filter(Boolean).join(" ");
     const tier=Number(weak||!!e.crit)+Number(!!e.broken);
     const base=Math.min(50,Math.max(30,Math.min(w,h)*.096))*(e.compact?.85:1);
-    const mark=label?Math.max(10,Math.round(base*.31)):0;
+    const mark=label?Math.max(12,Math.round(base*(tier ? .345 : .31))):0;
     const ink=Object.hasOwn(inks,e.element)?e.element:"none";
     const row=(elements.indexOf(ink)*2+Number(!!e.broken))*100/(elements.length*2-1);
     n.className="damage hit-readout";
     n.dataset.tier=String(tier);n.dataset.ink=ink;
     n.replaceChildren();
+    let labelWidth=0;
     if(label){
+      const atlas=layer.stamps??=stampSheet(layer);
+      const {start,width}=atlas.labels[label];
       const tag=document.createElement("b");
       tag.textContent=label+" ";tag.style.fontSize=mark+"px";
-      if(resist)tag.style.color="#e2e8f0";
+      labelWidth=mark*width/124;
+      tag.style.width=labelWidth+"px";
+      tag.style.backgroundSize=100*atlas.width/width+"% 1400%";
+      tag.style.backgroundPosition=100*start/(atlas.width-width)+"% "+row+"%";
       n.append(tag);
     }
     const run=document.createElement("em");
@@ -127,7 +185,7 @@ const DamageReadout=(()=>{
     for(const ch of e.digits+(e.crit?"!":"")){
       const i=chars.indexOf(ch);
       if(i<0)continue;
-      const advance=glyphs[i][0]+6;
+      const advance=glyphs[i][0]+8;
       width+=advance;
       const digit=document.createElement("i");
       digit.style.backgroundPosition=i*100/(chars.length-1)+"% "+row+"%";
@@ -138,8 +196,8 @@ const DamageReadout=(()=>{
     const size=Math.min(base*tiers[tier],w*.64*124/width);
     n.style.fontSize=size+"px";
     // Reserve the peak footprint from the first frame, including the tags.
-    const half=Math.max(width*size/124*1.055,mark*label.length*.76)*.585+3;
-    const hh=(size+mark*1.16)*.585+2;
+    const half=Math.max(width*size/124,labelWidth)*.585+3;
+    const hh=(size+mark)*.585+2;
     return n.readout={event:e,w,h,half,hh,damage:true};
   }
   // Match the actual occupied edges. A fixed step can miss the gap between
@@ -147,16 +205,16 @@ const DamageReadout=(()=>{
   const columns=[0,1,-1,1.45,-1.45];
   function place(n,x,y,boxes,w,h,top){
     const {half,hh,side}=n.readout,step=Math.min(116,2*half+17)*side;
-    let best=Infinity,px=x,py=y;
-    for(let k=n.lane?-1:0;k<columns.length*2;k++){
+    const base=Math.min(h-hh-3,Math.max(top+hh,y));
+    let best=Infinity,px=Math.min(w-half-3,Math.max(half+3,x)),py=base;
+    for(let k=0;k<columns.length*2;k++){
       // Near the top, the only free lane may be below the target.
       const down=k>=columns.length;
       if(down&&best<Infinity)break;
-      const dx=k<0?n.lane[0]:columns[k%columns.length]*step;
+      const dx=columns[k%columns.length]*step;
       const u=Math.min(w-half-3,Math.max(half+3,x+dx));
       const lateral=1.24*Math.abs(u-x);
       if(lateral>=best)continue;
-      const base=Math.min(h-hh-3,Math.max(top+hh,y+(k<0?n.lane[1]:0)));
       let v=base;
       for(let pass=0;pass<5;pass++){
         let next=v;
@@ -174,25 +232,23 @@ const DamageReadout=(()=>{
         if(next<top+hh||next>h-hh-3||lateral+Math.abs(y-next)>=best)break;
         v=next;
       }
-      if((k<0&&best<Infinity)||best<39)break;
+      if(best<39)break;
     }
-    if(n.readout.damage&&best===Infinity){n.hidden=true;return;}
-    if(n.hidden)n.hidden=false;
-    if(!n.lane)n.lane=[0,0];
-    n.lane[0]=px-x;n.lane[1]=py-y;
-    boxes.push([px,py,half,hh]);
-    n.style.translate=Math.round(px)+"px "+Math.round(py)+"px";
+    n.hidden=false;
+    n.lane=[Math.round(px),Math.round(py),half,hh];
+    boxes.push(n.lane);
+    n.style.translate=n.lane[0]+"px "+n.lane[1]+"px";
   }
-  const visibleHits=new Map(),maxHits=4;
+  const visibleHits=new Map(),maxHits=4,fresh=[];
   function layout(layer,rectangles,heroX,w,h,top){
     const nodes=layer.children;
-    // Latest hit stays near the enemy. Only retire older entries in the
-    // same volley, never hits on the next body in a pack or combat notices.
-    visibleHits.clear();
+    // Existing numbers own their screen pixels until they expire. Reserve
+    // those rectangles before placing anything that arrived this frame.
+    visibleHits.clear();fresh.length=0;
     for(let j=nodes.length-1;j>=0;j--){
       const n=nodes[j];
       if(!n.anchor)continue;
-      const {x,y,event:e}=n.anchor;
+      const {event:e}=n.anchor;
       // A long-lived crit must not reappear when newer, shorter hits expire.
       if(n.retired===e)continue;
       if(n.retired)n.retired=null;
@@ -203,16 +259,23 @@ const DamageReadout=(()=>{
         visibleHits.set(e.readoutKey,prior+1);
       }
       const stamp=paint(layer,n,e,w,h);
-      if(stamp.damage&&e.t<.191){
+      if(stamp.damage&&(e.t<.191||!stamp.settled)){
         // A single impact curve for all tiers, including stacked criticals.
-        const t=e.t,rise=1-Math.pow(1-Math.min(1,t/.072),3);
+        const t=e.t??.191,rise=1-Math.pow(1-Math.min(1,t/.072),3);
         const rest=Math.min(1,Math.max(0,(t-.072)/.119));
-        const scale=.72+.45*rise-.17*rest*rest*(3-2*rest);
+        const scale=t>=.191?1:.92+.12*rise-.04*rest*rest*(3-2*rest);
         n.style.transform="translate(-50%,-50%) scale("+scale+")";
+        stamp.settled=t>=.191;
       }
-      stamp.side??=(x<heroX?-1:1);
+      if(n.lane)rectangles.push(n.lane);
+      else fresh.push(n);
+    }
+    for(const n of fresh){
+      const {x,y}=n.anchor;
+      n.readout.side=x<heroX?-1:1;
       place(n,x,y,rectangles,w,h,top);
     }
+    fresh.length=0;
   }
   return {layout};
 })();
@@ -222,64 +285,30 @@ function makeShoreHUD(view){
   const by=id=>document.getElementById(id),layer=by("field-labels"),pins=new Map();
   const project=(m,h)=>view.screenPoint(m.x,view.ground(m.x,m.z)+h,m.z);
   const timers=new Map(),locals=by("play-hud").getElementsByClassName("npc");
-  function landmarks(g,top,dock,head,w){
+  function landmarks(g,top,dock,w){
     const s=g.state,p=s.player,blocked=!s.running||s.aim||s.travel||g.inCombat();
-    const placed=[];
+    // Only the screen edge constrains an interaction. A moving gauge, a
+    // second speaker or an appearing countdown cannot displace a tap target.
     const place=(id,a,h)=>{
       const btn=by(id);btn.hidden=blocked||!a;
       if(btn.hidden)return;
       const pt=project(a,h);
-      let x=Math.min(w-34,Math.max(34,Math.round(pt.x)));
-      // World buttons stay above the crystal/anvil, clear of both lines of player HP.
-      let y=Math.round(pt.y)-3;
-      if(Math.abs(x-head.x)<80)y=Math.min(y,Math.floor(head.y)-39);
-      for(const v of placed)if(Math.abs(x-v.x)<62&&Math.abs(y-v.y)<36)y=v.y-37;
-      // If a row of buttons blocks the anvil, prefer a small lateral shift
-      // to placing its action on the opposite side of the character.
-      const pinY=y,pinX=x,bottom=layer.clientHeight;
-      y=clearPin(x,pinY,33,31,4,dock,top,bottom);
-      let distance=Math.abs(y-pinY);
-      if(distance>34)for(const offset of [-12,12,-28,28,-48,48]){
-        const next=pinX+offset;
-        if(next<34||next>w-34||Math.abs(offset)>=distance)continue;
-        const row=clearPin(next,pinY,33,31,4,dock,top,bottom);
-        const d=Math.hypot(offset,row-pinY);
-        if(d<distance){x=next;y=row;distance=d;}
-      }
-      placed.push({x,y});
-      btn.style.transform="translate("+x+"px,"+y+"px) translate(-50%,-100%)";
+      const x=Math.min(w-34,Math.max(34,Math.round(pt.x)));
+      const y=Math.max(top+32,Math.min(layer.clientHeight-4,Math.round(pt.y)-3));
+      track(btn,x,y);
       dock.push([x,y-15,33,15]);
     };
     place("beacon-use",Coast.waypoints.find(a=>s.beacons[a.id]&&Math.hypot(p.x-a.x,p.z-a.z)<2.35),4.38);
     place("forge-use",g.nearForge(),2.42);
-    // Two neighbours may share the same counter. Keep both nameplates
-    // selectable and let the pointer follow the NPC, even if its label shifts.
-    const labels=[];
     for(const b of locals){
       if(b.hidden||!b.anchor)continue;
-      const ax=Math.round(b.anchor.x),ay=Math.round(b.anchor.y);
-      if(ax<0||ax>w||ay<top||ay>layer.clientHeight){b.style.visibility="hidden";continue;}
+      const ax=Math.round(b.anchor.x),y=Math.round(b.anchor.y);
+      if(ax<0||ax>w||y<0||y>layer.clientHeight){b.style.visibility="hidden";continue;}
       b.style.visibility="";
       const half=22+Math.ceil(b.textContent.length*5.8);
-      labels.push({b,ax,ay,half,x:Math.max(half+4,Math.min(w-half-4,ax))});
-    }
-    labels.sort((a,b)=>a.ax-b.ax);
-    for(let i=1;i<labels.length;i++){
-      const a=labels[i-1],b=labels[i],gap=a.half+b.half+4;
-      if(Math.abs(a.ay-b.ay)>36||b.x-a.x>=gap||2*gap+4>w)continue;
-      const left=Math.max(a.half+4,Math.min(w-b.half-gap-4,Math.round((a.ax+b.ax-gap)*.5)));
-      if(left<=a.ax+a.half-9&&left+gap>=b.ax-b.half+9){a.x=left;b.x=left+gap;}
-    }
-    for(const {b,ax,ay,half,x} of labels){
-      let y=ay;
-      if(Math.abs(x-head.x)<half+53&&y>head.y-34&&y<head.y+32)y=Math.floor(head.y)-35;
-      for(const v of placed){
-        if(Math.abs(x-v.x)<half+(v.half||34)&&y>v.y-35&&y<v.y+34)y=v.y-36;
-      }
-      y=clearPin(x,y,half,25,6,dock,top,layer.clientHeight);
-      placed.push({x,y,half});
+      const x=Math.max(half+4,Math.min(w-half-4,ax));
       b.style.setProperty("--pin-shift",Math.max(-half+10,Math.min(half-10,ax-x))+"px");
-      b.style.transform="translate("+x+"px,"+y+"px) translate(-50%,-100%)";
+      track(b,x,y);
       dock.push([x,y-12,half,14]);
     }
     const info=by("resonate-use"),pick=Rift.order.find(i=>s.imprints[Rift.skills[i].id]&&!s.unlockedSkills[i]);
@@ -297,17 +326,14 @@ function makeShoreHUD(view){
     if(s.drops.some(d=>d.kind&&(d.x-a.x)**2+(d.z-a.z)**2<2.1**2))return 0;
     return left;
   }
-  function drawClocks(clocks,boxes,body,w,h,top){
-    // Give combat, the player and pickups priority. Never move a spent
-    // site's clock to the side of a passing character.
+  function drawClocks(clocks,boxes,w,h){
+    // A spent site's clock is a ground label. Keep it attached even when
+    // the player, an enemy or a skill button crosses its position.
     for(const [m,node] of timers)if(!clocks.has(m)){node.remove();timers.delete(m);}
     for(const [m,left] of clocks){
-      // Anchor the bottom of the ring to the ground. A passing hero may
-      // dim it but cannot displace it or make it vanish above their head.
       const a=m.site,point=project(a,.16),x=Math.round(point.x),y=Math.round(point.y)-12;
       let node=timers.get(m);
-      if(x<22||x>w-22||y<top+27||y>h-15||
-        boxes.some(box=>box!==body&&Math.abs(x-box[0])<box[2]+20&&Math.abs(y-6-box[1])<box[3]+20)){
+      if(x< -22||x>w+22||y< -15||y>h+27){
         if(node)node.hidden=true;
         continue;
       }
@@ -317,7 +343,6 @@ function makeShoreHUD(view){
         layer.append(node);timers.set(m,node);
       }
       node.hidden=false;
-      node.classList.toggle("covered",Math.abs(x-body[0])<body[2]&&Math.abs(y-body[1])<body[3]-6);
       node.style.transform="translate("+x+"px,"+y+"px) translate(-50%,-50%)";
       const key=m.remaining+"/"+a.charges,changed=node.dataset.daily!==key;
       if(changed){
@@ -339,12 +364,6 @@ function makeShoreHUD(view){
   // Cache actual button bounds in field coordinates. A single equipped skill
   // leaves the rest of the arc available to reward labels and damage numbers.
   let lastDock="",lastCard,zones=[];
-  const actions=[];
-  // Test a round key against a projected rectangle, ignoring grazes at the rim.
-  function covers(b,left,right,top,bottom){
-    const dx=Math.max(0,left-b.x,b.x-right),dy=Math.max(0,top-b.y,b.y-bottom);
-    return dx*dx+dy*dy<b.r*b.r*.72;
-  }
   function dockBounds(w,h){
     const bar=by("skillbar"),roll=by("roll"),basic=by("basic"),party=by("field-party"),talk=by("speak");
     const quest=by("quest"),route=by("bearing"),resonate=by("resonate-use");
@@ -352,7 +371,6 @@ function makeShoreHUD(view){
       route.hidden,route.textContent,resonate.hidden,resonate.textContent].join("/");
     if(key===lastDock&&bar.firstElementChild===lastCard)return zones;
     lastCard=bar.firstElementChild;
-    actions.length=0;
     const frame=layer.getBoundingClientRect();
     const controls=[...bar.querySelectorAll("button:not([hidden])")];
     controls.push(basic,roll,by("build-open"),by("open-settings"),by("show-map"));
@@ -368,7 +386,6 @@ function makeShoreHUD(view){
       const action=pip>0||el===roll||el===basic;
       const x=box.left-frame.left+box.width/2,y=box.top-frame.top+box.height/2;
       zones.push([x,y-pip/2,box.width/2+3,(box.height+pip)/2+(action?0:10)]);
-      if(action)actions.push({el,x,y,r:box.width/2,overlap:false});
     }
     lastDock=controls.length===zones.length?key:"";
     return zones;
@@ -399,27 +416,8 @@ function makeShoreHUD(view){
     return pin;
   }
   const hero=make(true);
-  // The enemy's two rails always stay on its head. If they cross the player's
-  // health, tuck just the player's rail underfoot until the two separate.
-  let tuckedUntil=0;
-  function pilotHeight(list,anchor,foot,now,h){
-    let clearAbove=anchor.y,overlap=false,below=true;
-    const lower=foot.y+39;
-    for(const {a,pt,m,priority} of list){
-      if(!priority||a.resource||!(m.aggressive||m.red||m.broken||m.warn)||
-         Math.abs(pt.x-anchor.x)>(m.group?84:112))continue;
-      const top=pt.y-(a.isBoss?43:m.group?28:38);
-      const end=pt.y+(m.warn||m.broken?18:2);
-      if(end>anchor.y-30&&top<anchor.y+3){
-        overlap=true;
-        clearAbove=Math.min(clearAbove,top-5);
-      }
-      if(end>lower-30&&top<lower+3)below=false;
-    }
-    if(overlap)tuckedUntil=now+.45;
-    if(below&&lower<h-4&&(overlap||now<tuckedUntil))return lower;
-    return clearAbove;
-  }
+  // Separate the player's gauge from the field of enemy nameplates. Neither
+  // changes sides or asks another label to move as an opponent passes.
   const track=(el,x,y)=>{el.style.transform="translate("+Math.round(x)+"px,"+Math.round(y)+"px) translate(-50%,-100%)";};
   const fill=(el,x)=>{el.style.transform="scaleX("+Math.min(1,Math.max(0,x))+")";};
   const put=(el,s)=>{if(el.textContent!==s)el.textContent=s;};
@@ -437,7 +435,7 @@ function makeShoreHUD(view){
   function nextStop(game,seen,w,h){
     if(nearby)nearby.hidden=true;
     const {player:p,mobs,guide,aim,fallenAt}=game.state;
-    if(!window.Grande||w>=h||seen.size||guide||aim||fallenAt!=null||game.inCombat()||game.state.court?.inside||by("quest").dataset.cue==="burst")return;
+    if(!window.Grande||w>=h||seen.size||guide||aim||fallenAt!=null||game.inCombat()||game.state.court?.inside)return;
     const area=game.zone();
     let best,range=Infinity;
     for(const m of mobs){
@@ -461,12 +459,52 @@ function makeShoreHUD(view){
     const h0=(head[a.skin]||head[a.kind]||2.5)*(fixed?1:a.size);
     return window.GrandeRegion?.pinHeight?.(a)??a.labelHeight??(h0+(fixed ? .09 : .23));
   }
-  function field(game){
+  let farGoal=false,portTurn;
+  function guide(game,advice,stats){
+    const s=game.state,{player:p,guide:goal}=s,dir=by("bearing");
+    const distance=goal?Math.hypot(goal.x-p.x,goal.z-p.z):0;
+    const home=goal?.site?.home||goal?.zone||goal?.home;
+    const inZone=!home||home===game.zone();
+    // The bearing must not depend on a nameplate flickering across a screen
+    // edge. Use a small dead band when a close-up trail takes over.
+    if(!goal||distance<10)farGoal=false;
+    else if(distance>13)farGoal=true;
+    dir.hidden=!farGoal||!!s.aim||!!advice?.lead;
+    let bend;
+    if(goal){
+      const area=globalThis.GrandeWorld?GrandeWorld.at(p):window.GrandeRegion;
+      if(inZone){
+        if(home==="port"&&typeof makePortGuide==="function"){
+          portTurn??=makePortGuide(Coast);
+          bend=portTurn(p,goal);
+        }else bend=area?area.waypoint?.(p,goal):window.GrandeCity?.waypoint(p,goal);
+      }
+      if(!dir.hidden){
+        const dx=(bend||goal).x-p.x,dz=(bend||goal).z-p.z;
+        dir.firstElementChild.style.transform="rotate("+view.bearing(dx,dz)+"rad)";
+        put(dir.lastElementChild,(goal.site?.name||goal.name)+" "+Math.ceil(bend?.distance??distance)+" m");
+      }
+    }
+    if(!view.setTrail)return bend;
+    const point=advice?.spot||goal;
+    const blocked=!point||!s.running||s.aim||s.travel||s.fallenAt!=null||s.recoverUntil!=null||
+      s.court?.inside||game.gm||!window.Grande||!advice?.lead&&game.inCombat();
+    if(blocked){view.setTrail(null);return bend;}
+    // A null turn means a wall interrupted the search. Keep the compass
+    // bearing, but don't draw a walkable line across an impassable gap.
+    const trail=!!goal&&inZone&&bend!==null&&!goal.aggressive&&distance>(goal.site?stats.range:2.8);
+    const ring=!point.dead&&(!point.aggressive||!!advice?.lead)&&Math.hypot(point.x-p.x,point.z-p.z)<24;
+    const radius=point.site?Math.max(1.14,Math.min(2.45,point.site.size*1.38)):1.15;
+    view.setTrail(ring||trail?{id:s.goalId||point.site?.id||point.id,player:p,
+      waypoint:bend||goal,target:point,radius,ring,trail}:null);
+    return bend;
+  }
+  function field(game,advice){
     const s=game.state,p=s.player,w=layer.clientWidth,h=layer.clientHeight;
     if(!w||!h)return;
     const tiny=h<295,spell=s.aim&&!s.aim.cancel?Rift.skills[s.aim.i]:null;
-    const foot=project(p,0),anchor=project(p,2.65),stat=game.stats();
-    anchor.y-=7;
+    const foot=project(p,0),stat=game.stats();
+    const anchor={x:foot.x,y:Math.min(h-6,foot.y+(tiny?32:39))};
     const hp=p.hp<=0?0:Math.max(1,Math.floor(p.hp+1e-6));
     put(hero.count,hp+" / "+Math.max(1,Math.floor(stat.maxHp+1e-6)));
     hero.node.classList.toggle("low",p.hp/stat.maxHp<.31);
@@ -482,7 +520,6 @@ function makeShoreHUD(view){
     const right=view.groundVector(1,0);
     const px=view.screenPoint(p.x+right.x,view.ground(p.x,p.z),p.z+right.z).x-foot.x;
     const dock=dockBounds(w,h).slice();
-    for(const button of actions)button.overlap=false;
     const body=[foot.x,foot.y-height/2,Math.max(19,px*.86),height/2+6];
     const clocks=new Map();
     const inside=s.court?.inside;
@@ -503,20 +540,13 @@ function makeShoreHUD(view){
       const vitals=combat?.vitals?.(m);
       const pt=project(m,vitals?.labelHeight??pinHeight(a));
       if(pt.x<0||pt.x>w||pt.y<3||pt.y>h)continue;
-      if(a.resource&&!priority){
-        if(w<960&&pt.y<top+(s.guide?104:74))continue;
-        if(pt.x<20||pt.x>w-20||pt.y<top+16||pt.y>h-(tiny?42:h<500?65:105))continue;
-        if(dock.some(([x,y,b,c])=>Math.abs(x-pt.x)<b+34&&Math.abs(y-(pt.y-22))<c+21))continue;
-      }
-      // Keep the order stable across weapon swaps and target changes.
-      list.push({m,a,pt,vitals,combat,priority,order:priority?(m.group?-1:-2):dist2});
+      list.push({m,a,pt,vitals,combat,priority});
     }
-    anchor.y=pilotHeight(list,anchor,foot,s.time,h);
     track(hero.node,anchor.x,anchor.y);
     dock.push([anchor.x,anchor.y-12,50,16]);
-    landmarks(game,top,dock,anchor,w);
+    landmarks(game,top,dock,w);
     const rectangles=[...dock,body],announced=new Set();
-    for(const {m,a,pt,vitals,combat,priority} of list.sort((l,r)=>l.order-r.order)){
+    for(const {m,a,pt,vitals,combat,priority} of list){
       if(!pins.has(m))pins.set(m,make(false,a));
       const t=pins.get(m),el=t.node;
       el.dataset.mob=a.id;
@@ -557,7 +587,7 @@ function makeShoreHUD(view){
           item.innerHTML=TideMarks.attribute("resource");
           item.append(bonus);t.prize.append(item);
         }
-        t.split=!!(m.group||bonus||gains.length>1||gains[0]?.value.length>3);
+        t.split=!!(m.group||bonus||gains.length>1||gains[0]?.value.length>3||String(m.maxHp).length>3);
         el.classList.toggle("separate-reward",t.split);
         t.prize.style.color=a.elite?"#ffe399":"#f1e4cb";
         el.dataset.reward=key;
@@ -577,66 +607,32 @@ function makeShoreHUD(view){
         if(m.red>0&&m.st>0)t.extra.style.setProperty("--clean",(100*(1-m.red/m.st)).toFixed(2)+"%");
         el.classList.toggle("defended",!m.broken&&stat.enemyDefense>0);
       }
-      // During the rising BREAK call the rail needs only its countdown.
-      const countdown=m.broken&&(!pack||m===target)?
-        (m.breakDuration-m.broken<1?Math.ceil(m.broken)+"s":"BREAK "+Math.ceil(m.broken)):"";
+      // The impact stamp already announces BREAK. Keep the recovery clock
+      // short and constant-width for the entire window.
+      const countdown=m.broken&&(!pack||m===target)?Math.ceil(m.broken)+"s":"";
       const info=m.warn?(m.warn.label||({charge:"冲锋",slam:"重砸",boss_clock:"钟摆"}[a.special]||"齐射")+" !"):
         (combat?.status?.(m)||countdown);
       t.label.hidden=!info;put(t.label,info);
       el.classList.toggle("danger",!!m.warn);
-      // The bottom edge of the rails is the head anchor. Crowding can hide
-      // a payout or an idle prop, never move the target under a different bar.
+      // Reserve the reward and health rails for the whole life of a target,
+      // including during a hit. Only new numbers consume these bounds.
       const half=Math.max(pack?23:a.isBoss?48:a.resource?34:42,skill?62:0,Math.min(w*.45,info.length*5.5));
       const x=pt.x,end=pt.y-3,left=pack?6:t.crest?11:0,below=info?20:4;
-      const rail=pack?22:a.isBoss?38:m.maxSt?34:25,fullHeight=rail+(t.split?16:0);
-      const cramped=rectangles.some(([u,v,b,c])=>Math.abs(u-x+left)<b+half+left&&end+below>v-c&&end-fullHeight<v+c);
-      if(a.resource&&!priority&&cramped)continue;
-      const compact=cramped||end<top+fullHeight||!showReward||pack&&(m.aggressive||m.broken>0);
-      const above=compact?rail:fullHeight;
-      el.classList.toggle("compact",compact);
+      const rail=pack?22:a.isBoss?38:m.maxSt?34:25,above=rail+(t.split&&showReward?16:0);
       el.classList.toggle("protected",!!priority);
       track(el,x,end);
       rectangles.push([x-left,end+(below-above)*.5,half+left,(above+below)*.5]);seen.add(m);
-      // Keep touch targets fixed. Only fade a key if it actually covers an
-      // opponent, its health rail or its attack warning. Ignore scenery.
-      if(!a.resource){
-        const radius=Math.max(10,px*(a.size||1)*.85);
-        let feet;
-        for(const b of actions){
-          if(b.overlap||Math.abs(b.x-x)>b.r+Math.max(half+left*2,radius))continue;
-          if(priority&&covers(b,x-half-left*2,x+half,end-rail*.6,end+(info?16:0))){
-            b.overlap=true;
-          }else if(b.y+b.r>=pt.y){
-            feet??=project(m,0);
-            b.overlap=covers(b,x-radius,x+radius,pt.y,feet.y);
-          }
-        }
-      }
       if(m===target){
-        // Reserve the target silhouette and impact point before laying out
-        // neighbouring loot. In close view a crystal can otherwise obscure
-        // the entire exchange with the crab behind it.
+        // Also keep new numbers clear of the impact itself.
         const foot=project(m,0),extent=Math.max(16,px*a.size);
         rectangles.push([foot.x,(pt.y+foot.y)/2,extent*1.23,(foot.y-pt.y)/2+extent*.37]);
       }
     }
     for(const [m,t] of pins)if(!seen.has(m)){t.node.remove();pins.delete(m);}
-    for(const b of actions)b.el.classList.toggle("over-enemy",b.overlap);
-    drawClocks(clocks,rectangles,body,w,h,top);
+    drawClocks(clocks,rectangles,w,h);
     nextStop(game,seen,w,h);
     DamageReadout.layout(by("numbers"),rectangles,anchor.x,w,h,top);
-    const dir=by("bearing"),goal=s.guide;
-    dir.hidden=!goal||seen.has(goal)||!!s.aim||Math.hypot(goal.x-p.x,goal.z-p.z)<6;
-    if(!dir.hidden){
-      const area=globalThis.GrandeWorld?GrandeWorld.at(p):window.GrandeRegion;
-      const bend=area?area.waypoint?.(p,goal):window.GrandeCity?.waypoint(p,goal);
-      const dx=(bend||goal).x-p.x,dz=(bend||goal).z-p.z;
-      dir.firstElementChild.style.transform="rotate("+view.bearing(dx,dz)+"rad)";
-      // The next bend supplies a direction only. A partial leg is never the target distance.
-      const distance=bend?.distance??Math.hypot(goal.x-p.x,goal.z-p.z);
-      put(dir.lastElementChild,(goal.site?.name||goal.name)+" "+Math.ceil(distance)+" m");
-      return bend;
-    }
+    return guide(game,advice,stat);
   }
   return {field,prize};
 }

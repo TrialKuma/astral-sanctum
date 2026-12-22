@@ -240,10 +240,6 @@ globalThis.Prologue=(()=>{
     return endgameTask(d,z,worldTier,Coast);
   }
   function task(g){
-    const route=destination(g);
-    return g.advise?.(route,npcs.find(n=>n.id===route[2]))||route;
-  }
-  function destination(g){
     const s=g.state,d=s.defeated,flags=s.story,z=g.zone();
     const {world:Coast}=g.catalogue;
     const area=world?.get(z)||region;
@@ -292,7 +288,7 @@ globalThis.Prologue=(()=>{
       }
     }else if(!d.chime){
       if(!flags.hunter&&!flags.shoal&&!d["west-pack"])return step("找埠头老猎人","hunter");
-      if(!d["west-pack"])return step("击败西湾霜风鳐","west-pack");
+      if(!d["west-pack"])return step(d["dock-salt"]?"击败西湾霜风鳐":"调查西湾","west-pack");
       if(!d["east-pack"])return step("东湾 · 古礁岩甲兽","east-pack");
       // The windmill is a detour for the first fire upgrade. It never gates the pass.
       if(g.hero==="knibbs"&&!d["cliff-mill"]&&g.cardInfo(0)?.level===1&&!s.materials.fire){

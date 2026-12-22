@@ -125,7 +125,7 @@ const CoastCombat=(()=>{
       const critical=superCrit?"超暴击 ":crit?"暴击 ":"";
       const advantage=result.affinity==="weak"?"克制 ":result.affinity==="resist"?"抵抗 ":"";
       const spread=superCrit?1.4:crit?1.2:1;
-      const number=fx("number",m.x+(session.random()-.5)*spread,m.z,{
+      fx("number",m.x+(session.random()-.5)*spread,m.z,{
         // Keep the log intact. The field paints the result of this hit, even
         // if the same hit depletes the target's last point of poise below.
         text:damage?critical+advantage+fmtDmg:"",
@@ -135,12 +135,6 @@ const CoastCombat=(()=>{
         size:superCrit?22:crit?16.5:13.5,life:superCrit?1.05:crit ? .85 : .72,
         weight:cue.weight,side:cue.side,y:cue.y,skill:cue.i,crit
       });
-      // A multi-hit area cast can generate dozens of numbers in a single
-      // second. Replace the previous tick on this body only.
-      if(m.group&&!crit&&!superCrit){
-        if(m.readout)m.readout.life=Math.min(m.readout.life,state.time-m.readout.at);
-        m.readout=number;number.life=Math.min(number.life,.47);number.size=11;
-      }
       if(m.site.regionSite)mechanics(m)?.afterHit?.(m,action,result,encounter);
       if(!m.hp){kill(m);echoLink();return;}
       if(!m.maxSt||m.broken>0){echoLink();return;}

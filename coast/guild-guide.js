@@ -3,6 +3,31 @@
 // Each junction belongs to all streets which meet there. Keep this network
 // separate from the combat simulation. It is allocated only for a live route.
 function makeGuildGuide(plan,clear) {
+  return makeRoadGuide(plan.roads,clear,plan.camp);
+}
+
+// The harbour has the same kind of authored junctions as the city. Check
+// shortcuts against the actual walk mask, including the lighthouse and pools.
+function makePortGuide(chart){
+  const roads=chart.paths(chart.byId.get("port")).map(path=>({path}));
+  const turn=makeRoadGuide(roads,(x,z,u,v)=>{
+    const steps=Math.ceil(Math.hypot(u-x,v-z)/.65);
+    for(let i=1;i<=steps;i++){
+      if(!chart.walkable(x+(u-x)*i/steps,z+(v-z)*i/steps))return false;
+    }
+    return true;
+  });
+  // Cache in world metres. Orbiting and standing still never run a search.
+  let px,pz,tx,tz,bend;
+  return (p,target)=>{
+    if(Math.hypot(p.x-px,p.z-pz)<.75&&Math.hypot(target.x-tx,target.z-tz)<.6&&
+       (!bend||Math.hypot(p.x-bend.x,p.z-bend.z)>.7))return bend;
+    px=p.x;pz=p.z;tx=target.x;tz=target.z;
+    return bend=turn(px,pz,tx,tz);
+  };
+}
+
+function makeRoadGuide(roads,clear,tavern) {
   const nodes=[],index=new Map();
   function junction(x,z){
     const key=x+","+z;
@@ -14,7 +39,7 @@ function makeGuildGuide(plan,clear) {
     const d=Math.hypot(a.x-b.x,a.z-b.z);
     a.edges.push([b,d]);b.edges.push([a,d]);
   }
-  for(const {path} of plan.roads){
+  for(const {path} of roads){
     let prev=junction(...path[0]);
     for(let j=1;j<path.length;j++){
       const [x,z]=path[j-1],[u,v]=path[j];
@@ -26,8 +51,10 @@ function makeGuildGuide(plan,clear) {
     }
   }
   // Include the room's exit even when the counter hides the end of the street.
-  const door=junction(36,84.6);edge(door,junction(...plan.camp));
-  edge(door,junction(36,79));
+  if(tavern){
+    const door=junction(36,84.6);edge(door,junction(...tavern));
+    edge(door,junction(36,79));
+  }
   let goalX,goalZ;
   function solve(x,z){
     goalX=x;goalZ=z;

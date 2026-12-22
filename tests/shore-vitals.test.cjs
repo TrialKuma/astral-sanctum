@@ -10,7 +10,9 @@ function field(){
       this.children=[];this.dataset={};this.style={setProperty(){}};
       this.classes=new Set();this.classList={toggle:(k,on)=>on?this.classes.add(k):this.classes.delete(k)};
     }
+    get innerHTML(){return this.content;}
     set innerHTML(value){
+      this.content=value;
       if(this.children.length)return;
       if(value==="<b></b><i></i>"){this.firstElementChild=new Part();this.lastElementChild=new Part();return;}
       this.children=[new Part(),new Part(),new Part(),new Part()];
@@ -22,7 +24,7 @@ function field(){
     insertAdjacentHTML(){}
     querySelector(q){const x=new Part();x.dataset.element="ice";this.refs??={};this.refs[q]=x;return x;}
     getBoundingClientRect(){return this.bounds||{top:0,left:0,width:390,height:700};}
-    getElementsByClassName(){return [];}
+    getElementsByClassName(){return this.children;}
     querySelectorAll(){return [];}
     setAttribute(){}
   }
@@ -51,11 +53,11 @@ function field(){
   const run=(pt=end)=>{end=pt;hud.field(game);return layer.children.find(e=>e.dataset.mob==="stag"&&!e.removed);};
   return {c,game,run,m,bearing,layer,ui};
 }
-test("敌人穿过操作区只淡化被挡住的按钮，离开或死亡就恢复",()=>{
+test("敌人或物件经过普攻和翻滚按钮时，两枚按钮都保持可见",()=>{
   const {run,m,ui}=field();
   const dim=key=>ui[key].classes.has("over-enemy");
-  run({x:345,y:551});assert.ok(dim("basic"));assert.ok(!dim("roll"));
-  run({x:201,y:627});assert.ok(dim("roll"));assert.ok(!dim("basic"));
+  run({x:345,y:551});assert.ok(!dim("basic"));assert.ok(!dim("roll"));
+  run({x:201,y:627});assert.ok(!dim("roll"));assert.ok(!dim("basic"));
   m.dead=true;run();assert.ok(!dim("roll"));
   m.dead=false;m.site.resource=true;run({x:345,y:551});assert.ok(!dim("basic"));
 });
@@ -90,11 +92,20 @@ test("交战、受伤、染色、击溃和预警时血条固定跟随头顶，�
     m.dead=true;assert.equal(run(),undefined);assert.ok(returned.removed);
   }
 });
-test("可交互的 NPC 标签依然为周围控件留出空间",()=>{
-  const {c}=field();
-  const boxes=[[301,594,60,50],[290,506,50,24],[302,80,50,20]];
-  assert.equal(c.clearPin(300,619,42,31,5,boxes,48,690),477);
-  assert.equal(c.clearPin(300,50,42,31,5,boxes,48,690),131);
+test("角色和锻造台经过时，NPC 标签不再腾位置，靠屏幕边缘也能点到",()=>{
+  const {ui,game,run}=field();
+  game.state.running=true;game.inCombat=()=>false;
+  const npc=new ui["play-hud"].constructor();
+  npc.anchor={x:195,y:468};npc.textContent="埠头老猎人";
+  ui["play-hud"].append(npc);
+  run();
+  const initial=npc.style.transform;
+  assert.match(initial,/195px,468px/);
+  game.nearForge=()=>({x:0,z:1});
+  run({x:196,y:468});assert.equal(npc.style.transform,initial);
+  npc.anchor={x:1,y:468};
+  run();assert.match(npc.style.transform,/55px,468px/);
+  assert.equal(npc.style.visibility,"");
 });
 
 test("暴露的核心按有效命中结算，换回本体时无血条残影",()=>{
@@ -123,14 +134,14 @@ test("路标转向街角，距离仍指向目标，不把第一段长度标为�
   c.GrandeRegion.waypoint=()=>({x:6,z:3,distance:84.2});
   run();assert.equal(bearing.lastElementChild.textContent,"沧渊 85 m");
 });
-test("路过时主角血条固定头顶，群怪的血条不离开锚点，BREAK 从空向满恢复",()=>{
+test("主角血条固定在脚下，群怪的血条不离开锚点，BREAK 从空向满恢复",()=>{
   const {run,m,layer,game}=field();
   const position=pin=>pin.style.transform.match(/translate\((\d+)px,(\d+)px/).slice(1).map(Number);
   for(const z of [4.2,2.9,1.1,8,14,2.5]){
     m.z=z;
     const enemy=run({x:195,y:378});
     const pilot=layer.children.find(v=>v.className==="vessel pilot");
-    assert.deepEqual(position(pilot),[195,363]);
+    assert.deepEqual(position(pilot),[195,467]);
     assert.deepEqual(position(enemy),[195,375]);
     game.state.player.barrierTime=3;
   }
@@ -150,27 +161,37 @@ test("路过时主角血条固定头顶，群怪的血条不离开锚点，BREAK
     }
   }
 });
-test("奖励和血条与交战血条重合时，优先留下交战目标",()=>{
+test("物件开始扣血、与敌人重合或走过角色身边时，不卸载奖励或改变排版",()=>{
   const {run,m,layer,game}=field();
   const site={...m.site,id:"crate",resource:true,kind:"crate"};
   const crate={...m,site,maxSt:0,z:4};
   game.state.mobs.unshift(crate);
   const pin=run({x:96,y:301});assert.ok(pin.classes.has("protected"));
-  assert.equal(layer.children.filter(v=>v.dataset.mob==="crate"&&!v.removed).length,0);
-  m.dead=true;run({x:96,y:301});
-  assert.equal(layer.children.filter(v=>v.dataset.mob==="crate"&&!v.removed).length,1);
+  const current=()=>layer.children.find(v=>v.dataset.mob==="crate"&&!v.removed);
+  const node=current(),reward=node.children[0];
+  assert.match(reward.innerHTML,/attack\+1/);
+  for(const [hp,x,y] of [[210,195,361],[193,196,361],[66,195,458],[63,341,594],[8,96,301]]){
+    crate.hp=hp;run({x,y});
+    assert.equal(current(),node);
+    assert.equal(node.children[0],reward);
+    assert.equal(node.refs.b.textContent,String(hp));
+    assert.equal(reward.hidden,false);
+    assert.ok(!node.classes.has("compact"));
+  }
+  m.dead=true;run({x:96,y:301});assert.equal(current(),node);
+  crate.dead=true;run();assert.equal(current(),undefined);
 });
-test("贴身交战保留敌人红条位置，玩家血条避开它，脱离后回到头顶",()=>{
+test("贴身交战和脱离都不切换玩家血条的锚点",()=>{
   const {run,m,layer,game}=field();
   const y=pin=>Number(pin.style.transform.match(/translate\(\d+px,(\d+)px/)[1]);
   m.aggressive=true;m.red=20;
   const enemy=run({x:160,y:371});
   const pilot=layer.children.find(v=>v.className==="vessel pilot");
   assert.equal(y(enemy),368);
-  assert.ok(y(pilot)>428+28);
-  run({x:300,y:220});assert.ok(y(pilot)>428+28);
+  assert.equal(y(pilot),467);
+  run({x:300,y:220});assert.equal(y(pilot),467);
   game.state.time+=.55;
-  run({x:300,y:220});assert.equal(y(pilot),363);
+  run({x:300,y:220});assert.equal(y(pilot),467);
 });
 
 test("清完一窝才出现一个冷却钟，怪物刷新就撤下，活体从不挂次数",()=>{

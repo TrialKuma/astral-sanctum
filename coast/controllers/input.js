@@ -9,7 +9,7 @@ function createCoastInput(controls){
   const by=id=>document.getElementById(id);
   const canvas=by("terrain"),mapButton=by("show-map"),bar=by("skillbar");
   const basicButton=by("basic"),rollButton=by("roll"),buildView=by("build-view");
-  let stick=null,cardPointer=null;
+  let stick=null,cardPointer=null,placeTouch=null;
   const keys = new Set();
   const runCamera=by("run-camera");
   if(view.closeUp)runCamera.firstChild.textContent="切到远景 ";
@@ -92,6 +92,7 @@ function createCoastInput(controls){
   }
   function clearInput() {
     endOrbit();
+    placeTouch=null;
     keys.clear();
     if (stick && canvas.hasPointerCapture(stick.id)) canvas.releasePointerCapture(stick.id);
     dismissSkill();
@@ -180,8 +181,10 @@ function createCoastInput(controls){
     if(session.gmOpen||session.atlas||!current().state.running)return;
     const r=canvas.getBoundingClientRect();
     if(rightDrag(e)||inLookArea(e,r)){startOrbit(e,r);return;}
-    if(e.button!==0)return;
-    if(stick)return;
+    startStick(e,r);
+  });
+  function startStick(e,r){
+    if(e.button!==0||stick)return;
     const {rift,balance}=current().catalogue,{flickTime,flickDistance}=balance.live.motion;
     stick = { id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dz:0,
       flick:rift.flick(e.clientX,e.clientY,e.timeStamp,{ms:flickTime,pixels:flickDistance}) };
@@ -191,7 +194,25 @@ function createCoastInput(controls){
     j.style.left = stick.x-r.left + "px";
     j.style.top = stick.y-r.top + "px";
     j.firstElementChild.style.transform = "";
+  }
+  // A world label can pass under the left thumb as the camera moves. Keep
+  // a tap on the label, but hand an intentional drag to the normal stick.
+  const field=by("play-hud");
+  field.addEventListener("pointerdown",e=>{
+    if(e.pointerType==="touch"&&!stick&&!placeTouch&&e.target.closest(".npc,.place-use")&&current().state.running)
+      placeTouch=e;
   });
+  field.addEventListener("pointermove",e=>{
+    const start=placeTouch;
+    if(start?.pointerId!==e.pointerId||Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)<9)return;
+    placeTouch=null;
+    if(!stick&&current().state.running){
+      startStick(start,canvas.getBoundingClientRect());
+      moveStick(e);
+    }
+  });
+  for(const type of ["pointerup","pointercancel","lostpointercapture"])
+    field.addEventListener(type,e=>{if(placeTouch?.pointerId===e.pointerId)placeTouch=null;});
   function moveStick(e) {
     if (!stick || e.pointerId !== stick.id) return;
     const dx = e.clientX - stick.x, dz = e.clientY - stick.y, d = Math.hypot(dx, dz);
@@ -371,6 +392,7 @@ function createCoastInput(controls){
   return {
     clear:clearInput,dismissSkill,
     get occupied(){return !!(stick||orbit||cardPointer||!peek.hidden);},
+    get inspecting(){return !!(orbit||cardPointer||!peek.hidden);},
     syncAim(){if(cardPointer?.moved&&!current().state.aim)cancelAim();}
   };
 }

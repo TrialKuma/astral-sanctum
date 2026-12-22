@@ -160,11 +160,11 @@ const Expedition = (() => {
     const {gainStats,gainLabel,tagGain,reward,kill,collectDrops}=createCoastRewards({
       session,state,encounter,mechanics,progress,scaleVitals,pushBanner,grantBag,save
     });
-    const fieldGuide=campaign&&!trial&&!campaign.kit?createCoastFieldGuide({session,state,zone,stats,dist,canCast,save}):null;
+    const fieldGuide=campaign&&!trial&&!campaign.kit?createCoastFieldGuide({session,state,zone,stats,dist,canCast,target,save}):null;
     const {begin,aimVector,cast,spells,canBasic,basic,startSwing,connect,stars,enterBreak}=CoastCombat.create({
       session,state,p,mobs,flags,trial,encounter,mechanics,dist,available,stats,fx,kill,save,recordReleasedCast,
       canCast,syncDomain,removeOrb,target,move,lunge,incapacitated,inSight,clearShot,gainOrb,draw,
-      floor:Coast.floor,onHit:result=>{trace.lastHit=result;},guideHit:fieldGuide?.hit
+      floor:Coast.floor,onHit:result=>{trace.lastHit=result;},guideHit:fieldGuide?.hit,guideOrb:fieldGuide?.assist
     });
     function tick(real) {
       const {campaign,career,rules}=session;
@@ -298,6 +298,7 @@ const Expedition = (() => {
 
     const api={
       state,gm:null,harbor,stats,preview,applyBalance,ownsWeapon,switchWeapon,opened,advise:fieldGuide?.advise,
+      resolveLesson(lesson,skip=false){return fieldGuide?.resolve(lesson,skip,begin,cast)??false;},
       get weapons(){return session.weapons;},
       save,resetSave,abandonSave,warpToZone,roll,basic,canBasic,drive,begin,cast,aimVector,equip,unequip,
       get catalogue(){return session.runtime;},

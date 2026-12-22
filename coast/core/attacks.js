@@ -3,7 +3,7 @@
 // Automatic and manual attacks use the same wind-up, cooldown and impact
 // checks. A model or muzzle socket cannot move the damage origin.
 function createCoastAttacks({
-  session,state,p,mobs,stats,dist,fx,available,inSight,incapacitated,target,gainOrb,draw,clearShot
+  session,state,p,mobs,stats,dist,fx,available,inSight,incapacitated,target,gainOrb,draw,clearShot,guideOrb
 },{hit,isHaart,trickPath,refract,strikeHeight,centers}){
   // Both the thumb button and proximity attacks share a single swing clock.
   // Only explicit presses can start a swing with no target.
@@ -113,7 +113,8 @@ function createCoastAttacks({
   }
   function basicHit(victim,w,y,swing,source=null,sheet=null){
     hit(victim,w,{swing,source,sheet,power:1+(source?.trick?.bonus||0)});
-    const bead=gainOrb(sheet.orbChance);
+    const chance=sheet.orbChance;
+    const bead=gainOrb(chance>0&&guideOrb?.(victim)?1:chance);
     if(bead){
       fx("bead",victim.x,victim.z,{y,bead,slot:state.orbs.length-1,life:.34});
       if(state.frenzyUntil>state.time){

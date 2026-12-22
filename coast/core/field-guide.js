@@ -1,8 +1,9 @@
 "use strict";
 
-// One short instruction replaces the current quest line. No pause, rewards,
-// input masks or scripted hits. A player can walk past every practice stop.
-function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,save}){
+// The journal owns the destination. This guide may point to a practice
+// target, illuminate an optional pickup or offer a cast; it never advances
+// the chapter, spends orbs or schedules a pause by itself.
+function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,target,save}){
   const {player:p,story,defeated:d}=s;
   const heads=new Map(s.mobs.filter(m=>!m.member).map(m=>[m.site.id,m]));
   const sentries=s.mobs.filter(m=>m.site.hazard);
@@ -12,7 +13,7 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,save}){
     if(basic||m.site.resource||m.practice||!result.damage)return;
     if(result.affinity==="resist")resistedUntil=s.time+3;
     if(result.affinity!=="weak"||m.site.home!=="port"||
-       story.firstBurst||session.campaign.hero!=="knibbs"||d.chime)return;
+       story.firstBurst||story.skipPractice||session.campaign.hero!=="knibbs"||d.chime)return;
     if(!broken){
       previous={m,life:m.used,card:action.id,number:result.damage,crit:result.critFactor,super:result.superFactor,at:s.time};
       return;
@@ -27,37 +28,62 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,save}){
     // Lethal hits are journalled with the kill, including the remaining charge.
     if(m.hp>0)save();
   }
-  function harbor(){
-    const crab=heads.get("dock-salt"),tree=heads.get("harvest-0"),ray=heads.get("west-pack");
+  const crab=heads.get("dock-salt"),tree=heads.get("harvest-0"),ray=heads.get("west-pack");
+  function learning(){
+    if(story.firstBurst||story.skipPractice||d["west-pack"]||d["east-pack"]||d.chime||
+       !story.shoal&&!story.hunter||session.campaign.hero!=="knibbs")return;
     const i=session.rift.index("N01"),skill=session.rift.skills[i];
-    if(!skill||!s.deck.includes(i)||!skill.elements.includes("fire")||d["west-pack"]||d["east-pack"]||d.chime||
-      story.firstBurst||!story.shoal&&!story.hunter)return;
-    // The second ice encounter doubles as a retry if the player killed the crab
-    // with basic hits, missed a cast, or simply kept walking west.
-    const retry=near(ray,18);
-    const m=retry?ray:crab;
-    if(!near(m,46)||m.site.element!=="ice"||!retry&&(d["dock-salt"]||p.x<m.site.x-18))return;
-    const id=m.site.id,range=dist(p,m),ready=canCast(i);
-    const cue=(title,text,focus="note")=>[title,text,id,focus];
-    if(!retry&&!d["harvest-0"]&&near(tree,17)&&range>13&&(!ready||dist(p,tree)<stats().range))
-      return ["得珠","靠近金叶榉，普攻攒珠",tree.site.id,"stock"];
-    const firing=s.fields.some(f=>f.sk.id===skill.id&&!f.count);
-    if(m.broken>0){
-      if(firing)return cue("爆发","火克冰，聚爆弹追击");
-      if(ready&&range<=skill.range)return cue("爆发","火克冰，再放聚爆弹","skill");
-      return cue("击溃","普攻攒珠，趁机放火","stock");
-    }
-    if(m.red>0){
-      if(range>stats().range)return cue("击溃",m.aggressive?"等它靠近，普攻打红条":"靠近目标，普攻打红条","basic");
-      return cue("击溃","留火珠，普攻打空红条","basic");
-    }
-    if(firing)return cue("染色","火克冰，韧性条染红");
-    if(!ready)return cue("得珠","靠近目标，普攻攒火珠","stock");
-    if(range>Math.min(8,skill.range))return cue("克制","火克冰，靠近"+m.site.name);
-    return cue("染色","点聚爆弹，染红韧性条","skill");
+    if(skill&&s.deck.includes(i)&&s.unlockedSkills[i]&&skill.elements.includes("fire"))return skill;
   }
-  // Only point out a stop alongside the current leg. Passing it, reaching
-  // the fight or taking another path immediately resumes the main bearing.
+  function assist(victim){
+    // An actual connected opener can guarantee its normal draw, never a
+    // free cast, a replacement orb, or a new colour. End at the first BREAK.
+    if(s.firstBreak||victim!==tree&&victim!==crab&&victim!==ray)return false;
+    const skill=learning();
+    return !!skill&&s.orbs.length<skill.cost.length&&!s.unlockedSkills.some((on,i)=>on&&session.rift.skills[i]!==skill);
+  }
+  function harbor(){
+    const skill=learning();
+    if(!skill)return;
+    const i=session.rift.index(skill.id),ready=canCast(i);
+    // Walking straight west bypasses either stop. The ray can still provide
+    // the second half of the lesson if the crab was killed early.
+    const m=near(ray,18)?ray:crab;
+    if(!near(m,46)||m.site.element!=="ice"||m===crab&&(d["dock-salt"]||p.x<m.site.x-18))return;
+    const range=dist(p,m);
+    if(m===crab&&!d["harvest-0"]&&near(tree,17)&&range>13&&(!ready||dist(p,tree)<=stats().range)){
+      return {lead:tree.site.id,cue:ready?"":"stock",text:ready?"":"靠近金叶榉，自动普攻攒珠"};
+    }
+    const mark={lead:m.site.id};
+    const flying=s.fields.some(f=>f.sk.id===skill.id&&!f.count);
+    if(flying||s.aim||p.roll||s.activeEvent)return mark;
+    if(!m.broken&&m.red>0){
+      return {...mark,cue:"basic",text:"普攻打空红条，留住火珠"};
+    }
+    if(!ready)return {...mark,cue:"stock",text:"靠近后，普攻攒火珠"};
+    const phase=m.broken>0?"burst":"paint";
+    // A prompt may never advertise a shot that a normal tap couldn't take.
+    // Leave a moment for the break animation to land before stopping time.
+    if(story["practice-"+phase]||range>Math.min(8,skill.range)||target(skill.range)!==m||
+       m.broken>0&&(m.breakDuration-m.broken<.28||m.broken<.7))return mark;
+    return {...mark,lesson:{phase,i,target:m}};
+  }
+  function resolve(lesson,skip,begin,cast){
+    if(!s.running||!lesson||!learning())return false;
+    if(skip){
+      story.skipPractice=true;save();return true;
+    }
+    const {i,phase,target:m}=lesson,offer=harbor()?.lesson;
+    if(!offer||offer.i!==i||offer.target!==m||offer.phase!==phase||!begin(i))return false;
+    // Go through normal aim, payment, projectile travel and combat. The
+    // target and all clocks are unchanged since the offer was made.
+    const key="practice-"+phase;
+    story[key]=true;
+    if(cast(s.aim.x,s.aim.z))return true; // the cast saves the payment and flag together
+    delete story[key];
+    return false;
+  }
+  // Side pickups get their own ground ring, never the main arrow or quest.
   const landmarks=new Map((session.world.worldEvents||[]).map(e=>[e.id,e]));
   const stops={
     "west-pack":[["harvest-3",26],["harvest-6",42]],
@@ -108,7 +134,7 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,save}){
       retry=null;
       return;
     }
-    return ["再战","顺路提升"+gains[retry.site.loot],retry.site.id,"note"];
+    return {spot:retry,text:"顺路提升"+gains[retry.site.loot]};
   }
   function waypoint(route,m){
     const leg=stops[route[2]];
@@ -122,10 +148,8 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,save}){
       const delta=dist(p,point),ahead=dist(m,point);
       if(delta>reach||delta>=closest||ahead>remaining+2||delta+ahead>remaining+17)continue;
       const site=point.site;
-      if(site&&gains[site.loot])best=[site.sector,"顺路提升"+gains[site.loot],id,"note"];
-      else if(point.kind==="altar")best=["共鸣方碑","点亮后产珠多一颗",id,"note"];
-      else if(point.kind==="trial")best=["可选试炼",point.perkLabel,id,"note"];
-      else continue;
+      if(!gains[site?.loot]&&point.kind!=="altar"&&point.kind!=="trial")continue;
+      best={spot:point};
       closest=delta;
     }
     return best;
@@ -133,15 +157,15 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,save}){
   function hint(route,key,title,note,focus){
     if(story["tip-"+key]||s.time<quietUntil)return;
     story["tip-"+key]=true;
-    tip={until:s.time+3.6,zone:zone(),row:[title,note,route[2],focus||"note"]};
+    tip={until:s.time+3.6,zone:zone(),id:route[2],row:{title,text:note,cue:focus||"note"}};
     quietUntil=s.time+9;
     return tip.row;
   }
   function advise(route,npc){
-    if(s.fallenAt!=null||s.recoverUntil!=null||s.travel||s.court?.inside||!s.running)return route;
+    if(s.fallenAt!=null||s.recoverUntil!=null||s.travel||s.court?.inside||!s.running)return;
     const here=zone(),hero=session.campaign.hero;
-    if(receipt?.until>s.time&&here==="port")return ["击溃 + 克制",receipt.note,undefined,"burst"];
-    if(route[2]?.startsWith("drop/"))return route;
+    if(receipt?.until>s.time&&here==="port"&&hero==="knibbs")return {title:"击溃 · 克制",text:receipt.note,cue:"burst"};
+    if(route[2]?.startsWith("drop/"))return;
     const back=recovery(here);
     if(back)return back;
     if(here==="port"&&hero==="knibbs"){
@@ -153,11 +177,11 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,save}){
       const tell=hint(route,"roll","躲避","重击落下前翻滚","roll");
       if(tell)return tell;
     }
-    if(tip?.until>s.time&&tip.zone===here&&tip.row[2]===route[2]&&
-       !(tip.row[3]==="resonate"&&!Object.values(s.imprints).some(Boolean)))return tip.row;
-    if(s.aim||s.activeEvent)return route;
-    if(s.time<quietUntil)return waypoint(route,m||npc)||route;
-    const local=(key,title,note,focus)=>hint(route,key,title,note,focus)||route;
+    if(tip?.until>s.time&&tip.zone===here&&tip.id===route[2]&&
+       !(tip.row.cue==="resonate"&&!Object.values(s.imprints).some(Boolean)))return tip.row;
+    if(s.aim||s.activeEvent)return;
+    if(s.time<quietUntil)return waypoint(route,m||npc);
+    const local=(key,title,note,focus)=>hint(route,key,title,note,focus);
     if(!story["tip-danger-"+here]){
       const guard=sentries.find(b=>b.site.home===here&&near(b,21));
       if(guard)return local("danger-"+here,guard.site.sector,"强敌可绕行，强化后再战");
@@ -195,7 +219,7 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,save}){
       return local("aim","技能","长按查看，拖出瞄准");
     if(!story["tip-full"]&&s.orbs.length===s.orbCapacity&&s.deck.some(canCast)&&s.time>=s.dangerUntil)
       return local("full","珠满","先放技能，再攒新珠","stock");
-    return waypoint(route,m||npc)||route;
+    return waypoint(route,m||npc);
   }
-  return {hit,advise};
+  return {hit,advise,assist,resolve};
 }

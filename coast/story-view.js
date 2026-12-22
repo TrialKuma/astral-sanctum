@@ -122,7 +122,9 @@ globalThis.CoastStoryView=(()=>{
       if(nearEvent)triggerEvent(nearEvent);
       else if(near)converse(near);
     };
+    let advice=null;
     function update(enabled,occupied=false){
+      advice=null;
       const visible=enabled&&!active;
       quest.hidden=!visible;near=null;nearEvent=null;
       const z=game.zone(),[x,y]=Coast.warps[z];
@@ -136,7 +138,7 @@ globalThis.CoastStoryView=(()=>{
         if(b.hidden)return;
         if(d<nearest&&(n!==clerk||supplies.canTalk())){nearest=d;near=n;}
         const pt=view.screenPoint(n.x,view.ground(n.x,n.z)+2.85,n.z);
-        // The field HUD lays out all nearby interactions against this same anchor.
+        // The interaction stays attached to this speaker in screen space.
         b.anchor=pt;
         b.classList.toggle("known",!!s.story[n.id]);
       });
@@ -176,13 +178,15 @@ globalThis.CoastStoryView=(()=>{
         if(talk.textContent!==label)talk.textContent=label;
       }
       if(!visible){quietUntil=s.time+1.2;return;}
-      const [title,goal,id,cue]=supplies?.objective()||task(game);
-      if(quest.dataset.cue!==(cue||""))quest.dataset.cue=cue||"";
+      const errand=supplies?.objective(),route=errand||task(game);
+      const [title,goal,id]=route;
       if(quest.firstChild.textContent!==title||quest.lastChild.textContent!==goal){
         quest.firstChild.textContent=title;quest.lastChild.textContent=goal;
       }
-      game.setObjective(id,npcs.find(n=>n.id===id));
       if(!s.running)return;
+      const npc=npcs.find(n=>n.id===id);
+      if(!errand)advice=game.advise?.(route,npc);
+      game.setObjective(advice?.lead||id,advice?.lead?undefined:npc);
       const q=next(game);
       if(!q){waitingId="";return;}
       if(!q.settlement){
@@ -200,7 +204,8 @@ globalThis.CoastStoryView=(()=>{
       }
       if(s.time>=afterReward&&s.time>=quietUntil)start(q);
     }
-    return {update,advance,talk:()=>(nearEvent||near||facility||cache||receipt)&&talk.click(),get active(){return !!active;}};
+    return {update,advance,talk:()=>(nearEvent||near||facility||cache||receipt)&&talk.click(),
+      get active(){return !!active;},get advice(){return active?null:advice;}};
   }
   function passage(T,scene,scans){
     const bridge=Coast.bridges.find(b=>b.to==="guild"),mid=Coast.crossing(bridge,.5);

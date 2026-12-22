@@ -6,17 +6,26 @@
 }
 #numbers .damage.hit-readout[hidden]{display:none}
 #numbers .hit-readout>b{
-  font:1000 12px/1.16 "Arial Black",Arial,system-ui,sans-serif;
-  color:#fffef2;letter-spacing:-.028em;word-spacing:.14em;
-  transform:skewX(-9deg) rotate(-2deg);paint-order:stroke fill;
-  -webkit-text-stroke:.19em #21161b;text-shadow:0 .1em 0 #21161b
+  display:block;overflow:hidden;color:transparent;height:1em;
+  background:var(--hit-caps) no-repeat
 }
 #numbers .hit-readout>em{
-  display:flex;padding:0 .08065em;height:1em;transform:skewY(-2deg) scaleX(1.055)
+  display:flex;padding:0 .08065em;height:1em
 }
 #numbers .hit-readout i{
   display:block;width:.80645em;height:1em;overflow:hidden;color:transparent;
   background:var(--hit-sheet) no-repeat;background-size:1200% 1400%
+}
+
+#numbers .notice.hit-break{
+  width:6.7742em;height:1.2903em;overflow:hidden;text-shadow:none;
+  background:var(--hit-seal) center/100% 100% no-repeat
+}
+#numbers .notice.hit-note{
+  font:600 15px/1.28 "Times New Roman",Georgia,"Harbor Ink","Songti SC",SimSun,serif;
+  font-variant-numeric:lining-nums;
+  letter-spacing:.025em;paint-order:stroke fill;
+  -webkit-text-stroke:.09em #10202cd4;text-shadow:0 1px 2px #10202cdd,0 0 4px #0d191eb0
 }
 
 /* Dragging the chart rim and the open area to its left share one gesture. */
@@ -148,11 +157,6 @@
 :is(#beads .pip,#skillbar .sk-cost .pip.filled):is(.fire,.ice,.wind,.earth,.dark):not(.wild)::before{content:none}
 #beads .pip:is(.fire,.ice,.wind,.earth,.dark){box-shadow:0 0 7px color-mix(in srgb,var(--core),transparent 24%)}
 @keyframes charge{from{transform:scale(.7);filter:brightness(2)}}
-/* A passing enemy shows through only the key in front of it. Delay the
-   return slightly so running across two adjacent keys doesn't flash. */
-#play-hud .action-dock :is(#basic,#roll,#skillbar button):where(.over-enemy:not(:active)){
-  opacity:.32;transition:opacity .09s;
-}
 /* Leave the reticle and danger areas clear while aiming. */
 .aiming #play-hud .action-dock :is(#skillbar button,#basic,#roll){
   opacity:.21;transition:opacity .09s;
@@ -175,7 +179,7 @@
 .vessel.pilot.low{--hp:#ff975c}
 .vessel.boss{width:94px;--bar:10px;--break:6px;--hp:#ff495d}
 .vessel.resource{width:66px;--bar:5px;--hp:#dfebe5;--base:#1a252be0}
-.vessel.compact strong{visibility:hidden}
+.vessel.protected:not(.focused){z-index:1}
 .vessel>div,.vessel>em{
   position:relative;display:block;height:var(--bar);
   background:var(--base);border:1px solid var(--base);border-radius:2px;
@@ -216,7 +220,8 @@
 /* The recovery strip starts at scaleX(0). A gradient on that narrow,
    clipped surface triggers fresh raster shaders as the strip grows. */
 .vessel[data-phase=break]>em i{background:#ff632b;border-right:2px solid #ffc398}
-.vessel[data-phase=break]>small{color:#ff995d}
+.vessel[data-phase=break]>small{color:#ffe4a3;font:600 13px/15px Georgia,"Times New Roman",serif;
+  padding:0 4px;background:#201b18bf;border-radius:2px;font-variant-numeric:tabular-nums}
 .vessel.pilot>small{color:#89ffcd}
 .vessel>small{
   position:absolute;top:100%;left:50%;transform:translate(-50%,2px);
@@ -247,14 +252,14 @@
 }
 .vessel>strong:has(u) u{overflow:hidden;text-overflow:ellipsis}
 .vessel.separate-reward:not(:has(>strong u))>strong{margin:0 auto 17px}
-.vessel.separate-reward>div b,.vessel:has(>strong u)>div b,.vessel.compact>div b{width:100%;text-align:center}
+.vessel.separate-reward>div b,.vessel:has(>strong u)>div b{width:100%;text-align:center}
 .vessel.focused>div{box-shadow:0 0 0 1px #fff9,0 1px 2px #05111b66}
 .vessel.pack{width:39px;--bar:6px;--break:4px}
 .vessel.pack .crest-anchor .sigil{top:-2px;width:13px}
 .vessel.pack>div b{font-size:10px;line-height:11px;bottom:calc(100% + 2px)}
 .aiming .vessel.focused>div{box-shadow:0 0 0 1.5px #d4fff4,0 0 6px #53ffdb}
 .vessel.pack>strong{font-size:10.5px;line-height:14px}
-.vessel.pack>strong[hidden],.vessel.pack.compact>strong{display:none}
+.vessel.pack>strong[hidden]{display:none}
 .vessel.pack>small{font-size:10px;line-height:12px;letter-spacing:0}
 /* A cleared site: time above the clock, charges down its side. */
 .recharge{
@@ -276,7 +281,6 @@
 }
 .recharge>i>i{flex:1;background:var(--tick);border-radius:.7px}
 .recharge>i>.spent{background:#51616a}
-.recharge.covered{opacity:.5}
 .recharge.empty::after{content:"";position:absolute;left:2px;right:2px;top:10px;height:2px;background:#b0bbc1;transform:rotate(-45deg)}
 @container sea (height<296px){
   .vessel{width:66px;--bar:7px;--break:4px}

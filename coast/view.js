@@ -140,6 +140,8 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   // building its terrain. The sampling callback runs only during play.
   let court;
   const surfaceAt=(x,z)=>court?.surface(x,z)??terrainAt(x,z);
+  const drawTrail=createCoastGuideTrail(T,scene,surfaceAt);
+  let trailPlan=null;
   const matCache=new Map();
   function material(hex,opacity=1){
     const k=hex+opacity;
@@ -859,6 +861,7 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     waiting:p=>stream?.blocked(p)||!!venue?.waiting(p),
     setShake(enabled){shakeEnabled=enabled;},
     orbit,get yaw(){return yaw;},groundVector,moveVector,groundScale:()=>groundRatio,
+    setTrail(plan){trailPlan=plan;},
     bearing:(x,z)=>Math.atan2((x*sn+z*cs)*groundRatio,x*cs-z*sn),
     ground:surfaceAt,screenPoint:(x,y,z)=>pos(x,y,z),render(game,atlas,selection,dt,dialogue=false,preview=false){
     if(library.guild&&library.guild.version!==lastCityVersion){dirty=true;lastCityVersion=library.guild.version;}
@@ -1208,22 +1211,19 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
         n.style.opacity=Math.min(1,(1-k)*6,Math.max(0,(e.t-.018)*23));
         continue;
       }
-      const h=e.y?e.y+.56:2.4;
-      const pt=pos(e.x,surfaceAt(e.x,e.z)+h,e.z);
-      const impulse=1-Math.pow(1-Math.min(1,e.t/.26),3);
-      pt.y-=(e.lift||0)+16+21*impulse+23*k;
-      pt.x+=(e.side||0)*(e.skill===7||e.skill===4?18+k*26:k*19);
-      if(e.skill===-1){
-        // Keep the payout and HP legible while basic attacks repeat.
-        const flank=pt.x<108?1:pt.x>width-108?-1:e.side;
-        pt.x+=flank*(56+Math.min(18,9*k)+(e.crit?21:0));
-        pt.y+=12;
+      // Project the impact once. Following a moving camera or the recoil of
+      // the next shot makes a short-lived number impossible to read.
+      if(!n.anchor||n.anchor.width!==width||n.anchor.height!==height){
+        const pt=pos(e.x,surfaceAt(e.x,e.z)+(e.y?e.y+.56:2.4),e.z);
+        pt.y-=(e.lift||0)+32;
+        if(e.skill===-1){
+          const flank=pt.x<108?1:pt.x>width-108?-1:e.side||1;
+          pt.x+=flank*(56+(e.crit?21:0));
+          pt.y+=12;
+        }
+        n.anchor={x:pt.x,y:pt.y,event:e,width,height};
+        n.style.transform="translate(-50%,-50%)";
       }
-      pt.x=Math.min(width-24,Math.max(24,pt.x));
-      const scale=e.weight?1+Math.sin(Math.PI*Math.min(1,e.t/.187))*(e.crit?.5:.32):1;
-      // World-label packing uses the projected anchor, with no DOM reflow.
-      n.anchor={x:pt.x,y:pt.y,event:e};
-      n.style.transform="translate(-50%,-50%) scale("+scale+")";
       n.style.opacity=Math.min(1,(e.life-e.t)*4.6);
     }
     if(s.route[0]!==lastRoute){
@@ -1231,6 +1231,7 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       routeLine.geometry.dispose();routeLine.geometry=new T.BufferGeometry().setFromPoints(line);
     }
     routeLine.visible=!atlas&&s.route.length>1;
+    drawTrail(!atlas&&!preview&&!dialogue&&s.running&&trailPlan?.player===p?trailPlan:null,s.time,dt);
     if(atlas)labels.forEach(tag=>tag.hidden=true);
     const placed=[];
     position.hidden=!local;

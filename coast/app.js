@@ -55,6 +55,7 @@
   const input=createCoastInput({view,session,story,panels,chartZoom:atlas.zoom,
     orbPips:hud.orbPips,updateActions:hud.updateActions,get fallen(){return hud.fallen;}
   });
+  const guide=createCoastGuide({session,view,hud,redraw});
   session.bindPage(window);
   session.start(panels.editor.open);
   if(panels.editor.isOpen||session.gmOpen)opening.hide();
@@ -65,6 +66,18 @@
     last=now;
     const game=session.current(),s=game.state,p=s.player;
     const hidden=platform.hidden();
+    if(guide.paused){
+      // The first shot and the BREAK window stay exactly where the player
+      // saw them. Only a resize needs a new projection while reading.
+      if(!hidden&&guide.resized){
+        view.resize();
+        view.render(game,false,atlas.selected,0);
+        const bend=shore.field(game,story.advice);
+        minimap.draw(game,now,bend);
+        guide.place();
+      }
+      platform.frame(frame);return;
+    }
     // Menus stop simulation time. Daily stock still follows the calendar.
     if(!hidden&&now>=dateCheck){
       dateCheck=now+1000;
@@ -94,7 +107,7 @@
       story.update(!hud.fallen&&session.ordinary&&!session.atlas&&!session.gmOpen,
         input.occupied||party.switching||hud.occupied(now));
       if(!session.atlas&&(!session.gmOpen||gmRedraw)){
-        const bend=shore.field(game);
+        const bend=shore.field(game,story.advice);
         if(!story.active)minimap.draw(game,now,bend);
         sound.listen(s.effects,p,s.running?1:0);
       }
@@ -106,6 +119,7 @@
         session.refreshGM();
         uiAt=now+(session.gmOpen?180:75);
       }
+      guide.update(story.advice,input.inspecting||party.switching||hud.occupied(now));
     }
     music.update(game,now);
     platform.frame(frame);

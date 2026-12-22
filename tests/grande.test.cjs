@@ -356,7 +356,8 @@ test("短任务保留目的地，战斗中不循环展示操作说明",()=>{
     assert.equal(target()[2],npc);
     g.state.story[npc]=true;
     if(hero==="knibbs"){
-      assert.equal(target()[2],"harvest-0");
+      assert.equal(target()[2],id);
+      assert.equal(g.advise(target()).lead,"harvest-0");
       g.state.story.firstBurst=true;
     }
     assert.equal(target()[2],id);

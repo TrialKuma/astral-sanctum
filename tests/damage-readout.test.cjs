@@ -94,9 +94,38 @@ test("同一击的节点只绘制一次，空伤害、治疗、格挡和下一�
   for(const text of ["+38","格挡 −7","BREAK"]){
     n.anchor.event={text,color:"#ffdf89",size:22};ui.render();
     assert.equal(n.textContent,text);assert.equal(n.dataset.tier,undefined);assert.ok(!n.hidden);
+    assert.equal(n.className,text==="BREAK"?"notice hit-break":"notice hit-note");
   }
+  assert.ok(ui.layer.style["--hit-seal"]);
+  const sealAt=n.style.translate;
+  n.anchor.x+=80;n.anchor.y-=120;ui.render();
+  assert.equal(n.style.translate,sealAt);
   n.anchor.event={digits:"18",element:"none"};ui.render();
+  assert.equal(n.className,"damage hit-readout");
   assert.equal(n.textContent,"18");assert.equal(n.dataset.tier,"0");assert.equal(n.dataset.ink,"none");
+});
+
+test("命中后角色跑动、镜头旋转、新数字出现都不会移动或反复隐藏之前的数字",()=>{
+  const ui=field(),e={digits:"220",affinity:"weak",broken:true,t:.05};
+  const n=ui.add(e,167,207);
+  ui.render();
+  const fixed=n.style.translate;
+  const next=ui.add({digits:"9",t:.01},167,207);
+  for(let j=0;j<9;j++){
+    Object.assign(n.anchor,{x:190+j*31,y:489-j*27});
+    e.t+=.07;
+    ui.render(j%2?[[167,207,71,38]]:[]);
+    assert.equal(n.style.translate,fixed);
+    assert.ok(!n.hidden&&!next.hidden);
+    assert.notEqual(next.style.translate,fixed);
+  }
+  assert.match(n.style.transform,/scale\(1\)$/);
+  ui.layer.replaceChildren(n);
+  ui.render();
+  assert.equal(n.style.translate,fixed);
+  n.anchor.event={digits:"12",t:.03};
+  ui.render();
+  assert.notEqual(n.style.translate,fixed);
 });
 
 test("密集连射只淘汰同一目标的旧飘字，最近的命中不压住血条或玩家",()=>{

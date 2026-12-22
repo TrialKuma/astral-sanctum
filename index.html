@@ -75,6 +75,7 @@
       </div>
       <div id="awakening-banner" role="status" hidden><i aria-hidden="true" hidden></i><strong id="awaken-title"></strong><span id="awaken-sub"></span></div>
       <div id="status-msg" role="status"></div>
+      <div id="field-tip" role="status" hidden><b></b><span></span></div>
       <div class="action-dock">
         <button type="button" id="basic" aria-label="普攻" title="普攻 (J)"></button>
         <button type="button" id="roll" aria-label="翻滚" title="翻滚 (空格)">
@@ -90,6 +91,11 @@
       <div id="aim-edge" hidden><span></span><i></i></div>
       <div id="aim-pad" hidden><i></i></div>
       <div id="joystick"><i></i></div>
+      <div id="cast-lesson" hidden role="dialog" aria-modal="true" aria-labelledby="lesson-name" aria-describedby="lesson-effect">
+        <i aria-hidden="true"></i>
+        <div><b id="lesson-name"></b><span id="lesson-effect"></span></div>
+        <button type="button" id="lesson-skip">跳过教学</button>
+      </div>
     </div>
     <div id="story-layer" role="dialog" aria-labelledby="speaker-name" aria-describedby="speech" hidden>
       <button type="button" id="line" aria-live="polite" aria-atomic="true">
@@ -345,6 +351,7 @@
 <script src="./coast/world-view.js?v=25a"></script>
 <script src="./coast/supply-view.js?v=25a"></script>
 <script src="./coast/story-view.js?v=25a"></script>
+<script src="./coast/guide-trail.js?v=25a"></script>
 <script src="./coast/view.js?v=25a"></script>
 <script src="./coast/gm.js?v=25a"></script>
 <script src="./coast/insignia.js?v=16e"></script>
@@ -361,6 +368,7 @@
 <script src="./coast/controllers/opening.js?v=25a"></script>
 <script src="./coast/controllers/atlas.js?v=25a"></script>
 <script src="./coast/controllers/hud.js?v=25a"></script>
+<script src="./coast/controllers/guide.js?v=25a"></script>
 <script src="./coast/controllers/party.js?v=25a"></script>
 <script src="./coast/controllers/panels.js?v=25a"></script>
 <script src="./coast/app.js?v=25a"></script>
