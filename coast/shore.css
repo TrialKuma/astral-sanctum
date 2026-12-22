@@ -43,7 +43,7 @@
 /* 16px core plus the original 20px glow on each side. Only the composite
    transform changes during flight, including the first drop of each colour. */
 #numbers .travelling-bead{width:56px;height:56px;will-change:transform,opacity;
- background:url("./assets/ui/orb-trail.webp") var(--orb-x,0%) center/700% 100% no-repeat}
+ background:url("./assets/ui/orb-trail.webp") var(--orb-frame)}
 /* The local viewport is the source of truth for stage size, labels and gestures. */
 body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 7%,#183f48,#071e2b 48%,#03101b 94%)}
 #app{position:relative;width:min(100vw,56.25dvh);height:100dvh;container:stage / size;box-shadow:0 0 0 1px #a8c1ae44,0 0 64px #010d14}

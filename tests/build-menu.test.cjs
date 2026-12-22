@@ -40,7 +40,7 @@ const pips=markup=>Array.from(markup.matchAll(/<i class="pip ([a-z]+)"><\/i>/g),
 test("七种珠面和怪物、技能的元素标识共用同一图集坐标，克制箭头独立显示",()=>{
   const {env}=book("knibbs"),marks=env.GrandeInsignia;
   const css=readFileSync(join(__dirname,"..","coast/insignia.css"),"utf8");
-  for(const [i,key] of ["fire","ice","wind","earth","dark","light","prism"].entries()){
+  for(const [i,key] of ["fire","ice","wind","earth","dark","light","prism","none"].entries()){
     const card=marks.crest(key),target=marks.crest(key,true);
     assert.ok(card.includes('data-element="'+key+'"'));
     assert.ok(target.includes('data-element="'+key+'"'));
@@ -48,11 +48,12 @@ test("七种珠面和怪物、技能的元素标识共用同一图集坐标，�
     assert.equal((target.match(/<svg/g)||[]).length,1);
     assert.match(target,/class="affinity-arrow"/);
     const rule=css.split("\n").find(line=>line.includes("[data-element="+key+"]"));
-    assert.ok(rule.includes(".pip"));
-    assert.equal(Math.round(parseFloat(rule.split("--orb-x:")[1])*6/100),i);
+    if(key!=="none")assert.ok(rule.includes(".pip"));
+    assert.equal(parseInt(rule.split("--orb-cell:")[1],10),i);
   }
   assert.match(css,/\.sigil,\.pip:not\(\.empty\)[^}]+orb-faces\.webp/);
-  assert.match(css,/\.sigil\[data-element=none\][^}]+orb-neutral\.webp/);
+  assert.match(css,/\.pip,\.sigil,\.travelling-bead\{[^}]*800% 100%/);
+  assert.doesNotMatch(css,/orb-neutral\.webp/);
   assert.equal(marks.crest("invalid"),marks.crest("none"));
   assert.equal(marks.elementName("light"),"光");
   assert.equal(marks.elementName("none"),"无属性");

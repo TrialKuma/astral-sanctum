@@ -479,11 +479,22 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
       else if(detail.open)detail.querySelector("[data-act=back]").focus({preventScroll:true});
     }
   }
+  // Start the detail and upgrade art as the book opens. These images are
+  // not part of the initial field download.
+  let bookArtRequested=false;
   function visit(page,at=0,picked){
     const g=getGame(),s=g.state;
     editing=false;resetSelection();
     profile=Grande.hero;name=Grande.title;weapon=Grande.primary;
     tab=page==="cards"?"deck":page;
+    if(tab==="deck"&&!bookArtRequested&&window.Image){
+      bookArtRequested=true;
+      for(const name of ["crests","scroll","core"]){
+        const art=new window.Image();
+        art.fetchPriority="low";
+        art.src="./coast/assets/collection/"+name+".webp";
+      }
+    }
     modKey=null;
     slot=Math.max(0,Math.min(at,s.deck.length,s.slots-1));
     card=Rift.order.includes(picked)?picked:s.deck[slot]??s.deck[0]??Rift.starter;

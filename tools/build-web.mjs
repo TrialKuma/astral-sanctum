@@ -72,7 +72,7 @@ for(const [name,edge] of [["grande-abilities",544],["collection/haart-skills",27
   catalog.hud[name]=emit(name,"webp",await sheet.clone().resize(edge).webp({quality:89}).toBuffer());
   catalog.dense[name]=emit(name,"webp",await sheet.resize(edge*1.5).webp({quality:88}).toBuffer());
 }
-for(const name of ["grande-gear","collection/haart-gear","ui/orb-faces","ui/orb-trail","ui/orb-neutral"]){
+for(const name of ["grande-gear","collection/haart-gear","ui/orb-faces","ui/orb-trail"]){
   catalog.hud[name]=catalog.dense[name]=emit(name,"webp",readFileSync(join(root,"coast/assets/"+name+".webp")));
 }
 // These are shader data, including independent alpha channels. Only use
