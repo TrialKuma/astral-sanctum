@@ -53,6 +53,8 @@ test("触发 BREAK 的白字按击溃前结算，下一发弱点超暴击二档�
   ui.render();
   assert.equal(first.dataset.tier,"0");assert.equal(first.textContent,basic.digits);
   assert.equal(last.dataset.tier,"2");assert.equal(last.textContent,"WEAK CRIT "+burst.digits+"!");
+  assert.notEqual(first.children[0].className,"break-focus");
+  assert.equal(last.children[1].className,"break-focus");
 });
 
 test("弱点与暴击共用一档，抵抗不加档，击溃另加一档，所有数字和分隔符都可用",()=>{
@@ -69,19 +71,34 @@ test("弱点与暴击共用一档，抵抗不加档，击溃另加一档，所�
     ui.render();
     assert.equal(n.dataset.tier,String(tier));
     assert.equal(n.textContent,(mark?mark+" ":"")+"1,097"+(crit?"!":""));
+    assert.equal(n.children.at(-1).className==="break-focus",broken);
+    if(mark)assert.notEqual(n.children[0].className,"break-focus");
     const size=parseFloat(n.style.fontSize);sizes[tier]??=size;assert.equal(size,sizes[tier]);
   }
   assert.ok(sizes[0]<sizes[1]&&sizes[1]<sizes[2]);
+});
+
+test("聚光只加在击溃后的数字背面，六元素和无属性共用前后的纯色字形",()=>{
+  const ui=field(),n=ui.add({});
   const rows=new Set();
-  for(const element of ["none","earth","light","fire","ice","wind","dark"])for(const broken of [false,true]){
-    n.anchor.event={digits:"12,345,678,901",element,broken,t:.2};
+  for(const element of ["none","earth","light","fire","ice","wind","dark"]){
+    n.anchor.event={digits:"12,345,678,901",element,t:.2};
     ui.render();
     assert.equal(n.dataset.ink,element);assert.equal(n.textContent,"12,345,678,901");
-    rows.add(n.children[0].children[0].style.backgroundPosition);
+    const positions=()=>n.children[0].children.map(d=>d.style.backgroundPosition);
+    const plain=positions();
+    rows.add(plain[0]);
+    n.anchor.event={...n.anchor.event,broken:true};
+    ui.render();
+    assert.equal(n.children[0].className,"break-focus");
+    assert.deepEqual(positions(),plain);
   }
-  assert.equal(rows.size,14);
+  assert.equal(rows.size,7);
   const sheet=decodeURIComponent(ui.layer.style["--hit-sheet"]);
-  assert.match(sheet,/offset="0.3"/);assert.match(sheet,/offset="0.415"/);
+  assert.doesNotMatch(sheet,/Gradient|<filter/);
+  for(const color of ["ffffff","ff795f","82d6ff","66dcb0","d38c51","c29afe","fff2af"]){
+    assert.ok(sheet.includes('fill="#'+color+'"'));
+  }
   assert.doesNotMatch(sheet,/stroke="#ffcb44"/i);
 });
 
@@ -103,6 +120,7 @@ test("同一击的节点只绘制一次，空伤害、治疗、格挡和下一�
   n.anchor.event={digits:"18",element:"none"};ui.render();
   assert.equal(n.className,"damage hit-readout");
   assert.equal(n.textContent,"18");assert.equal(n.dataset.tier,"0");assert.equal(n.dataset.ink,"none");
+  assert.notEqual(n.children[0].className,"break-focus");
 });
 
 test("命中后角色跑动、镜头旋转、新数字出现都不会移动或反复隐藏之前的数字",()=>{

@@ -14,7 +14,40 @@
 }
 #numbers .hit-readout i{
   display:block;width:.80645em;height:1em;overflow:hidden;color:transparent;
-  background:var(--hit-sheet) no-repeat;background-size:1200% 1400%
+  background:var(--hit-sheet) no-repeat;background-size:1200% 700%
+}
+/* Only the number is backlit. The label and the ink stay still as the
+   horizontal focus opens up above and below the centre of the figures. */
+#numbers .hit-readout>b+em.break-focus{margin-top:.055em}
+#numbers .break-focus{position:relative;isolation:isolate}
+#numbers .break-focus i{position:relative;overflow:visible;min-width:0}
+#numbers .break-focus::before,#numbers .break-focus i::before{
+  content:"";position:absolute;pointer-events:none;z-index:-1;
+  top:50%;left:50%;transform:translate(-50%,-50%);transform-origin:center;
+  animation:hit-focus-spread .58s cubic-bezier(.18,.65,.38,1)
+}
+#numbers .break-focus::before{
+  width:min(149%,100% + 1.12em);height:1.38em;
+  background:radial-gradient(ellipse 50% 15% at center,
+    #fffad8 0%,#ffe68de5 27%,#ffcb4f73 55%,#ffbd2600 100%),
+    radial-gradient(ellipse 50% 50% at center,
+    #ffe897dc 0%,#ffcc419d 26%,#ffaf2b48 47%,#ff97151d 69%,#ec830000 100%);
+  filter:drop-shadow(0 0 .115em #341701f0) drop-shadow(0 0 .11em #411901d9) saturate(1.23)
+}
+#numbers .break-focus i::before{
+  /* Twelve pre-blurred cells, one per glyph. Inherit only its column. */
+  width:1.54839em;height:1.13em;
+  background:url("./assets/ui/break-focus.webp") no-repeat;
+  background-size:1200% 100%;background-position:inherit
+}
+@keyframes hit-focus-spread{
+  0%{transform:translate(-50%,-50%) scaleY(.035);opacity:.1}
+  15%{transform:translate(-50%,-50%) scaleY(.15);opacity:1}
+  77%{transform:translate(-50%,-50%) scaleY(1.035);opacity:1}
+  100%{transform:translate(-50%,-50%) scaleY(1)}
+}
+@media(prefers-reduced-motion:reduce){
+  #numbers .break-focus::before,#numbers .break-focus i::before{animation:none}
 }
 
 #numbers .notice.hit-break{

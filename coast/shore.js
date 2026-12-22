@@ -17,9 +17,8 @@ function keepVitals(m,nearest){
   return m===nearest||!!m.warn||m.aggressive||m.hp<m.maxHp||m.red>0||m.broken>0;
 }
 
-// One SVG sheet for every hit, with one cell per glyph and two rows per
-// element. A row is selected on spawn. No live SVG filters, layout reads,
-// per-frame raster work or per-value texture cache.
+// One row per element. Broken hits reuse the same ink and put a separate
+// light behind the figures. The light atlas follows the same column order.
 const DamageReadout=(()=>{
   const chars="0123456789!,";
   // Upright lining figures. Keep counters open at the scale of a basic hit.
@@ -50,17 +49,8 @@ const DamageReadout=(()=>{
     S:[59,"M53 5L55 29H50Q47 8 31 8Q17 8 17 21Q17 30 36 40Q58 52 58 72Q58 101 26 101Q13 101 3 95L1 67H6Q11 92 28 92Q42 92 42 77Q42 66 24 57Q2 45 2 28Q2 -1 32 -1Q44 -1 53 5Z"],
     B:[70,"M0 0H37Q66 0 66 23Q66 39 48 46Q69 51 69 71Q69 100 38 100H0V94Q9 94 9 83V17Q9 6 0 6ZM28 9V43H33Q46 43 46 25Q46 9 33 9ZM28 52V81Q28 91 35 91Q49 91 49 72Q49 52 34 52Z"]
   };
-  // Washes are intentionally close in value. Only the upper third catches
-  // the gold of a broken guard. Keep plain attacks white.
-  const inks={
-    none: ["ffffff","ffffff","ffffff","faedc6","fff8e5"],
-    fire: ["ffbb98","f39c7b","e57a5e","f7d798","f2b588"],
-    ice:  ["d9eff4","abd7eb","8cc3db","ebdfbc","c9dbda"],
-    wind: ["c6edda","94d3be","7ac8ad","e8dfb4","bcdabd"],
-    earth:["f4c597","e2a66e","c58753","f4cd89","eab679"],
-    dark: ["e6dcf4","c7b4e7","b198d8","f1ddba","d9c9d9"],
-    light:["fff3cb","f7e2a4","efce89","fbe4a6","f9e6ad"]
-  };
+  const inks={none:"#ffffff",fire:"#ff795f",ice:"#82d6ff",wind:"#66dcb0",
+    earth:"#d38c51",dark:"#c29afe",light:"#fff2af"};
   const elements=Object.keys(inks),tiers=[.52,.75,1];
   function image(width,height,body){
     const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">${body}</svg>`;
@@ -73,22 +63,11 @@ const DamageReadout=(()=>{
       <use href="#${id}" fill="#142027" stroke="#142027" stroke-width="${stroke}" opacity=".9" y="1"/>
       <use href="#${id}" fill="${fill}" stroke="${fill}" stroke-width="${stroke>8?0:1.4}"/>`;
   }
-  function sheet(paths,width,small=false){
-    let defs=`<g id="glyphs" fill-rule="evenodd" stroke-linejoin="round">${paths}</g>`;
-    let rows="";
-    for(const name of elements){
-      const [high,core,low,mix,tint]=inks[name];
-      for(const broken of [0,1]){
-        const row=elements.indexOf(name)*2+broken;
-        const colors=small?["fff4dc",broken?"f0cc88":high]:
-          broken?["ffedb8","f7d58b",mix,tint,core,low]:[high,core,low];
-        const stops=small?[0,1]:broken?[0,.15,.3,.415,.6,1]:[0,.54,1];
-        const ramp=colors.map((c,i)=>`<stop offset="${stops[i]}" stop-color="#${c}"/>`).join("");
-        defs+=`<linearGradient id="r${row}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="100">${ramp}</linearGradient>`;
-        rows+=`<g transform="translate(0 ${row*124+11})">${ink("glyphs","url(#r"+row+")",small?14:6)}</g>`;
-      }
-    }
-    return image(width,248*elements.length,`<defs>${defs}</defs>${rows}`);
+  function sheet(paths,width,colors,stroke){
+    const defs=`<g id="glyphs" fill-rule="evenodd" stroke-linejoin="round">${paths}</g>`;
+    const rows=colors.map((color,row)=>
+      `<g transform="translate(0 ${row*124+11})">${ink("glyphs",color,stroke)}</g>`).join("");
+    return image(width,124*colors.length,`<defs>${defs}</defs>${rows}`);
   }
 
   function lettering(word,tracking){
@@ -111,7 +90,7 @@ const DamageReadout=(()=>{
       paths+=`<g transform="translate(${x+24} 0)">${mark.paths}</g>`;
       x+=labels[word].width;
     }
-    layer.style.setProperty("--hit-caps",sheet(paths,x,true));
+    layer.style.setProperty("--hit-caps",sheet(paths,x,["#fff2d4"],14));
     return {labels,width:x};
   }
 
@@ -156,7 +135,14 @@ const DamageReadout=(()=>{
     }
     if(!layer.hitSheet){
       const paths=glyphs.map(([w,d],i)=>`<path transform="translate(${100*i+50-w/2} 0)" d="${d}"/>`).join("");
-      layer.style.setProperty("--hit-sheet",sheet(paths,100*chars.length));layer.hitSheet=true;
+      layer.style.setProperty("--hit-sheet",sheet(paths,100*chars.length,Object.values(inks),6));layer.hitSheet=true;
+      // Start the small halo sheet with the first regular hit, off the page's
+      // loading path. A short burst may end before a cold request finishes.
+      if(!e.broken&&window.Image){
+        const light=new window.Image();
+        light.fetchPriority="low";
+        light.src="./coast/assets/ui/break-focus.webp";
+      }
     }
     const weak=e.affinity==="weak",resist=e.affinity==="resist";
     const label=[weak?"WEAK":resist?"RESIST":"",e.crit?"CRIT":""].filter(Boolean).join(" ");
@@ -164,7 +150,7 @@ const DamageReadout=(()=>{
     const base=Math.min(50,Math.max(30,Math.min(w,h)*.096))*(e.compact?.85:1);
     const mark=label?Math.max(12,Math.round(base*(tier ? .345 : .31))):0;
     const ink=Object.hasOwn(inks,e.element)?e.element:"none";
-    const row=(elements.indexOf(ink)*2+Number(!!e.broken))*100/(elements.length*2-1);
+    const row=elements.indexOf(ink)*100/(elements.length-1);
     n.className="damage hit-readout";
     n.dataset.tier=String(tier);n.dataset.ink=ink;
     n.replaceChildren();
@@ -176,11 +162,12 @@ const DamageReadout=(()=>{
       tag.textContent=label+" ";tag.style.fontSize=mark+"px";
       labelWidth=mark*width/124;
       tag.style.width=labelWidth+"px";
-      tag.style.backgroundSize=100*atlas.width/width+"% 1400%";
-      tag.style.backgroundPosition=100*start/(atlas.width-width)+"% "+row+"%";
+      tag.style.backgroundSize=100*atlas.width/width+"% 100%";
+      tag.style.backgroundPosition=100*start/(atlas.width-width)+"% 0";
       n.append(tag);
     }
     const run=document.createElement("em");
+    if(e.broken)run.className="break-focus";
     let width=20;
     for(const ch of e.digits+(e.crit?"!":"")){
       const i=chars.indexOf(ch);
@@ -197,7 +184,7 @@ const DamageReadout=(()=>{
     n.style.fontSize=size+"px";
     // Reserve the peak footprint from the first frame, including the tags.
     const half=Math.max(width*size/124,labelWidth)*.585+3;
-    const hh=(size+mark)*.585+2;
+    const hh=(size+mark+(e.broken&&label?size*.055:0))*.585+2;
     return n.readout={event:e,w,h,half,hh,damage:true};
   }
   // Match the actual occupied edges. A fixed step can miss the gap between
