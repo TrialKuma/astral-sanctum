@@ -2,7 +2,7 @@ const {test}=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const source=["insignia","shore"].map(name=>fs.readFileSync(path.join(__dirname,"../coast/"+name+".js"),"utf8")).join("\n");
 const p={x:0,z:0,hp:100};
-function field(){
+function field(view={}){
   // A CSS-pixel field with deliberately overlapping hero, controller and NPC
   // projections. Count actual node removals, not just a visibility predicate.
   class Part{
@@ -49,10 +49,26 @@ function field(){
     inCombat:()=>true,nearForge(){},reward:()=>({qty:1}),gainStats:()=>[{key:"attack",value:"+1"}],gainLabel(){},tagGain(){}};
   let end={x:195,y:361};
   const bearing=by("bearing");bearing.firstElementChild=new Part();bearing.lastElementChild=new Part();
-  const hud=c.makeShoreHUD({ground:()=>0,groundVector:(x,z)=>({x,z}),bearing:(x,z)=>Math.atan2(x,z),screenPoint:(x,h,z)=>z===0?{x:195+x*20,y:428-h*22}:{x:end.x,y:end.y+(h?0:68)}});
+  const hud=c.makeShoreHUD({ground:()=>0,groundVector:(x,z)=>({x,z}),bearing:(x,z)=>Math.atan2(x,z),screenPoint:(x,h,z)=>z===0?{x:195+x*20,y:428-h*22}:{x:end.x,y:end.y+(h?0:68)},...view});
   const run=(pt=end)=>{end=pt;hud.field(game);return layer.children.find(e=>e.dataset.mob==="stag"&&!e.removed);};
   return {c,game,run,m,bearing,layer,ui};
 }
+test("横屏眼高贴近目标时血条避开元素珠，头部出框仍保留，转身和隔墙时隐藏",()=>{
+  const view={shoulder:1,visiblePin:()=>visible};
+  let visible=true;
+  const {run,layer}=field(view);
+  layer.clientWidth=844;layer.clientHeight=390;
+  const y=pin=>Number(pin.style.transform.match(/translate\(\d+px,(\d+)px/)[1]);
+  const near=y(run({x:422,y:12}));
+  assert.ok(near>=41+34);
+  assert.equal(y(run({x:422,y:-8})),near);
+  assert.equal(run({x:422,y:-100}),undefined);
+  visible=false;
+  assert.equal(run({x:422,y:90}),undefined);
+  visible=true;
+  assert.equal(y(run({x:422,y:122})),119);
+  assert.equal(run({x:-844,y:780}),undefined);
+});
 test("首领属性与三项材料同时保留，切换角色配方和热改表后奖品同步更新",()=>{
   const {c,game,m,run}=field();
   vm.runInContext(fs.readFileSync(path.join(__dirname,"../coast/progression.js"),"utf8"),c);

@@ -24,7 +24,7 @@
     if(!studio&&!gallery)document.write('<script src="./coast/vfx/haart.js?v=23a"><\/script>');
     document.write('<script src="./coast/plorant.js?v=20a"><\/script>');
     document.write('<script src="./coast/plorant-actors.js?v=23a"><\/script>');
-    if(!review&&!gallery)document.write('<script src="./coast/plorant-view.js?v=23a"><\/script>');
+    if(!review&&!gallery)document.write('<script src="./coast/plorant-view.js?v=29a"><\/script>');
   }
   if(key==="north-ebisdo"&&params.get("hero")==="haart"){
     if(!gallery&&!studio){
@@ -36,7 +36,7 @@
   if(!review&&key==="north-ebisdo"){
     document.write('<script src="./coast/north-ebisdo.js?v=20a"><\/script>');
     document.write('<script src="./coast/north-ebisdo-actors.js?v=23a"><\/script>');
-    if(!gallery)document.write('<script src="./coast/north-ebisdo-scene.js?v=21a"><\/script>');
+    if(!gallery)document.write('<script src="./coast/north-ebisdo-scene.js?v=29a"><\/script>');
   }
 })();
 

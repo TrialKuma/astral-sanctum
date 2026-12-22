@@ -293,6 +293,9 @@ function makeShoreHUD(view){
       const btn=by(id);btn.hidden=blocked||!a;
       if(btn.hidden)return;
       const pt=project(a,h);
+      if(pt.behind||view.shoulder>.65&&(pt.x<0||pt.x>w||view.visiblePin(a)===false)){
+        btn.hidden=true;return;
+      }
       const x=Math.min(w-34,Math.max(34,Math.round(pt.x)));
       const y=Math.max(top+32,Math.min(layer.clientHeight-4,Math.round(pt.y)-3));
       track(btn,x,y);
@@ -338,7 +341,7 @@ function makeShoreHUD(view){
     for(const [m,left] of clocks){
       const a=m.site,point=project(a,.16),x=Math.round(point.x),y=Math.round(point.y)-12;
       let node=timers.get(m);
-      if(x< -22||x>w+22||y< -15||y>h+27){
+      if(x< -22||x>w+22||y< -15||y>h+27||view.visiblePin?.(a)===false){
         if(node)node.hidden=true;
         continue;
       }
@@ -509,7 +512,14 @@ function makeShoreHUD(view){
     if(!w||!h)return;
     const catalog=game.catalogue,recipe=catalog?.campaign?.tables.formulas;
     const tiny=h<295,spell=s.aim&&!s.aim.cancel?Rift.skills[s.aim.i]:null;
-    const foot=project(p,0),stat=game.stats();
+    // At eye height the runner's feet are below (or behind) the lens.
+    // Blend to a stable HUD anchor without projecting the body through it.
+    const close=view.shoulder||0,stat=game.stats();
+    const foot=close<1?project(p,0):{x:0,y:0};
+    if(close){
+      foot.x+=(w*.5-foot.x)*close;
+      foot.y+=(h*.78-(tiny?32:39)-foot.y)*close;
+    }
     const anchor={x:foot.x,y:Math.min(h-6,foot.y+(tiny?32:39))};
     const hp=p.hp<=0?0:Math.max(1,Math.floor(p.hp+1e-6));
     put(hero.count,hp+" / "+Math.max(1,Math.floor(stat.maxHp+1e-6)));
@@ -522,9 +532,9 @@ function makeShoreHUD(view){
     const nearest=nearestOpponent(game,p),target=game.target(),list=[],seen=new Set();
     const line=spell?.shape==="line"?{...Rift.aim(spell,p,s.aim.x,s.aim.z),x:p.x,z:p.z}:null;
     const top=tiny?29:h<500?41:56;
-    const height=Math.max(18,foot.y-project(p,2.78).y);
+    const height=close===1?24:Math.max(18,(foot.y-project(p,2.78).y)*(1-close)+24*close);
     const right=view.groundVector(1,0);
-    const px=view.screenPoint(p.x+right.x,view.ground(p.x,p.z),p.z+right.z).x-foot.x;
+    const px=close===1?18:(view.screenPoint(p.x+right.x,view.ground(p.x,p.z),p.z+right.z).x-foot.x)*(1-close)+18*close;
     const dock=dockBounds(w,h).slice();
     const body=[foot.x,foot.y-height/2,Math.max(19,px*.86),height/2+6];
     const clocks=new Map();
@@ -545,7 +555,8 @@ function makeShoreHUD(view){
       const combat=(globalThis.GrandeWorld?GrandeWorld.get(a.home):window.GrandeRegion)?.combat;
       const vitals=combat?.vitals?.(m);
       const pt=project(m,vitals?.labelHeight??pinHeight(a));
-      if(pt.x<0||pt.x>w||pt.y<3||pt.y>h)continue;
+      if(pt.behind||pt.x<0||pt.x>w||pt.y>h||view.visiblePin?.(m)===false)continue;
+      if(pt.y<3&&(close<=.65||project(m,0).y<=top))continue;
       list.push({m,a,pt,vitals,combat,priority});
     }
     track(hero.node,anchor.x,anchor.y);
@@ -635,8 +646,11 @@ function makeShoreHUD(view){
       // Reserve the reward and health rails for the whole life of a target,
       // including during a hit. Only new numbers consume these bounds.
       const half=Math.max(pack?23:a.isBoss?48:a.resource?34:42,showReward?t.prizeHalf:0,Math.min(w*.45,info.length*5.5));
-      const x=pt.x,end=pt.y-3,left=pack?6:t.crest?11:0,below=info?20:4;
+      const x=pt.x,left=pack?6:t.crest?11:0,below=info?20:4;
       const rail=pack?22:a.isBoss?38:m.maxSt?34:25,above=rail+(t.split&&showReward?16:0);
+      // At street level the target can fill the screen. Keep its bars
+      // below the orb strip even if its head is out of frame.
+      const end=close>.65?Math.max(pt.y-3,top+above+3):pt.y-3;
       el.classList.toggle("protected",!!priority);
       track(el,x,end);
       rectangles.push([x-left,end+(below-above)*.5,half+left,(above+below)*.5]);seen.add(m);

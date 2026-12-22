@@ -900,9 +900,10 @@
         if(d<16*16)around.push({m:{x,z},d});
       }
       around.sort((a,b)=>a.d-b.d);
+      const street=Math.hypot(camera.position.x-p.x,camera.position.z-p.z)<4.5;
       for(let i=0;i<targets.value.length;i++){
         const m=i?around[i-1]?.m:p,target=targets.value[i];
-        if(!m){target.w=0;continue;}
+        if(!m||street){target.w=0;continue;}
         const offset=m.site?m.site.labelHeight*.46:1.01;
         view.set(m.x,r.height(m.x-r.x,m.z-r.z)+offset,m.z).applyMatrix4(camera.matrixWorldInverse);
         target.set(view.x,view.y,view.z,!i?2.54:m.site?.resource?1.35:1.76);

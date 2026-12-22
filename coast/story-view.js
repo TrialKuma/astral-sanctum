@@ -136,6 +136,7 @@ globalThis.CoastStoryView=(()=>{
         const b=bubbles[i],d=Math.hypot(n.x-p.x,n.z-p.z);
         b.hidden=!(visible&&d<15&&(n!==clerk||supplies.visible(s,n)));
         if(b.hidden)return;
+        if(view.visiblePin?.(n)===false){b.hidden=true;return;}
         if(d<nearest&&(n!==clerk||supplies.canTalk())){nearest=d;near=n;}
         const pt=view.screenPoint(n.x,view.ground(n.x,n.z)+2.85,n.z);
         // The interaction stays attached to this speaker in screen space.
@@ -145,7 +146,7 @@ globalThis.CoastStoryView=(()=>{
       for(const ev of Coast.worldEvents||[]){
         const st=game.worldEventStatus?.(ev.id);
         const d=ev.home===z?Math.hypot(ev.x-p.x,ev.z-p.z):Infinity;
-        if(!visible||!st||st.hidden||d>=15){
+        if(!visible||!st||st.hidden||d>=15||view.visiblePin?.(ev)===false){
           const existing=eventBubbles.get(ev.id);
           if(existing)existing.hidden=true;
           continue;

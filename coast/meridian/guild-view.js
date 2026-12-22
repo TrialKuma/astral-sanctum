@@ -173,10 +173,14 @@ function createGuildMeridian(T,guild,detail){
     // The visitor crossing the actual threshold is the only reason for a
     // section. Never open the house just because it obscures the visitor.
     const inspect=attention&&!attention.scope?attention.room:null;
-    const cutOpen=!atlas&&court.inside&&!attention?.scope;
+    // At walking height the camera is inside the room. Keep the ceiling
+    // and the floor above the staircase, including the room's own soffit.
+    const enclosed=!atlas&&court.inside&&!attention?.scope;
+    const street=!atlas&&!attention&&Math.hypot(camera.position.x-p.x,camera.position.z-p.z)<4.5;
+    const cutOpen=enclosed&&!street;
     const sliceY=Math.round(court.level/plan.H)*plan.H;
     if(cutOpen&&!attention&&hero?.visible&&Math.abs(court.level-sliceY)<.03)showRunner(hero);
-    else if(!cutOpen&&!atlas&&!attention&&hero?.visible&&distance<45){
+    else if(!cutOpen&&!street&&!atlas&&!attention&&hero?.visible&&distance<45){
       const toward=-u*sn-v*cs,across=Math.abs(u*cs-v*sn);
       if(across<33&&toward> -20)showRunner(hero);
     }
@@ -193,8 +197,8 @@ function createGuildMeridian(T,guild,detail){
     wing.value.z=court.room?.s||0;
     wing.value.w=cutOpen&&!inspect&&!wing.value.z&&side&&
       obscures(local,eye,22.85*side,-2,5.82,6.45,sliceY+plan.H)?side:0;
-    building.tick(s.time,court.opens,cutOpen,atlas,far,local);
-    building.wings.section(inspect,local,eye,cutOpen,wing.value.w,sliceY);
+    building.tick(s.time,court.opens,enclosed,atlas,far,local);
+    building.wings.section(inspect||(street&&court.room),local,eye,cutOpen,wing.value.w,sliceY);
     for(const {group:part,part:id} of building.batches){
       if(cutOpen&&id==="steps"){
         const a=part.userData.flight;
@@ -208,7 +212,7 @@ function createGuildMeridian(T,guild,detail){
       if(cutOpen&&(id==="roof"||id==="detail"||id==="interior"&&court.level<plan.H-.05))part.visible=false;
       if(far&&(id==="fittings"||id==="hall"))part.visible=false;
     }
-    for(const o of building.root.children)if(o.name==="潮汐摆")o.visible=cutOpen&&court.level>=plan.H-.05;
+    for(const o of building.root.children)if(o.name==="潮汐摆")o.visible=enclosed&&court.level>=plan.H-.05;
     scans.cull(camera,cutOpen,far,origin,{x:u,y:sliceY,z:v});
   }
   // The room devices are local scenery, never inventory or combat state.

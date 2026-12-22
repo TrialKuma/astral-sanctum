@@ -7,12 +7,19 @@ test("镜头保留原始角度、俯仰有界、遇到限位后可以立刻反�
   for(const [normal,close,low,high] of [[35,0,20,56],[36,0,20,56],[26,1,16,49]]){
     const pitch=create(),frame=(dt,room=0,front=0)=>pitch.degrees(dt,normal,close,room,front);
     assert.equal(frame(0),normal);
-    pitch.adjust(-100);assert.equal(frame(1),low);
+    pitch.adjust(-1);assert.equal(frame(1),low);
+    assert.equal(pitch.approach,0);
     pitch.adjust(.05);assert.ok(frame(1/60)>low);
     pitch.adjust(-1);assert.equal(frame(1,1),low+6);
     assert.ok(frame(1,0,1)>low);
     pitch.adjust(100);assert.equal(frame(1),high);
     pitch.adjust(NaN);assert.equal(frame(1),high);
+    pitch.adjust(-100);frame(1);
+    assert.equal(pitch.eyes,1);assert.equal(pitch.approach,1);
+    pitch.adjust(.1);frame(1/60);
+    assert.ok(pitch.eyes<1);
+    pitch.reset();assert.equal(frame(1),normal);
+    assert.equal(pitch.approach,0);assert.equal(pitch.eyes,0);
   }
   const run=hz=>{
     const p=create();p.adjust(-1);let angle;
@@ -21,6 +28,51 @@ test("镜头保留原始角度、俯仰有界、遇到限位后可以立刻反�
   };
   assert.ok(Math.abs(run(30)-run(120))<1e-8);
 });
+
+function checkGroundCamera(T){
+  const source=require("node:fs").readFileSync(path.join(root,"coast/ground-camera.js"),"utf8");
+  let wall=Infinity;
+  const world={Coast:{walkable:(x,z)=>z<wall},MeridianCourt:{plan:{clear:()=>true}}};
+  const create=require("node:vm").runInNewContext(source+"\ncreateGroundCamera",world);
+  const scene=new T.Scene(),cam=create(T,scene),native=scene.fog;
+  const base={x:0,y:24,z:0,run:64,tilt:20*Math.PI/180,fov:17};
+  const p={x:0,z:0},ground=()=>2;
+  const shot=(progress,eyes,aspect=16/9,hall=null)=>cam.pose(p,hall,ground,0,1,aspect,base,progress,eyes,1/60,false);
+  for(const aspect of [9/19.5,1,16/9,21/9]){
+    cam.reset();
+    for(let i=0;i<=150;i++){
+      const pose=shot(Math.min(1,i/100),Math.max(0,(i-100)/50),aspect);
+      assert.ok(pose.halfDepth<160&&pose.halfDepth>0);
+      assert.ok(pose.halfWidth>0&&pose.halfWidth<140);
+      assert.ok([pose.x,pose.y,pose.z,pose.fov,pose.tilt].every(Number.isFinite));
+      if(i===100)assert.ok(!pose.hidden&&pose.run>3&&pose.run<3.2&&pose.x>0);
+      if(i===150){
+        assert.equal(pose.x,p.x);assert.equal(pose.z,p.z);
+        assert.ok(pose.hidden&&pose.y-ground()>1.6&&pose.y-ground()<2.2&&pose.tilt<.04);
+        cam.horizon(pose,null,true);
+        assert.ok(scene.fog.far<pose.far&&scene.fog.near<scene.fog.far);
+      }
+    }
+    // A free camera must return all the way to orbit without a final jump.
+    assert.equal(shot(0,0,aspect).run,base.run);
+    cam.horizon(null);
+    assert.equal(scene.fog,native);
+    assert.equal(scene.children.length,1);
+    assert.equal(scene.children[0].visible,false);
+  }
+  cam.reset();
+  const full=shot(1,0);
+  wall=1.1;
+  const tucked=shot(1,0);
+  assert.ok(tucked.hidden&&tucked.run<wall);
+  wall=Infinity;
+  const first=shot(1,0);
+  assert.ok(first.run>tucked.run&&first.run<full.run);
+  for(let i=0;i<150;i++)shot(1,0);
+  assert.ok(!shot(1,0).hidden);
+  const hall={active:true,X:0,Z:0,level:6.4,inside:true,contains:p=>p.z<.6};
+  assert.ok(shot(1,0,1,hall).run<.6);
+}
 
 function checkCurtainCamera(r){
   const source=require("node:fs").readFileSync(path.join(root,"coast/view.js"),"utf8");
@@ -77,6 +129,7 @@ test("The north scene uses the actual Three and GLTF loaders and the market stop
       require(path.join(root,n+".js"));
     }
     const T=globalThis.RiftFileThree,r=globalThis.GrandeRegion;
+    checkGroundCamera(T);
     const detail="light";
     require(path.join(root,"coast/assets/north-ebisdo",detail+".glb.js"));
     await r.prepare(T,detail,{});

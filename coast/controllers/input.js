@@ -12,13 +12,16 @@ function createCoastInput(controls){
   let stick=null,cardPointer=null,placeTouch=null;
   const keys = new Set();
   const runCamera=by("run-camera");
-  if(view.closeUp)runCamera.firstChild.textContent="切到远景 ";
+  function cameraLabel(){
+    const label=view.closeUp?"切到远景 ":"切到近景 ";
+    if(runCamera.firstChild.textContent!==label)runCamera.firstChild.textContent=label;
+  }
+  cameraLabel();
   runCamera.hidden=false;
   function changeDistance(delta){
     if(session.gmOpen)return;
     if(session.atlas)setMode(false);
-    const near=view.zoomRun(delta);
-    runCamera.firstChild.textContent=near?"切到远景 ":"切到近景 ";
+    view.zoomRun(delta);cameraLabel();
     canvas.focus({preventScroll:true});
   }
   runCamera.onclick=()=>{settings.close();changeDistance(0);};
@@ -71,6 +74,7 @@ function createCoastInput(controls){
     const lift=Math.sign(dy)*Math.max(0,Math.abs(dy)-8);
     if(o.turned===pixels&&o.lifted===lift)return;
     view.orbit((o.turned-pixels)*o.rate,current().state.player,(lift-o.lifted)/o.pitchSpan);
+    if(o.lifted!==lift)cameraLabel();
     o.turned=pixels;o.lifted=lift;
     reproject();
   }

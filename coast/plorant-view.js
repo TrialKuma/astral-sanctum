@@ -254,9 +254,12 @@
       planes.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       const A=camera.position.x-p.x,B=camera.position.z-p.z,d=max(.001,hypot(A,B));
       const vx=A/d,vz=B/d,pitch=(camera.position.y-y)/d;
+      // The shoulder camera already stays on the walkable side of a wall.
+      // At eye level the projected player-to-camera vector can be zero.
+      const cutaway=!atlas&&d>4.5;
       const pins=sight.value;
       for(const point of pins)point.w=0;
-      if(!atlas){
+      if(cutaway){
         // Reserve a clear window for the selected target and two nearby
         // discoveries. The camera can be behind a roof even with a clear
         // horizontal line of sight from the player to the target.
@@ -292,9 +295,9 @@
           const near=u*vx+v*vz,lateral=abs(u*vz-v*vx);
           const base=a.y+(a.motion||0)*sin(.91*t+.045*a.x);
           if(!visible(a,base,atlas))continue;
-          let hides=!atlas&&a.h>1.65&&near>-.42*a.radius&&near<d+a.radius&&lateral<a.radius+2.98&&
+          let hides=cutaway&&a.h>1.65&&near>-.42*a.radius&&near<d+a.radius&&lateral<a.radius+2.98&&
             y+pitch*max(0,near-a.radius)<base+a.h+1.65&&y+pitch*(near+a.radius)+2.5>base;
-          if(!hides&&!atlas&&a.h>1.75)for(const q of pins){
+          if(!hides&&cutaway&&a.h>1.75)for(const q of pins){
             if(!q.w)break;
             const dx=a.x+r.x-q.x,dz=a.z+r.z-q.z;
             const depth=dx*vx+dz*vz;

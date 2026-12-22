@@ -692,7 +692,7 @@ function makeGuild(){
       });
     }
     let lastColumn,lastRow,lastScale,atlasLoaded=false;
-    return (s,atlas,dt,hx=23,hz=24,focus,observation,inFrame)=>{
+    return (s,atlas,dt,hx=23,hz=24,focus,observation,inFrame,atEye=false)=>{
       const p=s.player,centre=observation||(atlas&&focus?focus:p),x=centre.x-origin,z=centre.z;
       world.visible=atlas?(!s.localAtlas||s.localZone==="guild"):Math.abs(x)<plan.rx+hx+67&&Math.abs(z)<plan.rz+hz+67;
       if(!world.visible)return;
@@ -710,7 +710,7 @@ function makeGuild(){
         fields=frontier?.build(T,world,api);
         survey();
       }
-      if(atlas)hero.set(-10000,-10000,-10000);
+      if(atlas||atEye)hero.set(-10000,-10000,-10000);
       else hero.set(p.x,height(x,z)+1.12,p.z);
       land(x,z,hx,hz,atlas,s.time);
       const pending=fields?.(x,z,hx,hz,atlas,s.time);
@@ -731,7 +731,7 @@ function makeGuild(){
         // disappear at the threshold. The counter stays in the same position.
         interior.visible=nearby;
       }
-      buildings.update(x,z,hx,hz,atlas,inside&&!!interior,s.time,inFrame);
+      buildings.update(x,z,hx,hz,atlas,inside&&!atEye&&!!interior,s.time,inFrame);
       if(atlas)return pending;
       if(!pulse)streetLife();
       for(const b of pieces)b.part.visible=Math.abs(b.x-x)<hx+b.r+6&&Math.abs(b.z-z)<hz+b.r+9;
