@@ -1,7 +1,8 @@
 "use strict";
 
 const GrandeTablesLab=(()=>{
-  const compiled=GrandeData;
+  let compiled=GrandeData;
+  const project=globalThis.location?.hostname==="127.0.0.1"&&globalThis.CoastProjectTables;
   const keys=CoastTables.keys,labels={skills:"技能",weapons:"武器",formulas:"公式",monsters:"怪物"};
   function apply(next){
     // Views retain references to live objects. Rebuild their defaults in place.
@@ -135,7 +136,7 @@ const GrandeTablesLab=(()=>{
       try{install(CoastTables.compile({formulas:CoastTables.stringify("formulas",collect())},GrandeData),"全局参数已应用。");}
       catch(err){say(err.message,true);by("section").scrollTop=0;}
     };
-    by("[data-restore]").onclick=()=>{++serial;install(compiled,"已还原该页面加载时的配置表。");};
+    by("[data-restore]").onclick=()=>{++serial;install(compiled,"已还原本页最近的正式配置。");};
     for(const button of dialog.querySelectorAll("[data-csv]"))button.onclick=()=>{
       try{
         const k=button.dataset.csv,a=document.createElement("a");
@@ -156,22 +157,47 @@ const GrandeTablesLab=(()=>{
     function loadGrid(){
       if(resources)return resources;
       const style=document.createElement("link");
-      style.rel="stylesheet";style.href="./coast/table-grid.css?v=1";
+      style.rel="stylesheet";style.href="./coast/table-grid.css?v=3";
       const css=new Promise((resolve,reject)=>{
         style.onload=resolve;style.onerror=()=>reject(Error("无法载入配表样式"));
         document.head.append(style);
       });
-      const script=src=>CoastPlatform.browser.assets.script("./coast/"+src+".js?v=2",{timeout:15000});
+      const script=src=>CoastPlatform.browser.assets.script("./coast/"+src+".js?v=3",{timeout:15000});
       const js=script("config/table-sheet").then(()=>script("table-grid"));
       resources=Promise.all([css,js]).catch(e=>{style.remove();resources=null;throw e;});
       return resources;
+    }
+    async function writeProject({files,changes}){
+      // Validate the full staged edit, including earlier trial changes, before
+      // contacting the writer. Only cell changes cross the write boundary.
+      const next=CoastTables.compile(files,compiled);
+      CoastTables.checkMonsters(next.monsters,Coast.sites);
+      const {revision}=project;
+      const result=await CoastPlatform.browser.assets.request("/save",{
+        method:"POST",mode:"same-origin",redirect:"error",cache:"no-store",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({revision,changes})
+      },async res=>{
+        const data=JSON.parse(await res.text());
+        return {...data,ok:res.ok,status:res.status};
+      }).catch(()=>{throw Error("未确认写入结果。改动已保留，请检查本地游戏服务后重试。");});
+      if(!result.ok){
+        if(result.status===409)throw Error("表格已在别处更新，未覆盖。请复制改动清单，刷新后核对。");
+        throw Object.assign(Error(result.error||"写表失败，改动已保留。"),{cell:result.cell});
+      }
+      if(!result.revision||!result.tableHash)throw Error("未收到新的表格版本，请检查本地游戏服务。");
+      project.revision=result.revision;
+      next.hash=result.tableHash;
+      compiled=next;
+      try{install(next,"已写入项目配置。");}
+      catch{return "CSV 已写入，当前游戏未能更新，请刷新。";}
+      return "已写入 "+changes.length+" 格 · CSV 和游戏配置已同步，本页已生效。";
     }
     async function openGrid(){
       if(grid||dialog.open)return;
       const panel=document.createElement("dialog"),release=pause?.();
       grid=panel;
       panel.id="table-grid";
-      panel.setAttribute("aria-label","配表 · 本页试调");
+      panel.setAttribute("aria-label",project?"配表 · 本地项目":"配表 · 本页试调");
       panel.innerHTML='<div class="coast-sheet">正在读取配置…</div>';
       document.body.append(panel);
       let ui;
@@ -190,10 +216,11 @@ const GrandeTablesLab=(()=>{
         const sources=Object.fromEntries(keys.map(k=>[k,exported(k)]));
         const original=Object.fromEntries(keys.map(k=>[k,CoastTables.stringify(k,compiled[k])]));
         ui=CoastGrid.mount(panel.firstElementChild,{sources,original,close,initial:position,remember:value=>position=value,
+          writeProject:project?.revision?writeProject:undefined,
           save({files,changes}){
             const next=CoastTables.compile(files,GrandeData);
-            install(next,"本页配表已应用。");
-            return "已在本页应用 "+changes.length+" 格。刷新后恢复。";
+            install(next,"已临时保存。");
+            return "已临时保存 "+changes.length+" 格，仅当前页生效，刷新后恢复。";
           }
         });
         panel.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});

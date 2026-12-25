@@ -2,7 +2,7 @@
 
 // Keep the two detailed destinations out of a coastal start. The small atlas
 // reliefs share the surveyed origins but never act as terrain in play.
-function streamWorld({T,scene,sun,hemi,renderer,library,redraw,platform=CoastPlatform.browser}){
+function streamWorld({T,scene,sun,hemi,renderer,library,sight,redraw,platform=CoastPlatform.browser}){
   const world=globalThis.GrandeWorld;
   const coast={sun:sun.clone(),hemi:hemi.clone(),background:scene.background.clone(),fog:null};
   const stages=new Map(),models=new Map();
@@ -15,7 +15,7 @@ function streamWorld({T,scene,sun,hemi,renderer,library,redraw,platform=CoastPla
     const group=new T.Group();
     group.name="land-"+stage.r.id;group.visible=false;
     const light=stage.sun=sun.clone(),sky=stage.hemi=hemi.clone();
-    stage.mounted=stage.r.mount({T,scene:group,sun:light,hemi:sky,detail,renderer});
+    stage.mounted=stage.r.mount({T,scene:group,sun:light,hemi:sky,detail,renderer,sight});
     stage.group=group;
     scene.add(group);redraw();
   }

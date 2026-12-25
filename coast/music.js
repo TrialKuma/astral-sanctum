@@ -6,10 +6,10 @@ const CoastMusic=(()=>{
   const RATE=44100,GUARD=2657;
   // Lengths in the source masters, excluding the MP3 filterbank preroll/tail.
   const scores={
-    port:{pair:3735529,scene:2082098,boss:"chime"},
-    guild:{pair:3628800,scene:2442462},
-    plorant:{pair:3907938,scene:2860541},
-    "north-ebisdo":{pair:3320471,scene:2627752,boss:"ne-leviathan"}
+    port:{pair:3386880,pairVersion:3,scene:2116800,sceneVersion:3,sceneGain:.93875,boss:"chime"},
+    guild:{pair:3175200,pairVersion:3,scene:2646000,sceneVersion:3},
+    plorant:{pair:3528000,pairVersion:2,scene:2860541,sceneVersion:1},
+    "north-ebisdo":{pair:3175200,pairVersion:3,battleGain:.999655,scene:1905120,sceneVersion:3,boss:"ne-leviathan"}
   };
   const names=["field","battle","scene"];
   const key="astral-coast-music";
@@ -34,7 +34,7 @@ const CoastMusic=(()=>{
   }
 
   async function decode(audio,ctx,zone,i){
-    const bytes=await audio.music(zone+"-"+names[i]);
+    const bytes=await audio.music(zone+"-"+names[i],i===2?scores[zone].sceneVersion:scores[zone].pairVersion);
     const raw=await ctx.decodeAudioData(bytes);
     const ratio=ctx.sampleRate/RATE;
     const length=Math.round(scores[zone][i===2?"scene":"pair"]*ratio);
@@ -57,6 +57,8 @@ const CoastMusic=(()=>{
     return [(1-battle)*base,battle*base,Math.sin(a)];
   }
   function createBank(ctx,output,zone){
+    // Keep the audition's per-track levels separate from the crossfade curve.
+    const trim=[1,scores[zone].battleGain??1,scores[zone].sceneGain??1];
     const volume=ctx.createGain(),channels=[],buffers=[],sources=[];
     volume.gain.value=0;
     volume.connect(output);
@@ -105,8 +107,9 @@ const CoastMusic=(()=>{
         const time=at+duration*j/48;
         const gains=weights(...position(time));
         channels.forEach((c,i)=>{
-          if(j===0&&initial)c.gain.setValueAtTime(gains[i],time);
-          else c.gain.linearRampToValueAtTime(gains[i],time);
+          const gain=gains[i]*trim[i];
+          if(j===0&&initial)c.gain.setValueAtTime(gain,time);
+          else c.gain.linearRampToValueAtTime(gain,time);
         });
       }
       if(initial){

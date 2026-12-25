@@ -56,6 +56,54 @@ function protectIndex(chart){
   };
 }
 
+test("长明渡街屋四角随房屋旋转，门前和房外仍能通行，墙内旧换人位置回营",()=>{
+  const storage=new Map();
+  const {Coast:chart,Expedition,GrandeWorld}=require("./helpers/campaign.cjs")({hero:"knibbs",storage});
+  const houses=chart.layout.port.landmarks.filter(p=>p.model==="chartHouse");
+  const point=(p,u,v)=>{
+    const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
+    return [p.x+p.scale*(u*c+v*s),p.z+p.scale*(v*c-u*s)];
+  };
+  assert.ok(houses.length>2);
+  for(const p of houses){
+    for(const side of [-1,1])for(const front of [-1,1]){
+      const corner=point(p,3.24*side,2.21*front);
+      assert.equal(chart.walkable(...corner),false);
+    }
+    assert.ok(chart.walkable(...point(p,0,3.22)));
+  }
+  const restore=([x,z])=>{
+    const handoff={hero:"knibbs",zone:"port",x,z};
+    storage.set(GrandeWorld.worldSlot(),JSON.stringify({campaignLedger:1,version:9,currentHero:"knibbs",camp:"port",handoff}));
+    const player=Expedition.create().state.player;
+    assert.ok(chart.walkable(player.x,player.z));
+    return [player.x,player.z];
+  };
+  const house=houses.find(p=>p.scale===.78),outside=point(house,0,3.5);
+  assert.deepEqual(restore(point(house,3.2,2.2)),Array.from(chart.warps.port));
+  assert.deepEqual(restore(outside),outside);
+});
+
+test("尼布斯朝采集点走时沿斜墙绕过后角，全程在墙外，松手即停",()=>{
+  const {Coast,Expedition}=require("./helpers/campaign.cjs")({hero:"knibbs"});
+  const g=Expedition.create(),p=g.state.player;
+  const h=Coast.layout.port.landmarks.find(q=>q.model==="chartHouse");
+  const c=Math.cos(h.yaw),s=Math.sin(h.yaw);
+  p.x=h.x+h.scale*(2.6*c-2.48*s);
+  p.z=h.z+h.scale*(-2.48*c-2.6*s);
+  const target=Coast.bySite.get("harvest-4");
+  g.state.manual={x:target.x-p.x,z:target.z-p.z};
+  for(let frame=0;frame<14;frame++){
+    g.step(1/60);
+    assert.ok(Coast.walkable(p.x,p.z));
+  }
+  assert.ok((p.x-h.x)*c-(p.z-h.z)*s>3.36*h.scale);
+  const stop=[p.x,p.z];
+  g.state.manual={x:0,z:0};
+  for(let frame=0;frame<6;frame++)g.step(1/60);
+  assert.deepEqual([p.x,p.z],stop);
+});
+
 test("离线主线程绘制沿用布局并保留运行时添加的障碍",async()=>{
   const {c,chart}=start("classic"),verify=protectIndex(chart);
   load(c,"model","scenery");

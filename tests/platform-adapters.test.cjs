@@ -44,6 +44,10 @@ test("disk music consumes currentScript once, while deployed tracks use the immu
   script.bgm="bXAz";script.onload();
   assert.equal(Buffer.from(await disk).toString(),"mp3");
   assert.ok(script.removed&&!script.bgm&&!script.onload&&!script.onerror&&!timer);
+  const revised=audio.music("plorant-field",2);
+  assert.equal(script.src,"./coast/assets/music/plorant-field.mp3.js?v=2");
+  script.bgm="bXAz";script.onload();
+  assert.equal(Buffer.from(await revised).toString(),"mp3");
   const delayed=audio.music("port-battle");
   timer();
   await assert.rejects(delayed,/port-battle/);
@@ -89,8 +93,8 @@ test("browser workers stream real sound samples and release their URLs on succes
 });
 
 // The fake device records sample times and gains without allocating a whole
-// soundtrack. The two port arrangements share precisely 3,735,529 frames.
-function device(){
+// soundtrack.
+function device(frames=()=>portFrames){
   const param=()=>({value:0,setValueAtTime(v){this.value=v;},linearRampToValueAtTime(v){this.value=v;},
     cancelScheduledValues(){},setTargetAtTime(v){this.value=v;}});
   const connect=function(node){this.output=node;};
@@ -101,7 +105,7 @@ function device(){
     createDynamicsCompressor:()=>({threshold:{},ratio:{},attack:{},release:{},connect}),
     createStereoPanner:()=>({pan:{},connect}),
     async decodeAudioData(track){
-      return {length:3735529+2*2657,numberOfChannels:1,getChannelData:()=>({
+      return {length:Math.round((frames(track)+2*2657)*this.sampleRate/44100),numberOfChannels:1,getChannelData:()=>({
         subarray:(from,to)=>({from,to,track})
       })};
     },
@@ -117,6 +121,54 @@ function device(){
   };
 }
 
+// All lengths exclude the mirrored samples on both ends of the MP3.
+const portFrames=3386880;
+const scoreCases=[
+  {zone:"port",pair:portFrames,scene:2116800,version:3,sceneVersion:3,sceneGain:.93875,boss:"chime"},
+  {zone:"guild",pair:3175200,scene:2646000,version:3,sceneVersion:3},
+  {zone:"north-ebisdo",pair:3175200,scene:1905120,version:3,sceneVersion:3,battleGain:.999655,boss:"ne-leviathan"},
+  {zone:"plorant",pair:3528000,scene:2860541,version:2,sceneVersion:1}
+];
+for(const {zone,pair,scene,version,sceneVersion,battleGain=1,sceneGain=1,boss} of scoreCases){
+  test(zone+" music synchronizes both arrangements and uses the matching scene, cache versions and gains",async()=>{
+    for(const rate of [44100,48000]){
+      let inside=false,combat=false;
+      const score=vm.runInNewContext(source("music")+"\nCoastMusic",{
+        Grande:{guildX:0,region:{x:0,z:0,terrace:()=>inside?0.7:0}},
+        GrandeCity:{inTavern:()=>inside}
+      });
+      const tracks=[],ctx=device(name=>name===zone+"-scene"?scene:pair);
+      ctx.sampleRate=rate;
+      const platform=CoastPlatform.create({
+        onGesture:fn=>fn(),
+        audio:{context:()=>ctx,music(name,revision=1){tracks.push([name,revision]);return name;}}
+      });
+      const music=score.create(button(),null,platform);
+      const enemy={x:100,z:100,site:{id:boss,notice:5},aggressive:false};
+      const game={state:{player:{x:0,z:0},mobs:boss?[enemy]:[]},zone:()=>zone,inCombat:()=>combat};
+      music.update(game,0);await turn();
+      assert.equal(ctx.voices.length,2);
+      const [field,battle]=ctx.voices;
+      assert.equal(field.source.output.gain.value,1);
+      assert.equal(battle.source.output.gain.value,0);
+      assert.equal(field.time,battle.time);
+      for(const voice of ctx.voices){
+        assert.equal(voice.source.buffer.length,Math.round(pair*rate/44100));
+        assert.equal(voice.source.buffer.data.from,Math.round(2657*rate/44100));
+        assert.equal(voice.source.loopEnd,pair/44100);
+      }
+      combat=true;ctx.currentTime+=1;music.update(game,100);
+      assert.equal(battle.source.output.gain.value,battleGain);
+      inside=true;enemy.aggressive=true;combat=false;ctx.currentTime+=2;
+      music.update(game,200);await turn();
+      assert.deepEqual(tracks,[[zone+"-field",version],[zone+"-battle",version],[zone+"-scene",sceneVersion]]);
+      const cue=ctx.voices[2].source;
+      assert.equal(cue.buffer.length,Math.round(scene*rate/44100));
+      assert.equal(cue.buffer.data.from,Math.round(2657*rate/44100));
+      assert.equal(cue.output.gain.value,sceneGain);
+    }
+  });
+}
 test("muted preferences, shared gesture unlock and late battle stems preserve the audio clock",async()=>{
   const ctx=device(),gestures=[],tracks=[];
   const fx=button(),bgm=button();
@@ -146,11 +198,11 @@ test("muted preferences, shared gesture unlock and late battle stems preserve th
   assert.deepEqual(tracks,["port-field","port-battle"]);
   const [field]=ctx.voices;
   assert.equal(field.offset,0);
-  assert.deepEqual({...field.source.buffer.data},{from:2657,to:2657+3735529,track:"port-field"});
+  assert.deepEqual({...field.source.buffer.data},{from:2657,to:2657+portFrames,track:"port-field"});
   ctx.currentTime+=95.27;fighting=true;
   music.update(game,200);finishBattle();await turn();
   const battle=ctx.voices[1],frames=Math.round((battle.time-field.time)*ctx.sampleRate);
-  assert.equal(Math.round(battle.offset*ctx.sampleRate),frames%3735529);
+  assert.equal(Math.round(battle.offset*ctx.sampleRate),frames%portFrames);
   assert.equal(battle.source.buffer.data.track,"port-battle");
   fighting=false;ctx.currentTime+=.25;music.update(game,300);
   assert.equal(ctx.voices.length,2);

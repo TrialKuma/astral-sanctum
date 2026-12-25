@@ -392,7 +392,7 @@ function createCoastDelivery(platform){
       };
     }
   }
-  function refine({scene,parser},extraTextures=[]){
+  function refine({scene,parser},extraTextures=[],roomTier=null){
     if(!catalog)return;
     const {firstMesh:first,playerPack:id}=parser.json.asset?.extras||{};
     const pack=id?{id,paint:[],near:false}:null;
@@ -429,10 +429,19 @@ function createCoastDelivery(platform){
       if(!o.isMesh)return;
       for(const mat of [].concat(o.material))for(const t of Object.values(mat))collect(t);
     });
+    // A room is shared by an entire neighbourhood. Warm its original
+    // atlas on approach, then release GPU memory after leaving the area.
+    // Reuse the same upload queue and late-callback guard as the actors.
+    const room=roomTier?{near:false,paint:[]}:null;
     for(const [url,textures] of jobs){
-      if(pack&&mips.has(url))watchPaint(pack,url,mips.get(url),textures);
+      if(room){
+        const source=roomTier==="light"&&mips.get(url)||url;
+        room.paint.push({url:source,textures,travel:textures.values().next().value.image,ready:true,used:true});
+      }
+      else if(pack&&mips.has(url))watchPaint(pack,url,mips.get(url),textures);
       else whenUsed(url,textures);
     }
+    if(room)return near=>chooseDetail(room,near);
   }
   return {firstFrame,painted,model,refine,city,whenUsed,focus,landmark,catalog,get slow(){return slow;},
     set onTransfer(fn){notify=fn;},

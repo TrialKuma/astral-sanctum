@@ -210,6 +210,9 @@ async function buildModel(id){
   if(glb.length!==glb.readUInt32LE(8))throw Error("Truncated GLB "+id);
   const doc=JSON.parse(glb.toString("utf8",20,20+size)),bin=glb.subarray(28+size);
   const terrain=["isles","harbor","harbor-field"].includes(id);
+  // A shared wall atlas covers a whole room. Even its first view through
+  // the doorway needs enough texels to distinguish a window from a shelf.
+  const houses=/^(?:harbor-homes|north-homes|guild-rooms|plorant\/homes-(?:exterior|interior))$/.test(id);
   const player=/^(knibbs|ric|haart|tide)(-|$)/.test(id);
   if(player)doc.asset.extras={...doc.asset.extras,playerPack:id};
   if(terrain)terrainOnly(doc,id);
@@ -220,7 +223,7 @@ async function buildModel(id){
     const v=doc.bufferViews[img.bufferView];
     if(!v||v.byteLength<17000||!["image/webp","image/jpeg","image/png"].includes(img.mimeType))continue;
     const start=v.byteOffset||0,source=bin.subarray(start,start+v.byteLength);
-    const edge=terrain?192:id.startsWith("tide-")?128:256;
+    const edge=houses?1024:terrain?192:id.startsWith("tide-")?128:256;
     const preview=await sharp(source).resize({width:edge,height:edge,fit:"inside",withoutEnlargement:true})
       .webp({quality:84}).toBuffer();
     if(preview.length>source.length*.8)continue;
@@ -228,12 +231,12 @@ async function buildModel(id){
     maps.set(img.bufferView,preview);
     img.mimeType="image/webp";
     img.extras={...img.extras,originalMap:url};
-    if(player){
-      // An atlas mapped to an entire person needs more texels than the
-      // projected face. Supply a middle mip for travel, never upscale it.
-      const edge=id.startsWith("tide-")||id.includes("grips")?384:id.endsWith("-field")?640:896;
+    if(player||id==="plorant/homes-interior"||id==="guild-rooms"){
+      // A whole room shares one atlas. Keep enough resolution to read
+      // the shelves on a phone without uploading a full 4096² texture.
+      const edge=houses?2048:id.startsWith("tide-")||id.includes("grips")?384:id.endsWith("-field")?640:896;
       const mid=await sharp(source).resize({width:edge,height:edge,fit:"inside",withoutEnlargement:true})
-        .webp({quality:91}).toBuffer();
+        .webp({quality:houses?87:91}).toBuffer();
       if(mid.length<source.length*.8)img.extras.fieldMap=emit("field", "webp",mid);
     }
   }
@@ -286,6 +289,7 @@ for(const id of ["knibbs","knibbs-field","tide-star","tide-blade","knibbs-grips"
   "ric","ric-field","ric-grips","ric-seal","ric-gift","ric-domain",
   "haart","haart-field","haart-grips","haart-grips-field","isles","harbor","harbor-field",
   "plorant/actors-light","plorant/actors-full","plorant/city-light","plorant/city-full",
+  "harbor-homes","plorant/homes-exterior","plorant/homes-interior","guild-rooms","north-homes",
   "north-ebisdo/full","north-ebisdo/light","grande-wards","grande-prism-lamp","waypoint/light","waypoint/full"]){
   await buildModel(id);
 }
@@ -371,6 +375,9 @@ const paint=Buffer.from(atlas[1],"base64");
 catalog.supply=emit("map","webp",paint);
 const small=await sharp(paint).resize(160).webp({quality:84}).toBuffer();
 const bundle=scripts.map(file=>{
+  // The loopback play server loads the current checkout ahead of this bundle.
+  // A static deployment always uses its own embedded configuration.
+  if(file==="coast/config/tables-data.js")return 'if(location.hostname!=="127.0.0.1"||!globalThis.CoastProjectTables){\n'+read(file)+'\n}';
   if(file==="coast/region-entry.js")return [haart,read("coast/vfx/haart.js"),read(file)].join("\n;\n");
   if(file==="coast/supply-art.js")return supply.replace(atlas[1],small.toString("base64"));
   return read(file);

@@ -62,24 +62,34 @@ globalThis.CoastGrid=(()=>{
       grid:'M3 4h18v16H3zM3 10h18M3 15h18M10 4v16'};
     return '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[name]+'"/></svg>';
   };
-  function mount(root,{sources,original,save,close,refresh,initial,remember}){
+  function mount(root,{sources,original,save,writeProject,close,refresh,initial,remember}){
     let book=S.create(sources),kind=initial?.kind||"skills",saving=false,pending=null;
     const state=initial?.state||Object.fromEntries(kinds.map(k=>[k,{tab:k==="formulas"?1:0,stage:1,filter:"",text:"",top:0}]));
     let rows=[],fields=[],found=[],noticeTimer;
     const by=q=>root.querySelector(q);
     const cmd=name=>by('[data-cmd="'+name+'"]');
-    const local=!!refresh,baseline=original?S.create(original):null;
-    let applied=baseline?S.diff(book,baseline):[];
+    const local=!!refresh,canWrite=!local&&typeof writeProject==="function";
+    // book.changes follows the live page. A temporary save must not advance
+    // the project snapshot, including when a previously applied grid reopens.
+    let baseline=local?null:S.create(original||sources),project=[],items=[];
+    const writeHint=canWrite?"同步项目表格，并在本页生效":"当前地址不能写表，可复制试调到本地配表工具。";
+    const saveButtons=(head=false)=>
+      button("save",(head&&local?glyph("save"):"")+'<span>'+(local?"保存并同步":"临时保存")+'</span>',
+        (local?"保存并同步":"仅在本页生效，刷新后恢复")+" Ctrl+S")+
+      (local?"":button("write","写表保存",writeHint));
+    root.dataset.mode=local?"local":canWrite?"project":"trial";
     root.innerHTML='<div class="sg-head"><div class="sg-title">'+glyph("grid")+'配表</div>'+
       '<nav class="sg-tabs" aria-label="配置表">'+kinds.map((k,i)=>button("sheet-"+k,S.labels[k]+'<small>'+book.data[k].rows.length+'</small>',S.labels[k]+" · Alt+"+(i+1))).join("")+'</nav>'+
-      '<div class="sg-actions"><span class="sg-mode">'+(local?"本地项目":"仅本页")+'</span>'+
+      '<div class="sg-actions"><span class="sg-mode">'+(local?"本地项目":canWrite?"项目配表":"仅本页")+'</span>'+
       button("undo",glyph("undo"),"撤销 Ctrl+Z")+button("redo",glyph("redo"),"重做 Ctrl+Y")+
-      button("carry","复制试调","复制已应用的试调差异，到本地配表页按 Ctrl+V")+button("changes","改动 0","查看改动")+button("save",glyph("save")+'<span>'+(local?"保存并同步":"应用本页")+'</span>',(local?"保存并同步":"只在本页试调")+" Ctrl+S")+
+      button("carry","复制试调","复制全部试调差异，到本地配表工具按 Ctrl+V")+button("changes","改动 0","查看改动")+saveButtons(true)+
       (close?button("close",glyph("close"),"关闭 Esc"):"")+'</div></div>'+
       '<div class="sg-bar"><nav class="sg-views" aria-label="字段分组"></nav><div class="sg-tools"><select aria-label="筛选" data-filter></select>'+
       '<label class="sg-search">'+glyph("search")+'<input aria-label="查找名字、ID、表头" type="search" autocomplete="off" placeholder="搜名称、ID 或表头"><kbd>Ctrl K</kbd></label></div></div>'+
       '<div class="sg-scroll"><table><thead></thead><tbody></tbody></table><div class="sg-empty" hidden></div></div>'+
-      '<div class="sg-foot"><span class="sg-count"></span><span class="sg-tip"></span><span class="sg-keys"><kbd>Tab</kbd> 横移　<kbd>Enter</kbd> 向下　<kbd>Ctrl S</kbd> '+(local?"保存":"应用")+'</span></div>'+
+      '<div class="sg-foot"><span class="sg-count"></span><span class="sg-tip"></span>'+
+      (local?"":'<span class="sg-scope">'+(canWrite?"临时保存仅本页生效 · 写表保存同步项目":"写表不可用 · 可复制试调到本地配表工具")+'</span>')+
+      '<span class="sg-keys"><kbd>Tab</kbd> 横移　<kbd>Enter</kbd> 向下　<kbd>Ctrl S</kbd> '+(local?"保存":"临时保存")+'</span></div>'+
       '<div class="sg-message" role="status" hidden></div><div class="sg-mask" hidden><section class="sg-review" aria-label="改动清单" role="dialog" aria-modal="true"></section></div>';
     const scroll=by(".sg-scroll"),filter=by("[data-filter]"),find=by(".sg-search input"),mask=by(".sg-mask"),review=by(".sg-review");
     const message=by(".sg-message");
@@ -89,14 +99,22 @@ globalThis.CoastGrid=(()=>{
       if(text)noticeTimer=setTimeout(()=>message.hidden=true,bad?8000:3300);
     }
     function status(){
+      if(!pending){
+        const edits=Array.from(book.changes.values());
+        project=local?edits:S.diff(book,baseline);
+        // Restoring an applied trial to its original value is a page edit
+        // even though that cell no longer needs to be written to the project.
+        items=local?edits:project.concat(edits.filter(c=>baseline.row(c.kind,c.id)?.[c.key]===c.value));
+      }
       cmd("undo").disabled=!book.canUndo;
       cmd("redo").disabled=!book.canRedo;
-      const size=book.changes.size;
-      cmd("changes").textContent="改动 "+size;
-      cmd("changes").disabled=!size;
-      cmd("carry").hidden=!applied.length||!!size||!!pending;
-      cmd("save").disabled=saving||(!size&&!pending);
-      const touched=new Set(Array.from(book.changes.values(),c=>c.kind));
+      cmd("changes").textContent="改动 "+items.length;
+      cmd("changes").disabled=!items.length&&!pending;
+      cmd("carry").hidden=local;
+      cmd("carry").disabled=!project.length&&!pending;
+      for(const el of root.querySelectorAll('[data-cmd="save"]'))el.disabled=saving||(!book.changes.size&&!pending);
+      for(const el of root.querySelectorAll('[data-cmd="write"]'))el.disabled=saving||!canWrite||(!project.length&&!pending);
+      const touched=new Set(items.map(c=>c.kind));
       for(const k of kinds)cmd("sheet-"+k).classList.toggle("sg-dirty",touched.has(k));
       by(".sg-count").textContent=rows.length+" / "+book.data[kind].rows.length+" 行";
     }
@@ -173,7 +191,7 @@ globalThis.CoastGrid=(()=>{
       const empty=by(".sg-empty");
       empty.hidden=!!rows.length;
       empty.innerHTML=found.length?"<strong>匹配的字段和记录</strong>"+found.map((x,i)=>button("match-"+i,S.labels[x.kind]+" / "+views[x.kind][x.tab][0]+"　"+esc(x.caption),"定位到此处")).join(""):"没有匹配的记录　"+button("clear","清空筛选");
-      by(".sg-tip").textContent=local?"保存时自动同步，可用 Ctrl+V 粘贴 GM 试调。":"本页试调，刷新后恢复。";
+      by(".sg-tip").textContent=local?"保存时自动同步，可用 Ctrl+V 粘贴 GM 试调。":"临时改动在刷新后恢复。";
       status();
       scroll.scrollTo(x,y);
     }
@@ -272,6 +290,7 @@ globalThis.CoastGrid=(()=>{
       else if(horizontal)find.focus();
     }
     async function copyChanges(list){
+      if(!list.length)return;
       const text=S.copyText(book,list);
       try{
         await navigator.clipboard.writeText(text);
@@ -321,12 +340,22 @@ globalThis.CoastGrid=(()=>{
       notify();
     }
     function reviewChanges(){
-      const items=Array.from(book.changes.values());
-      review.innerHTML='<header><strong>待'+(local?"保存":"应用")+'的改动 · '+items.length+' 格</strong>'+button("dismiss",glyph("close"),"关闭")+'</header><div class="sg-list">'+
+      if(!items.length)return;
+      const scope=!project.length?"已与项目原值一致。临时保存后，本页也会恢复。":
+        canWrite?"写表保存会同步项目并生效，共 "+project.length+" 格。":writeHint;
+      review.innerHTML='<header><strong>'+(local?"待保存的改动":"改动清单")+' · '+items.length+' 格</strong>'+button("dismiss",glyph("close"),"关闭")+'</header><div class="sg-list">'+
         items.map(({kind:k,id,key,before,value},i)=>{
           const r=book.row(k,id),c=S.columns[k][key];
-          return '<div><button type="button" data-cmd="go-'+i+'"><small>'+S.labels[k]+" · "+esc(id)+"　"+esc(c.heading)+'</small><b>'+esc(r.name)+'</b><span><del>'+esc(S.show(k,r,key,before))+'</del> → '+esc(S.show(k,r,key,value))+'</span></button>'+button("revert-"+i,"还原","还原这一格")+"</div>";
-        }).join("")+'</div><footer>'+button("dismiss","继续编辑")+button("copy","复制清单")+button("save",local?"保存并同步":"应用本页")+'</footer>';
+          const reverting=i>=project.length;
+          const label=reverting?"待恢复本页":book.changes.has([k,id,key].join("/"))?"待生效":"仅本页生效";
+          return '<div><button type="button" data-cmd="go-'+i+'"><small>'+S.labels[k]+" · "+esc(id)+"　"+esc(c.heading)+
+            (local?"":"　<em>"+label+"</em>")+'</small><b>'+esc(r.name)+'</b><span><del>'+esc(S.show(k,r,key,before))+'</del> → '+esc(S.show(k,r,key,value))+'</span></button>'+
+            button("revert-"+i,reverting?"撤回":"还原",reverting?"保留本页试调":"还原这一格")+"</div>";
+        }).join("")+'</div><footer>'+
+        (local?"":'<small>'+scope+'</small>')+
+        button("dismiss","继续编辑")+button("copy","复制清单")+saveButtons()+'</footer>';
+      cmd("copy").disabled=!project.length;
+      status();
       mask.hidden=false;cmd("dismiss").focus();
     }
     let reconcile=null;
@@ -372,7 +401,7 @@ globalThis.CoastGrid=(()=>{
       mask.hidden=false;notify();cmd("dismiss").focus();
     }
     function orphan(e){
-      if(book.changes.size||pending){e.preventDefault();e.returnValue="";}
+      if(saving||book.changes.size||pending){e.preventDefault();e.returnValue="";}
     }
     function mayClose(){
       return !(pending||book.changes.size)||window.confirm("有尚未应用的改动。放弃改动并关闭？");
@@ -384,20 +413,31 @@ globalThis.CoastGrid=(()=>{
       state[kind].top=scroll.scrollTop;
       remember?.({kind,state});
     }
-    async function submit(){
+    async function submit(write=false){
       if(!commit()){focusCell(pending);return;}
-      if(saving||!book.changes.size)return;
+      if(saving||write&&!canWrite)return;
+      const changes=write?S.diff(book,baseline):Array.from(book.changes.values());
+      if(!changes.length)return;
+      const active=document.activeElement,cell=isCell(active)&&ref(active);
       dismiss();
       try{
         saving=true;root.inert=true;status();
         const files=book.files();
-        const result=await save({files,changes:Array.from(book.changes.values())});
-        if(baseline)applied=S.diff(book,baseline);
+        let result;
+        if(write){
+          // Include previously applied tables, plus any pending page-only
+          // reversions. Only the patch carries permission to write cells.
+          for(const {kind:k} of changes)files[k]??=book.data[k].csv();
+          const next=S.create(Object.fromEntries(C.keys.map(k=>[k,files[k]??book.data[k].csv()])));
+          notify("正在写入项目…");
+          result=await writeProject({files,changes});
+          baseline=next;
+        }else result=await save({files,changes});
         book.markSaved();
         renderTable(true);
-        notify(result||"已应用");
+        notify(result||(write?"已写入项目并在本页生效":"已应用"));
       }catch(e){
-        if(e.status===409&&refresh){
+        if(e.status===409&&local){
           try{
             const fresh=await refresh();
             root.inert=false;
@@ -413,7 +453,13 @@ globalThis.CoastGrid=(()=>{
           }
           notify(e.message||"保存失败，改动仍保留",true);
         }
-      }finally{saving=false;root.inert=false;status();}
+      }finally{
+        saving=false;root.inert=false;status();
+        if(!local&&!root.contains(document.activeElement)){
+          const target=cell&&locate(cell.id,cell.key);
+          (target||cmd("sheet-"+kind)).focus({preventScroll:true});
+        }
+      }
     }
     function act(action){
       if(!action||saving)return;
@@ -423,11 +469,10 @@ globalThis.CoastGrid=(()=>{
         if(["mine","disk","merge"].includes(which))reconcile(which,Number(index));
         return;
       }
-      if(action==="carry"){copyChanges(applied);return;}
-      if(action==="copy"){copyChanges(book.changes.values());return;}
       if(action==="close"){if(close&&mayClose())close();return;}
       if(action==="undo"||action==="redo"){revise(action);return;}
       if(!commit()){focusCell(pending);return;}
+      if(action==="carry"||action==="copy"){copyChanges(project);return;}
       const [type,num]=action.split("-");
       if(type==="sheet"){
         state[kind].top=scroll.scrollTop;kind=num;render();
@@ -438,14 +483,15 @@ globalThis.CoastGrid=(()=>{
       }else if(type==="match")navigate(found[Number(num)]);
       else if(action==="clear"){Object.assign(state[kind],{filter:"",text:"",top:0});render();}
       else if(type==="go"||type==="revert"){
-        const item=Array.from(book.changes.values())[Number(num)];
+        const item=items[Number(num)];
         dismiss();
         if(type==="go")navigate(item);
         else{
           book.update([{...item,value:item.before}]);renderTable(true);
-          if(book.changes.size)reviewChanges();
+          if(items.length)reviewChanges();
         }
       }else if(action==="save")submit();
+      else if(action==="write")submit(true);
       else if(action==="changes")reviewChanges();
     }
     function keydown(e){
@@ -454,7 +500,7 @@ globalThis.CoastGrid=(()=>{
       if(!mask.hidden){
         if(key==="escape"){e.preventDefault();dismiss();cmd("changes").focus();}
         else if(key==="tab"){
-          const actions=Array.from(review.querySelectorAll("button"));
+          const actions=Array.from(review.querySelectorAll("button:enabled"));
           if(e.shiftKey&&el===actions[0]){e.preventDefault();actions.at(-1).focus();}
           if(!e.shiftKey&&el===actions.at(-1)){e.preventDefault();actions[0].focus();}
         }else if(key==="s"&&mod){e.preventDefault();if(!reconcile)submit();}

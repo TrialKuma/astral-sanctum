@@ -44,7 +44,7 @@ function createCoastParty({
       return {ok:false,locked:true,reason:targetId==="ric"?"第二幕 · 前往尼布斯拉姆后登场":"第三幕 · 前往博洛伦后登场"};
     }
     if(!info.activeParty.includes(targetId)){
-      return {ok:false,locked:true,reason:info.phase===2?"十字集市汇合后可切换同行角色":info.phase===1?"前往尼布斯拉姆开启雷克章节":"特纳学院院长室汇合后可自由切换三人"};
+      return {ok:false,locked:true,reason:info.phase===2?"十字集市汇合后可切换同行角色":info.phase===1?"前往尼布斯拉姆开启雷克章节":"博洛伦特纳大学院院长室汇合后可自由切换三人"};
     }
     return {ok:true};
   }
@@ -58,6 +58,12 @@ function createCoastParty({
     court?.sync();
     const handoff={hero:targetId,zone:zone(),x:p.x,z:p.z,hpRatio:p.hp/stats().maxHp};
     if(court?.level)handoff.courtHeight=court.level;
+    const homeId=state.dwelling?.handoff();
+    if(homeId!=null)handoff.homeId=homeId;
+    if(state.reach?.active){
+      handoff.reachId=state.reach.plot.id;
+      handoff.reachHeight=state.reach.level;
+    }
     if(!atlas){
       if(freePlay)state.story.freePlay=true;
       save(false,{nextHero:targetId,nextCamp:zone(),handoff});

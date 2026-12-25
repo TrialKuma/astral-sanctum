@@ -198,14 +198,14 @@ globalThis.CoastPlatform=(()=>{
       assets,workers:browserWorkers(host,assets),
       audio:{
         context:()=>new (host.AudioContext||host.webkitAudioContext)(),
-        async music(name){
+        async music(name,revision=1){
           const file=assets.catalog?.music?.[name];
           if(file){
             const res=await assets.fetch(file,{priority:"low",cache:"force-cache"});
             if(!res.ok)throw Error("Music HTTP "+res.status);
             return res.arrayBuffer();
           }
-          const data=await assets.script("./coast/assets/music/"+name+".mp3.js?v=1",{field:"bgm",timeout:25000});
+          const data=await assets.script("./coast/assets/music/"+name+".mp3.js?v="+revision,{field:"bgm",timeout:25000});
           if(!data)throw Error("Missing score: "+name);
           return assets.base64(data).buffer;
         }

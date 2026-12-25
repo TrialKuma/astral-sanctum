@@ -11,13 +11,16 @@ for (const file of ["chart.js","model.js"]) {
 const {coast,props} = vm.runInContext("({coast: Coast, props: CoastArt.landscape().props})",context);
 const sceneryKeys = new Set(props.map(p=>p.key));
 
-function embeddedLibrary(file,name) {
+function unpackLibrary(file,name) {
   const packed=readFileSync(path.join(__dirname,"../coast/assets",file+".glb.js"),"utf8");
   const glb=Buffer.from(vm.runInNewContext(packed+";"+name),"base64");
   assert.equal(glb.toString("ascii",0,4),"glTF");
   assert.equal(glb.readUInt32LE(8),glb.length);
-  return JSON.parse(glb.toString("utf8",20,20+glb.readUInt32LE(12)));
+  const size=glb.readUInt32LE(12);
+  return {doc:JSON.parse(glb.toString("utf8",20,20+size)),bin:glb.subarray(28+size)};
 }
+
+const embeddedLibrary=(file,name)=>unpackLibrary(file,name).doc;
 
 test("离线资源包含场景使用的模型、顶点绘色、内嵌纹理和动作轨道", () => {
   const g=embeddedLibrary("isles","CoastGLB");
@@ -106,6 +109,57 @@ test("秋潮只替换视觉资源，保留跑步步幅、六段动作、地标�
     assert.ok(glb.images.every(i=>Number.isInteger(i.bufferView)));
     assert.ok(glb.buffers.every(b=>!b.uri));
   }
+});
+
+test("南艾比斯度街屋的两档模型共用完整门扇，最小户型也留出尼布斯的肩宽和身高",()=>{
+  const houses=props.filter(p=>p.model==="chartHouse");
+  const window={};
+  vm.runInNewContext(readFileSync(path.join(__dirname,"../coast/harbor-street.js"),"utf8"),{window});
+  const sizes=houses.map(p=>{
+    const root={scale:{x:p.scale,y:p.scale,z:p.scale},getObjectByName(){},traverse(){}};
+    window.HarborStreet.dress({},root,p);
+    assert.equal(root.scale.x,p.scale);
+    assert.equal(root.scale.z,p.scale);
+    return root.scale;
+  });
+  assert.ok(sizes.length);
+  const inspect=file=>{
+    const {doc:g,bin}=unpackLibrary(file,"HarborGLB");
+    const house=g.nodes.find(n=>n.name==="lib_chartHouse");
+    const models=house.children.map(j=>g.meshes[g.nodes[j].mesh]);
+    const wall=models.find(m=>m.name==="chartHouse_House");
+    const positions=role=>{
+      const part=wall.primitives.find(p=>g.materials[p.material].name==="Headland / "+role);
+      const a=g.accessors[part.attributes.POSITION],v=g.bufferViews[a.bufferView];
+      assert.equal(a.componentType,5126);
+      return Array.from({length:a.count},(_,i)=>{
+        const offset=(v.byteOffset||0)+(a.byteOffset||0)+i*(v.byteStride||12);
+        const [x,y,d]=[0,4,8].map(j=>bin.readFloatLE(offset+j));
+        return {x,y,d};
+      });
+    };
+    // The back face of the inset door is the deepest painted surface.
+    // Read the actual vertices, excluding the shutters and porch above it.
+    const paint=positions("Shutter"),back=Math.min(...paint.map(p=>p.d));
+    const leaf=paint.filter(p=>Math.abs(p.d-back)<.001);
+    const half=Math.max(...leaf.map(v=>Math.abs(v.x)));
+    const jamb=leaf.filter(v=>Math.abs(v.x)>half-.001).map(v=>v.y);
+    const clear=Math.max(...jamb)-Math.min(...jamb);
+    for(const {x,y} of sizes){
+      // Knibbs' standing mesh is 1.31 wide by 2.46 high in field units.
+      assert.ok(half*2*x>1.43&&clear*y>2.58);
+    }
+    const steps=positions("Sill").filter(p=>p.y<.5&&p.d>2.24);
+    assert.ok(steps.some(p=>p.d>3));
+    assert.ok(steps.every(p=>Math.hypot(p.x,p.d)<3.08));
+    assert.ok(Math.abs(Math.max(...steps.map(p=>p.y))-Math.min(...jamb))<.001);
+    const count=models.flatMap(m=>m.primitives).reduce((n,p)=>n+g.accessors[p.indices].count/3,0);
+    return {half,clear,count};
+  };
+  const full=inspect("harbor"),field=inspect("harbor-field");
+  assert.equal(full.half,field.half);
+  assert.equal(full.clear,field.clear);
+  assert.ok(field.count<5000&&field.count<full.count*.5);
 });
 
 test("出生点直达两只首猎的两米通道不会被灯塔与渔市挡住",()=>{

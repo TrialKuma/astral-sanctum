@@ -18,7 +18,7 @@ globalThis.GrandeWorld=(()=>{
     if(!p)return;
     for(const r of regions.values()){
       const x=p.x-r.x,z=p.z-r.z;
-      if(Math.abs(x)<r.rx&&Math.abs(z)<r.rz&&r.contains(x,z))return r;
+      if((Math.abs(x)<r.rx&&Math.abs(z)<r.rz&&r.contains(x,z))||r.waterfront?.(p.x,p.z))return r;
     }
   }
   function islands(){

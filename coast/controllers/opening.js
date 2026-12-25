@@ -92,6 +92,10 @@ function createCoastOpening(platform){
     [view]=await Promise.all([makeCoastView(canvas,by("tags"),by("numbers"),
       library,landscape,assets,game.state.player),assets]);
     if(northLookout)view.orbit(-98*Math.PI/180-view.yaw,game.state.player);
+    if(visit?.startsWith("reach-")&&campaign.run&&campaign.kit){
+      const site=world.reaches?.byId.get(visit.slice(6));
+      if(site)view.orbit(site.rot-view.yaw,game.state.player);
+    }
     const opening=view.opening(game);
     const shore=makeShoreHUD(view);
     const minimap=makeMinimap(by("mini-map"),view);

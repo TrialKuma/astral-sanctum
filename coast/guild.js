@@ -124,6 +124,26 @@ function makeGuild(){
     if(x< -85&&z>47)return j%3?"store":"timber";
     return style===2?"timber":style===1?"store":style===3?"merchant":"stone";
   });
+  // Survey the plinth once. Door sills, street instances and the separate
+  // country batch must use the same buried height, bay index and lot key.
+  let spans;
+  function streetLots(){
+    return spans??=blocks.map((row,variant)=>{
+      const [x,z,w,d,h,style,,yaw]=row,id=modelIds[variant];
+      const c=Math.cos(yaw),s=Math.sin(yaw),ground=height(x,z);
+      if(id==="bar")return {row,id,x:doorX+4.8,z:78,w:14.4,h:12.16,d:9.72,yaw,y:ground-.09,variant};
+      let drop=ground;
+      for(const u of [-w/2,0,w/2])for(const v of [-d/2,0,d/2])
+        drop=Math.min(drop,height(x+u*c+v*s,z-u*s+v*c));
+      drop-=.09;
+      const H=id==="clock"?26.7:id==="hall"?19.5:id==="works"?15.1:id==="arcade"?14.6:
+        id==="store"?h*.98:id==="stone"?h*1.37:h*1.18;
+      return {row,id,x,z,w,h:H+ground-drop,d,yaw,y:drop,variant};
+    });
+  }
+  function homeLots(){
+    return streetLots().concat((frontier?.blocks||[]).map((row,variant)=>({...row,row,variant})));
+  }
   const treeId=(x,z)=>z<-30||x>90?"cypress":"arbor";
   // Compute the same working set at boot and on a later teleport. Load the
   // larger unique models only when their district is within walking range.
@@ -587,33 +607,24 @@ function makeGuild(){
       shrapnel.visible=!closed;shrapnel.rotation.set(-.48,0,.25*state.time);
     };
   }
-  function cutaway(T,material,focus) {
-    const eye={value:focus||new T.Vector3(-999,0,-999)};
+  function cutaway(T,material,sight,paint=false,room) {
     const pub={value:new T.Vector2(origin+doorX+4.8,78)};
-    material.onBeforeCompile=shader=>{
-      shader.uniforms.heroCentre=eye;
+    sight?.prepare(material);
+    material.onBeforeCompile=function(shader){
       shader.uniforms.tavernCentre=pub;
-      shader.vertexShader="uniform vec3 heroCentre; uniform vec2 tavernCentre; varying vec3 clearance;\n"+shader.vertexShader.replace("#include <project_vertex>",`
-        #include <project_vertex>
-        vec4 eyeHero=viewMatrix*vec4(heroCentre,1.);
-        vec4 heroClip=projectionMatrix*eyeHero;
-        vec2 offset=gl_Position.xy/max(.001,gl_Position.w)-heroClip.xy/max(.001,heroClip.w);
-        vec2 scale=vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
-        clearance=vec3(offset*heroClip.w/scale,mvPosition.z-eyeHero.z);
-        vec4 localPoint=vec4(transformed,1.);
+      // Only the actual entrance can open the tavern shell. The exterior
+      // keeps its existing blocked-player marker instead of exposing the room.
+      sight?.shade(shader,{skip:`
         #ifdef USE_INSTANCING
-          localPoint=instanceMatrix*localPoint;
-        #endif
-        vec2 towardCamera=normalize(vec2(viewMatrix[0][2],viewMatrix[2][2]));
-        clearance.z=min(clearance.z,dot((modelMatrix*localPoint).xz-heroCentre.xz,towardCamera));
-        #ifdef USE_INSTANCING
-          // The tavern has a real interior. Its shell may only be taken
-          // away as a unit once the player crosses the entrance.
           vec2 lot=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xz;
-          if(all(lessThan(abs(lot-tavernCentre),vec2(8.4,6.8))))clearance.z=-1.;
+          if(all(lessThan(abs(lot-tavernCentre),vec2(8.4,6.8))))coastEye.z=1.;
         #endif
-      `);
-      if(!focus)shader.fragmentShader=shader.fragmentShader.replace("#include <emissivemap_fragment>",`
+      `});
+      shader.vertexShader="uniform vec2 tavernCentre;\n"+shader.vertexShader;
+      // Moving leaves inherit the sight shader from this scan, but swing
+      // inside the room, where the backs of the old scans must disappear.
+      if(this===material)room?.clip(shader);
+      if(paint)shader.fragmentShader=shader.fragmentShader.replace("#include <emissivemap_fragment>",`
         #include <emissivemap_fragment>
         #if defined(USE_MAP) && !defined(USE_INSTANCING)
           if(vMapUv.x<.25&&vMapUv.y<.5){
@@ -621,47 +632,24 @@ function makeGuild(){
           }
         #endif
       `);
-      shader.fragmentShader="varying vec3 clearance;\n"+shader.fragmentShader.replace("#include <clipping_planes_fragment>",`
-        #include <clipping_planes_fragment>
-        if(clearance.z>.52){
-          float fade=smoothstep(1.11,2.21,length(clearance.xy*vec2(1.03,.84)));
-          float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
-          if(dither>fade)discard;
-        }`);
     };
-    return eye.value;
   }
   // Place only baked architecture. A template has one geometry and material
   // across all street fronts and shares one instance batch in both cameras.
-  function build(T,scene,library){
+  function build(T,scene,library,sight){
     const world=new T.Group(),street=new T.Group(),city=new T.Group();
     world.name="尼布斯拉姆 · 内陆商道";world.position.x=origin;world.add(street,city);scene.add(world);
     plan.low=library.detail==="light";
-    const scans=library.guild;
-    const api={masonry,barrel,crystal,lamp,stock,random,library,cutaway,model:scans.model,eachPlant:frontier.eachPlant};
-    let hero,land,fields,lamps,pulse,hearth,interior;
-    const pieces=[],buildings=GuildKit.batches(T,city,scans.model);
+    const scans=library.guild,homes=Coast.homes,room=homes&&globalThis.GuildHomes?.envelope(T,homes);
+    const api={masonry,barrel,crystal,lamp,stock,random,library,cutaway,model:scans.model,eachPlant:frontier.eachPlant,homes,room};
+    let land,fields,lamps,pulse,hearth,interior;
+    const pieces=[],buildings=GuildKit.batches(T,city,scans.model,homes);
     const place=buildings.add;
     function survey(){
       const washes=[0xffffff,0xf4e8d5,0xebeafa,0xfceacf,0xf1e6f1,0xd5efea];
-      for(const [j,[x,z,w,d,h,style,,yaw]] of blocks.entries()){
-        const landmark=typeof style==="string";
-        const id=modelIds[j];
-        // A rotated facade can be several metres downhill of its centre.
-        // Bury the skirt, preserving the roof height and the original lot.
-        const c=Math.cos(yaw),s=Math.sin(yaw),ground=height(x,z);
-        let drop=ground;
-        for(const u of [-w/2,0,w/2])for(const v of [-d/2,0,d/2])
-          drop=Math.min(drop,height(x+u*c+v*s,z-u*s+v*c));
-        drop-=.09;
-        // The centre of the open west bay is at x=36, in line with the carpet.
-        if(style==="bar"){
-          place(id,doorX+4.8,78,14.4,12.16,9.72,yaw,height(x,z)-.09);
-          continue;
-        }
-        const H=style==="clock"?26.7:style==="hall"?19.5:style==="works"?15.1:style==="arcade"?14.6:
-          id==="store"?h*.98:id==="stone"?h*1.37:h*1.18;
-        place(id,x,z,w,H+ground-drop,d,yaw,drop,landmark?0xffffff:washes[j%washes.length],0,j);
+      for(const {row,id,x,z,w,h,d,yaw,y,variant:j} of streetLots()){
+        const tint=typeof row[5]==="string"?0xffffff:washes[j%washes.length];
+        place(id,x,z,w,h,d,yaw,y,tint,0,j,homes?.lot(row));
       }
       for(const [x,z,w,d,h,type,,a] of stalls)place("stall",x,z,w,h,d,a,height(x,z)-.06,washes[type]);
       for(const [x,z] of carts)place("cart",x,z,4.46,3.16,2.32,0,height(x,z)-.07);
@@ -703,15 +691,14 @@ function makeGuild(){
           console.error(err);lastColumn=lastRow=undefined;atlasLoaded=false;
         });
       }
-      if(!hero){
-        api.roof=stock(T).mat.clone();hero=cutaway(T,api.roof);
-        scans.onMaterial(mat=>{if(!mat.name.endsWith(" · interior"))cutaway(T,mat,hero);});
+      if(!api.roof){
+        api.roof=stock(T).mat.clone();cutaway(T,api.roof,sight,true);
+        scans.onMaterial(mat=>{if(!mat.name.endsWith(" · interior"))cutaway(T,mat,sight,false,room);});
         land=makeGuildLand(T,world,plan,api);
         fields=frontier?.build(T,world,api);
         survey();
       }
-      if(atlas||atEye)hero.set(-10000,-10000,-10000);
-      else hero.set(p.x,height(x,z)+1.12,p.z);
+      room?.update(p,atlas);
       land(x,z,hx,hz,atlas,s.time);
       const pending=fields?.(x,z,hx,hz,atlas,s.time);
       city.visible=atlas||Math.abs(x)<190+hx&&Math.abs(z)<161+hz;
@@ -907,7 +894,7 @@ function makeGuild(){
     return update;
   }
 
-  return {build,curtain,height,obstacles,blocked,clear,approach,waypoint,pickup,inTavern,modelsNear};
+  return {build,curtain,height,obstacles,blocked,clear,approach,waypoint,pickup,inTavern,modelsNear,homeLots};
 }
 globalThis.GrandeCity=makeGuild();
 if(typeof window!=="undefined")window.GrandeCity=globalThis.GrandeCity;

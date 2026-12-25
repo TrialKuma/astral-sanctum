@@ -15,6 +15,7 @@ function element(){
     setAttribute:(key,value)=>attrs.set(key,value),getAttribute:key=>attrs.get(key),
     removeAttribute:key=>attrs.delete(key),
     append(child){this.children.push(child);},
+    contains(child){return child===this||this.children.some(node=>node.contains(child));},
     replaceChildren(...items){
       for(const child of this.children)child.isConnected=false;
       this.children=items;
@@ -34,8 +35,8 @@ function pending(){
   return {promise,resolve};
 }
 
-function client(){
-  const w=boot({run:"controllers"}),ctx=w.ctx;
+function client(options={}){
+  const w=boot({run:"controllers",...options}),ctx=w.ctx;
   const nodes=new Map();
   const by=id=>{
     if(!nodes.has(id))nodes.set(id,element());
@@ -177,20 +178,27 @@ test("重置范围需要再次确认，取消后不沿用旧选项，存储出�
 });
 
 
-test("战斗 HUD 在产珠时保留按钮，换角色才重建卡面，横幅和消息依次显示",()=>{
-  const {by,game,session,ctx}=client(),s=game.state;
+function hudClient(options){
+  const {by,game,session,ctx}=client(options),s=game.state,events={};
   ctx.TideMarks=ctx.GrandeInsignia;
-  ctx.document.addEventListener=()=>{};
+  ctx.document.body=element();
+  ctx.document.addEventListener=(name,fn)=>events[name]=fn;
   const bar=by("skillbar"),beads=by("beads"),banner=by("awakening-banner");
   by("roll").firstElementChild=element();
   banner.firstElementChild=element();banner.hidden=true;
   by("orb-info").hidden=true;
+  by("field-effects").hidden=by("field-law").hidden=true;
   by("orb-info").querySelector=by;
   beads.childElementCount=s.orbCapacity;
   beads.children=Array.from({length:s.orbCapacity},element);
   let sounds=0;
   const hud=ctx.createCoastHUD({current:session.current,detail:"light",sound:{awaken:()=>sounds++}});
   hud.mountCards();
+  return {by,game,session,ctx,s,hud,bar,events,get sounds(){return sounds;}};
+}
+
+test("战斗 HUD 在产珠时保留按钮，换角色才重建卡面，横幅和消息依次显示",()=>{
+  const fixture=hudClient(),{by,session,s,hud,bar}=fixture;
   const card=bar.children[0];
   assert.match(card.innerHTML,/data-miniature="N01"/);
   s.orbs.splice(0,s.orbs.length,"prism");
@@ -203,7 +211,7 @@ test("战斗 HUD 在产珠时保留按钮，换角色才重建卡面，横幅和
   s.banners=[{title:"结算",sub:"拾取"}];
   s.events=["完成"];
   hud.update(100,false);
-  assert.equal(sounds,1);
+  assert.equal(fixture.sounds,1);
   assert.equal(by("awaken-title").textContent,"测试 · 觉醒");
   hud.update(2499,false);
   assert.equal(s.banners.length,1);
@@ -218,4 +226,67 @@ test("战斗 HUD 在产珠时保留按钮，换角色才重建卡面，横幅和
   assert.match(bar.children[0].innerHTML,/data-miniature="R01"/);
   assert.match(by("bestiary-link").href,/hero=ric/);
   assert.match(by("basic").innerHTML,/data-weapon-art="ric-blade"/);
+});
+
+test("状态标签区分学院与野外补珠，展开后响应叠加、倒计时、到期及界面切换",()=>{
+  const {game,s,by,hud,ctx,events}=hudClient({hero:"haart",kit:"full"});
+  const badge=by("field-law"),panel=by("field-effects");
+  const read=()=>panel.children.flatMap(row=>row.children.map(item=>item.textContent)).join(" ");
+  game.visitPreview("reach-plorant");
+  hud.update(0,false);
+  assert.equal(badge.textContent,"魔素涌流");
+  badge.onclick({detail:0});
+  assert.equal(badge.getAttribute("aria-expanded"),"true");
+  assert.match(read(),/魔力 \+40%.*攻速 \+20%.*学院内不自动补珠.*14 米.*1.8 秒/);
+  s.reach.leave();
+  const r=ctx.GrandeWorld.get("plorant");
+  Object.assign(s.player,{x:r.x-100,z:r.z-100});
+  s.frenzyUntil=s.time+10;
+  hud.update(100,false);
+  assert.doesNotMatch(read(),/学院内/);
+  assert.match(read(),/导魔灯.*元素狂热.*移速 \+15%.*10 秒.*普攻成功产珠/);
+  assert.equal(badge.textContent,"魔素涌流 +1");
+  const row=panel.children[1];
+  s.time+=1;
+  hud.update(1100,false);
+  assert.equal(panel.children[1],row);
+  assert.match(read(),/9 秒/);
+  s.time=s.frenzyUntil;
+  hud.update(10100,false);
+  assert.ok(panel.hidden&&!badge.hidden);
+  assert.equal(badge.getAttribute("aria-expanded"),"false");
+  badge.onclick({detail:0});
+  events.pointerdown({target:panel.children[0]});
+  assert.ok(!panel.hidden);
+  events.pointerdown({target:by("terrain")});
+  assert.ok(panel.hidden);
+  badge.onclick({detail:0});
+  hud.update(11000,true);
+  assert.ok(panel.hidden);
+  const lamp=r.lamps.find(a=>r.fieldLaw({x:a.x+r.x+7.52,z:a.z+r.z})==="mist");
+  Object.assign(s.player,{x:r.x+lamp.x+7.52,z:r.z+lamp.z});
+  hud.update(12000,false);
+  badge.onclick({detail:0});
+  assert.match(read(),/紫雾.*魔力 \+15%/);
+  badge.onclick({detail:0});
+  assert.ok(panel.hidden);
+});
+
+test("北境状态并列保留试炼、潮湿、雷克技能和逆流，攻速使用当前同调数值",()=>{
+  const {ctx,game,s}=hudClient({hero:"ric",kit:"full"});
+  game.visitPreview("reach-north-ebisdo");
+  s.tide={};
+  s.activeEvent={kind:"trial",endsAt:s.time+9.6,mobs:[{dead:true},{dead:false}]};
+  Object.assign(s.player,{hasteTime:4,barrierTime:4,haste:47});
+  const rows=ctx.coastFieldEffects(game);
+  assert.deepEqual(Array.from(rows,r=>r.id),["trial","wet","haste","tide"]);
+  assert.equal(rows[0].seconds,10);
+  assert.match(rows[0].value,/1 只/);
+  assert.match(rows[1].value,/冰、暗伤害 \+20%/);
+  assert.match(rows[1].hint,/普攻击溃力不变/);
+  assert.match(rows[2].value,/\+47%/);
+  assert.equal(rows[2].name,"寒渊同调");
+  assert.match(rows[2].hint,/冰属性/);
+  s.player.hasteTime=0;s.player.domain={until:s.time+4};
+  assert.match(ctx.coastFieldEffects(game).find(row=>row.id==="domain").hint,/折射.*15%.*30%/);
 });

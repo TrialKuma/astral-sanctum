@@ -61,7 +61,8 @@ function createCoastInput(controls){
     // With another mouse button held, releasing the right button sends
     // pointermove instead of pointerup. Stop at that release as well.
     if(o.secondary&&e.type==="pointermove"&&!(e.buttons&2)){endOrbit();return;}
-    const dx=e.clientX-o.x,dy=o.y-e.clientY;
+    // Drag up to lower the boom and approach eye level, down to pull back.
+    const dx=e.clientX-o.x,dy=e.clientY-o.y;
     if(!o.dragged){
       if(Math.hypot(dx,dy)<7)return;
       o.dragged=true;
@@ -89,7 +90,10 @@ function createCoastInput(controls){
     if(e?.type==="pointerup"&&owner===mapButton&&!secondary&&!dragged)setMode(!session.atlas);
   }
   mapButton.addEventListener("pointerdown",e=>startOrbit(e,canvas.getBoundingClientRect()));
-  for(const surface of [canvas,mapButton]){
+  const field=by("play-hud");
+  // A return stroke often starts on the orb rail after dragging upwards.
+  // The HUD still owns every normal tap, including the orb inspector.
+  for(const surface of [canvas,mapButton,field]){
     surface.addEventListener("contextmenu",e=>{
       if(e.button===2&&e.pointerType!=="touch"&&!session.atlas&&current().state.running&&!session.gmOpen)e.preventDefault();
     });
@@ -203,8 +207,8 @@ function createCoastInput(controls){
   }
   // A world label can pass under the left thumb as the camera moves. Keep
   // a tap on the label, but hand an intentional drag to the normal stick.
-  const field=by("play-hud");
   field.addEventListener("pointerdown",e=>{
+    if(rightDrag(e)&&!orbit)startOrbit(e,canvas.getBoundingClientRect());
     if(e.pointerType==="touch"&&!stick&&!placeTouch&&e.target.closest(".npc,.place-use")&&current().state.running)
       placeTouch=e;
   });

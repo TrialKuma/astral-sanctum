@@ -21,6 +21,9 @@ self.addEventListener("fetch",event=>{
   if(req.method!=="GET"||req.mode!=="navigate"||req.cache==="no-cache"||req.cache==="reload")return;
   const url=new URL(req.url),root=new URL(self.registration.scope);
   if(url.origin!==root.origin||(url.pathname!==root.pathname&&url.pathname!==root.pathname+"index.html"))return;
+  // The loopback game server injects the current project tables at request
+  // time. Its HTML must never fall back to the static export's older CSVs.
+  if(root.hostname==="127.0.0.1")return;
   const fresh=fetch(req);
   event.waitUntil(fresh.then(()=>{},()=>{}));
   event.respondWith((async()=>{

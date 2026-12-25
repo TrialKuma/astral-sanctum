@@ -191,7 +191,7 @@ function inputFixture(){
   load("input",context);
   const controls={session,view,story:{},panels:{editor:{}}};
   const input=context.createCoastInput(controls);
-  return {window,state,casts,session,input,controls,card,canvas:by("terrain"),bar:by("skillbar"),map:by("show-map")};
+  return {window,state,casts,session,input,controls,card,canvas:by("terrain"),bar:by("skillbar"),map:by("show-map"),field:by("play-hud")};
 }
 
 test("转动镜头同步重投摇杆和瞄准，其他指针抬起不结束施法",()=>{
@@ -234,7 +234,7 @@ test("拖入取消区、丢失捕获、长按均不施法，点击只施放一�
   assert.deepEqual(casts,[[1,2]]);
 });
 
-test("右键和罗盘拖动都支持俯仰，斜拖两轴同时变化，轻触仍打开地图",()=>{
+test("右键和罗盘上拖压低视角、下拖拉高，斜拖两轴同时变化，轻触仍打开地图",()=>{
   const {canvas,map,state,controls,session}=inputFixture(),drags=[];
   controls.view.orbit=(yaw,p,lift)=>{assert.equal(p,state.player);drags.push([yaw,lift]);};
   const mouse={pointerType:"mouse",button:2,buttons:2,clientX:80,clientY:500};
@@ -242,23 +242,41 @@ test("右键和罗盘拖动都支持俯仰，斜拖两轴同时变化，轻触�
   canvas.fire("pointermove",{...mouse,clientY:496});
   assert.equal(drags.length,0);
   canvas.fire("pointermove",{...mouse,clientY:410});
-  assert.equal(drags[0][0],0);assert.ok(drags[0][1]>0);
+  assert.equal(drags[0][0],0);assert.ok(drags[0][1]<0);
   canvas.fire("pointermove",{...mouse,clientX:115,clientY:421});
-  assert.ok(drags[1][0]<0&&drags[1][1]<0);
+  assert.ok(drags[1][0]<0&&drags[1][1]>0);
   canvas.fire("pointermove",{...mouse,buttons:1});
   assert.equal(drags.length,2);assert.ok(!canvas.hasPointerCapture(1));
   const touch={pointerType:"touch",pointerId:2,clientY:80};
   map.fire("pointerdown",touch);
   map.fire("pointerup",{...touch,clientY:150});
-  assert.ok(drags[2][1]<0);assert.equal(drags[2][0],0);
+  assert.ok(drags[2][1]>0);assert.equal(drags[2][0],0);
   assert.ok(!session.atlas);
+  map.fire("pointerdown",touch);
+  map.fire("pointerup",{...touch,clientY:10});
+  assert.equal(drags[3][1],-drags[2][1]);assert.equal(drags[3][0],0);
   map.fire("pointerdown",touch);
   map.fire("pointerup",{...touch,clientY:82});
   assert.ok(session.atlas);
   map.fire("pointerdown",touch);
   map.fire("pointermove",{...touch,clientY:200});
   map.fire("pointerup",{...touch,clientY:200});
-  assert.equal(drags.length,3);assert.ok(session.atlas);
+  assert.equal(drags.length,4);assert.ok(session.atlas);
+});
+
+test("上拖到元素栏后，右键可直接从栏上回拉，左键不会转镜头",()=>{
+  const {field,controls}=inputFixture(),drags=[];
+  controls.view.orbit=(yaw,p,lift)=>drags.push([yaw,lift]);
+  for(const button of [0,2]){
+    const opt={pointerType:"mouse",clientX:200,clientY:20,button,buttons:button===2?2:1};
+    field.fire("pointerdown",opt);
+    assert.equal(field.hasPointerCapture(1),button===2);
+    field.fire("pointerup",{...opt,clientY:155});
+    assert.equal(field.hasPointerCapture(1),false);
+  }
+  assert.equal(drags.length,1);
+  assert.equal(drags[0][0],0);
+  assert.ok(drags[0][1]>0);
 });
 
 test("俯仰缓动时保持摇杆和瞄准的屏幕方向，取消施法时不重新锁定",()=>{

@@ -9,7 +9,7 @@ function createCoastPanels({session,view,opening,party,atlas,hud,music,sound,cle
     clearInput,pause,reload:session.reload});
   by("open-gm").onclick=()=>{settings.close();session.openGM();};
 
-  const resetLabel="重置进度",resetView=by("reset-view");
+  const resetLabel="重置进度",resetView=by("reset-view"),lift=by("reach-lift");
   const choices=resetView.querySelectorAll("[data-reset]");
   let resetScope=null,resumeAfterReset;
   function showReset(){
@@ -128,7 +128,7 @@ function createCoastPanels({session,view,opening,party,atlas,hud,music,sound,cle
     by("open-gm").textContent=trial?"GM 试跑中":"GM 调试台";
   }
   return {settings,build,editor,heroChanged,changeGame,
-    get modalOpen(){return settings.open||resetView.open||party.open;},
+    get modalOpen(){return settings.open||resetView.open||party.open||!!lift?.open;},
     openGrid:tables.openGrid,
     get tablesOpen(){return tables.isOpen;},
     get blocked(){return this.modalOpen||buildView.open||editor.isOpen||tables.isOpen;},

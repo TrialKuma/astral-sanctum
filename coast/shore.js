@@ -443,7 +443,7 @@ function makeShoreHUD(view){
   function nextStop(game,seen,w,h){
     if(nearby)nearby.hidden=true;
     const {player:p,mobs,guide,aim,fallenAt}=game.state;
-    if(!window.Grande||w>=h||seen.size||guide||aim||fallenAt!=null||game.inCombat()||game.state.court?.inside)return;
+    if(!window.Grande||w>=h||seen.size||guide||aim||fallenAt!=null||game.inCombat()||game.state.court?.inside||game.state.reach?.active||game.state.dwelling?.inside)return;
     const area=game.zone();
     let best,range=Infinity;
     for(const m of mobs){
@@ -470,6 +470,7 @@ function makeShoreHUD(view){
   let farGoal=false,portTurn;
   function guide(game,advice,stats){
     const s=game.state,{player:p,guide:goal}=s,dir=by("bearing");
+    if(s.dwelling?.inside){dir.hidden=true;view.setTrail?.(null);return;}
     const distance=goal?Math.hypot(goal.x-p.x,goal.z-p.z):0;
     const home=goal?.site?.home||goal?.zone||goal?.home;
     const inZone=!home||home===game.zone();
@@ -540,6 +541,7 @@ function makeShoreHUD(view){
     const clocks=new Map();
     const inside=s.court?.inside;
     for(const m of s.mobs){
+      if(s.reach?.isolated||s.dwelling?.inside)break;
       // Resource labels on the road outside should not show through the
       // walls of the gallery. Keep combatants, including pursuers, visible.
       if(inside&&m.site.resource&&!s.court.contains(m))continue;
@@ -559,6 +561,7 @@ function makeShoreHUD(view){
       if(pt.y<3&&(close<=.65||project(m,0).y<=top))continue;
       list.push({m,a,pt,vitals,combat,priority});
     }
+    hero.node.hidden=!!s.dwelling?.inside&&close>.92;
     track(hero.node,anchor.x,anchor.y);
     dock.push([anchor.x,anchor.y-12,50,16]);
     landmarks(game,top,dock,w);

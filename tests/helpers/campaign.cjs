@@ -33,7 +33,9 @@ function boot({hero="",run="",kit="",storage=new Map(),seed=42}={}){
   const order=[
     "platform","config/tables-data","config/table-codec","world","region-entry",
     "plorant","north-ebisdo","grande","guild-kit","guild-frontier",
-    "guild-guide","guild","spells","chart","tuning","model",
+    "guild-guide","guild","spells","reaches/sites","reaches/design","reaches/link",
+    "assets/harbor-layout","assets/plorant/homes-layout","assets/north-layout","north-homes","assets/guild-layout","guild-homes",
+    "homes","chart","tuning","model",
     "progression",...require("./engine.cjs"),"insignia","build","prologue","story-view","table-lab","controllers/session"
   ];
   for(const id of order){

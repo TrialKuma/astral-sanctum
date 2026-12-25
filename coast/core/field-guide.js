@@ -162,7 +162,7 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,target,s
     return tip.row;
   }
   function advise(route,npc){
-    if(s.fallenAt!=null||s.recoverUntil!=null||s.travel||s.court?.inside||!s.running)return;
+    if(s.fallenAt!=null||s.recoverUntil!=null||s.travel||s.court?.inside||s.reach?.active||s.dwelling?.inside||!s.running)return;
     const here=zone(),hero=session.campaign.hero;
     if(receipt?.until>s.time&&here==="port"&&hero==="knibbs")return {title:"击溃 · 克制",text:receipt.note,cue:"burst"};
     if(route[2]?.startsWith("drop/"))return;

@@ -22,6 +22,7 @@ tools/
 /tools/*
 !/tools/sync-tables.mjs
 !/tools/edit-tables.mjs
+!/tools/local-game.mjs
 /tables/.history/
 !/tools/simulate.cjs
 !/tools/build-web.mjs

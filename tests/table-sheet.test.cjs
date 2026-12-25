@@ -175,6 +175,66 @@ test("配表 · 本机服务只暴露表格和必要资源，不受理跨站写�
   assert.equal((await post(origin,[patch])).status,409);
 });
 
+test("本机 GM · 原始入口和打包入口均动态读取项目，换表后无需重新打包",async t=>{
+  const {api,dir,revision,view}=await fixture(t);
+  const {serveGame}=await import("../tools/local-game.mjs");
+  const vm=require("node:vm");
+  const start=async built=>{
+    const service=api.editorServer(dir,serveGame(dir,built));
+    await new Promise(resolve=>service.listen(0,"127.0.0.1",resolve));
+    t.after(()=>{service.closeAllConnections();service.close();});
+    const site="http://127.0.0.1:"+service.address().port;
+    const init=async()=>{
+      const page=await fetch(site+"/?detail=full");
+      assert.equal(page.status,200);
+      const html=await page.text();
+      assert.equal(html.match(/\/_project\/tables\.js/g)?.length,1);
+      if(built)assert.ok(html.indexOf("/_project/tables.js")<html.indexOf("grande-entry"));
+      else assert.doesNotMatch(html,/\/config\/tables-data\.js/);
+      const bundle=await fetch(site+"/_project/tables.js");
+      assert.equal(bundle.headers.get("cache-control"),"no-store");
+      const session={};vm.runInNewContext(await bundle.text(),session);
+      return session;
+    };
+    return {site,init};
+  };
+  fs.copyFileSync(path.join(root,"index.html"),path.join(dir,"index.html"));
+  fs.mkdirSync(path.join(dir,"web-dist"));
+  fs.writeFileSync(path.join(dir,"web-dist","index.html"),'<script id="grande-entry" src="./packs/game.js"></script>');
+  const source=await start(false),packed=await start(true),loaded=await packed.init();
+  assert.equal(loaded.CoastProjectTables.revision,revision);
+  assert.equal(loaded.GrandeData.skills.N01.baseDamage,data.skills.N01.baseDamage);
+  for(const file of ["/tools/edit-tables.mjs","/tables","/.git/config","/tables/.history","/tables/skills.csv","/coast/..%2ftables%2froute-points.json"]){
+    assert.equal((await fetch(source.site+file)).status,404,file);
+  }
+  const post=(changes,site=packed.site)=>fetch(packed.site+"/save",{
+    method:"POST",headers:{origin:site,"content-type":"application/json"},body:JSON.stringify({revision,changes})});
+  const original=S.create(sources),trial=S.create(sources);
+  trial.update([skill("baseDamage",746)]);
+  trial.markSaved();
+  trial.update([weapon("magic",57)]);
+  const changes=S.diff(trial,original);
+  assert.equal(changes.length,2);
+  assert.equal((await post(changes,source.site)).status,403);
+  assert.equal((await post([{...changes[0],key:"id"}])).status,400);
+  assert.equal(view().revision,revision);
+  const saved=await post(changes);
+  assert.equal(saved.status,200);
+  const result=await saved.json();
+  assert.equal((await post(changes)).status,409);
+  const latest=view();
+  assert.equal(latest.revision,result.revision);
+  assert.equal(latest.sources.monsters,sources.monsters);
+  assert.equal(latest.sources.formulas,sources.formulas);
+  for(const app of [source,packed]){
+    const fresh=await app.init();
+    assert.equal(fresh.GrandeData.skills.N01.baseDamage,746);
+    assert.equal(fresh.GrandeData.weapons.NW1.magic,57);
+    assert.equal(fresh.CoastProjectTables.revision,result.revision);
+    assert.equal(fresh.GrandeData.hash,result.tableHash);
+  }
+});
+
 test("配表 · 关联字段遗漏时可定位到具体表、行和格子",()=>{
   const m=S.create(sources);
   m.update([skill("hits",2),skill("interval",0)]);

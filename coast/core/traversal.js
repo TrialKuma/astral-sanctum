@@ -12,6 +12,7 @@ function createCoastTraversal({
   const opened=()=>seals.every(site=>defeated[site.id]>0);
   const canTravel=id=>{
     const {campaign}=session;
+    if(campaign?.run&&campaign.kit&&state.previewHome===id)return true;
     if(partyLedger){
       const from=p?zone():(saved.camp||campaign.home);
       return atlas.canReachZone(id,state.story,defeated,state.stage,opened(),from,Coast.zones[id]??5);
@@ -24,7 +25,7 @@ function createCoastTraversal({
     if(partyLedger)return canTravel(m.site.home);
     return m.site.zone<=state.stage&&(!session.campaign||trial||canTravel(m.site.home));
   }
-  const available=m=>!m.dead&&reachable(m);
+  const available=m=>!m.dead&&!state.reach?.isolated&&!state.dwelling?.inside&&reachable(m);
   let p=null;
   // Evaluate access from the saved camp before the player exists.
   let spawn=campaign?.home||"port";
@@ -33,7 +34,9 @@ function createCoastTraversal({
   let [spawnX,spawnZ]=Coast.warps[spawn];
   if(partyLedger&&saved.handoff&&saved.handoff.hero===campaign.hero&&
      Number.isFinite(saved.handoff.x+saved.handoff.z)&&
-     (globalThis.MeridianCourt?.canResume(saved.handoff,campaign.guildX)??Coast.walkable(saved.handoff.x,saved.handoff.z,true))){
+     (saved.handoff.reachId?Coast.reaches?.resume(saved.handoff):
+       saved.handoff.homeId!=null?Coast.homes?.resume(saved.handoff):
+       globalThis.MeridianCourt?.canResume(saved.handoff,campaign.guildX)??Coast.walkable(saved.handoff.x,saved.handoff.z,true))){
     spawnX=saved.handoff.x;spawnZ=saved.handoff.z;
   }
   p = state.player = {
@@ -53,8 +56,13 @@ function createCoastTraversal({
   };
   const court=campaign&&globalThis.MeridianCourt?.bind(p,campaign.guildX,saved.handoff?.courtHeight);
   if(court)state.court=court;
+  const reach=Coast.reaches?.bind(p,saved.handoff,id=>trial||canTravel(id));
+  if(reach)state.reach=reach;
+  const dwelling=Coast.homes?.bind(p,state);
+  if(dwelling)state.dwelling=dwelling;
   // All discontinuous moves settle floors and doors before this frame is read.
   function relocate(x,z){
+    reach?.leave();
     p.x=x;p.z=z;
     court?.sync();
   }
@@ -64,8 +72,7 @@ function createCoastTraversal({
       if(walked!==undefined){court.sync();return walked;}
     }
     const x = body.x, z = body.z;
-    function valid(X,Z){
-      if (!Coast.walkable(X,Z,locked)) return false;
+    function permitted(X,Z){
       if (body===p&&blocked(X,Z)) return false;
       if(body===p&&!trial&&!canTravel(Coast.district(X,Z).id)){
         if(state.time>state.guideTime){
@@ -76,9 +83,22 @@ function createCoastTraversal({
       }
       return true;
     }
+    const valid=(X,Z)=>Coast.walkable(X,Z,locked)&&permitted(X,Z);
+    if(body===p&&reach){
+      const walked=reach.move(dx,dz,valid);
+      if(walked!==undefined)return walked;
+    }
+    if(body===p&&dwelling){
+      const walked=dwelling.move(dx,dz,valid,permitted);
+      if(walked!==undefined)return walked;
+    }
     if (valid(x + dx, z + dz)) { body.x += dx; body.z += dz; }
-    else if (valid(x + dx, z)) body.x += dx;
-    else if (valid(x, z + dz)) body.z += dz;
+    else if (dx && dz && valid(x + dx, z)) body.x += dx;
+    else if (dx && dz && valid(x, z + dz)) body.z += dz;
+    else if(body===p&&(dx||dz)){
+      const slide=Coast.slideWall(x,z,dx,dz);
+      if(slide&&valid(slide.x,slide.z)){body.x=slide.x;body.z=slide.z;}
+    }
     if(body===p)court?.sync();
     return Math.hypot(body.x - x, body.z - z);
   }
@@ -125,6 +145,7 @@ function createCoastTraversal({
   }
   function inSight(m){return clearShot(p,m);}
   function clearShot(from,m){
+    if(reach?.isolated||dwelling?.inside)return false;
     if(m.site.regionSite)return Coast.clear(from,m);
     if(m.site.home!=="guild"||!globalThis.GrandeCity?.clear)return true;
     const origin=session.campaign.guildX;

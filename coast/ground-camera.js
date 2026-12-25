@@ -13,7 +13,7 @@ function createGroundCamera(T,scene){
   scene.fog=original;
   let sky;
   function reset(){clearance=1;eyeY=undefined;hidden=false;}
-  function pose(p,court,ground,sn,cs,aspect,base,amount,eyes,dt,snap){
+  function pose(p,court,ground,sn,cs,aspect,base,amount,eyes,dt,snap,visitHall,solidHall=false){
     const foot=ground(p.x,p.z);
     if(snap||eyeY==null||Math.abs(foot-eyeY)>1.35){eyeY=foot;clearance=1;}
     else eyeY=lerp(eyeY,foot,1-Math.exp(-dt*20));
@@ -21,21 +21,32 @@ function createGroundCamera(T,scene){
     // offset in screen space so portrait doesn't crop the whole character.
     const fov=lerp(base.fov,lerp(74,49,smoothstep(aspect,.54,2))+eyes*5,amount);
     const tan=Math.tan(degToRad(fov)*.5);
-    const tilt=lerp(base.tilt,degToRad(7-5.5*eyes),amount);
+    let tilt=lerp(base.tilt,degToRad(7-5.5*eyes),amount);
     const arm=Math.max(.015,base.run);
-    const wish=arm*Math.pow(Math.min(arm,3.15)/arm,amount)*(1-eyes);
+    let wish=arm*Math.pow(Math.min(arm,3.15)/arm,amount)*(1-eyes);
+    // Between orbit and shoulder, come in over the opposite row of
+    // roofs before looking down the street. Once below the eave the
+    // ordinary wall checks can take over, even in a narrow alley.
+    if(amount>0&&amount<1&&Number.isFinite(base.passage?.end)){
+      const eave=base.passage.end;
+      const near=Math.max(3.15,eave-1.35);
+      const approach=smoothstep(amount,0,.52);
+      wish=lerp(wish,Math.min(wish,near),approach);
+      const above=smoothstep(arm,near,eave+2)*(1-smoothstep(amount,.42,.76));
+      tilt=lerp(tilt,Math.max(tilt,base.passage.pitch),above);
+    }
     const side=amount*Math.min(1.02,3.15*tan*aspect*.46)*(1-eyes);
     const length=Math.hypot(wish,side);
     // Use the same wall footprints as the motor, including the current
     // storey. Pull in immediately but ease back out after clearing a corner.
     let end=length;
-    if(length>0&&length<17){
+    if(!solidHall&&length>0&&length<17){
       const dx=(sn*wish+cs*side)/length,dz=(cs*wish-sn*side)/length;
       const hall=court?.active&&globalThis.MeridianCourt;
       const parts=Math.ceil(length/.24);
       for(let i=1;i<=parts;i++){
         const t=length*i/parts,x=p.x+dx*t,z=p.z+dz*t;
-        const blocked=hall?
+        const blocked=visitHall?.active?visitHall.blocksCamera(x,z,2.15+t*Math.tan(tilt)):hall?
           court.contains({x,z})!==court.inside||!hall.plan.clear(x-court.X,court.level,z-court.Z):
           !Coast.walkable(x,z,true);
         if(blocked){end=Math.max(0,t-.38);break;}
@@ -54,7 +65,8 @@ function createGroundCamera(T,scene){
     const rise=lerp(base.y-base.run*Math.tan(base.tilt),eyeY+height,amount);
     const y=Math.max(rise+run*Math.tan(tilt),eyeY+1.65);
     hidden=run<(hidden?1.68:1.48);
-    const far=run+76+45*(1-amount);
+    const overlook=visitHall?.plot?.campus&&!visitHall.inside&&visitHall.level>=0;
+    const far=run+(overlook?181:76)+45*(1-amount);
     return {x,y,z,tilt,fov,tan,run,hidden,close,far,
       halfWidth:far*tan*aspect+Math.abs(lateral)+2,
       halfDepth:Math.max(far*(Math.cos(tilt)+tan*Math.sin(tilt))-run,run)+7};
@@ -78,7 +90,7 @@ function createGroundCamera(T,scene){
     if(original!==clearAir)u.low.value.copy(original.color);
     else u.low.value.set(inCity?0xf5dec0:0xf3e3c7);
     fog.color.copy(u.low.value);
-    fog.near=view.run+(north?6:academy?9:16);
+    fog.near=view.run+(north?6:academy&&view.far-view.run>151?57:academy?9:16);
     fog.far=view.far-(north?12:4);
     scene.fog=fog;
   }

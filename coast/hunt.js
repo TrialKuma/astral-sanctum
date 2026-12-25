@@ -179,6 +179,7 @@ const Expedition = (() => {
       const early = p.shotCd>0 ? Math.max(0,dt-p.shotCd) : 0;
       state.time += dt;
       court?.tick(dt);
+      state.reach?.tick(dt);
       if(state.travel){career.travel(dt);return;}
       state.shake = Math.max(0, state.shake - dt * 2.4);
 
@@ -209,7 +210,7 @@ const Expedition = (() => {
       }
       walk(dt,stunned);
 
-      const local=regionAt(p);
+      const local=state.reach?.isolated||state.dwelling?.inside?null:regionAt(p);
       if(local?.current)local.current(encounter,dt);
       else if(state.tide)state.tide=null;
       const curLaw=local?.fieldLaw?.(p,state);

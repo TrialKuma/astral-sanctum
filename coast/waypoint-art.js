@@ -1,7 +1,7 @@
 "use strict";
 
 // Scene objects only. Discovery, inventory, pickups and travel belong to the save.
-function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,origin,platform=CoastPlatform.browser}){
+function createWaypointArt({T,scene,renderer,camera,surfaceAt,sight,detail,onReady,origin,platform=CoastPlatform.browser}){
   const full=detail==="full", yaw=Grande.plan.yaw, sn=Math.sin(yaw), cs=Math.cos(yaw);
   const world=new T.Group(), models=new Map(), items=new Map();
   world.name="引路信标 · 营火与战利品";scene.add(world);
@@ -48,12 +48,11 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
     const bytes=platform.assets.base64(packed);
     const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
     globalThis.CoastDelivery?.refine(glb);
-    // Link the same transparent program used by every fixed shrine before
+    // Link the same foreground program used by every fixed shrine before
     // publishing the templates to the live scene. No dummy draw is needed.
     const first=glb.scene.children.find(o=>o.name==="beacon");
     if(!opening&&first&&camera&&!disposed&&globalThis.CoastDelivery?.catalog&&renderer.compileAsync){
-      first.material.transparent=true;
-      shade(first.material,{value:new T.Vector3()});
+      shade(first.material,{value:new T.Vector3()},plain,true,"beacon");
       try{await renderer.compileAsync(first,camera,scene);}catch{}
     }
     for(const template of glb.scene.children){
@@ -73,20 +72,23 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
     const fixed=!!slot.point,relay=slot.relay={value:new T.Vector3(.25,-1,0)};
     model.name=slot.point?.name||slot.kind;
     model.castShadow=model.receiveShadow=fixed;
-    // If the player walks behind a relay, fade the casing with its glow.
-    mat.transparent=fixed;
-    shade(mat,relay,slot.finish);
+    shade(mat,relay,slot.finish,fixed,slot.kind);
     world.add(model);
     return model;
   }
 
-  function shade(mat,relay,finish=plain){
+  function shade(mat,relay,finish=plain,fixed=false,kind){
+    if(fixed)sight?.prepare(mat);
+    mat.customProgramCacheKey=()=>fixed?"coast-relay":"coast-loot";
     mat.onBeforeCompile=shader=>{
+      if(fixed)sight?.shade(shader);
       shader.uniforms.relay=relay;
       shader.uniforms.dropPaint=finish.paint;
       shader.fragmentShader="uniform vec3 relay;\nuniform vec4 dropPaint;\n"+shader.fragmentShader.replace("#include <emissivemap_fragment>",`
         #include <emissivemap_fragment>
         vec3 paint = diffuseColor.rgb;
+        float coreSurface=max(1.-smoothstep(.024,.16,paint.b/max(.015,paint.r)),
+          smoothstep(.45,.85,paint.r)*smoothstep(.08,.32,paint.g));
         if(relay.y >= 0.) {
           float crystal = smoothstep(.03,.23,min(paint.g,paint.b)-.87*paint.r);
           diffuseColor.rgb *= 1.-.61*(1.-relay.y)*crystal;
@@ -98,8 +100,7 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
         }
         if(dropPaint.w > 0.) {
           // Reuse the amber scan's facets and highlights under the new hue.
-          float facet = max(1.-smoothstep(.024,.16,paint.b/max(.015,paint.r)),
-            smoothstep(.45,.85,paint.r)*smoothstep(.08,.32,paint.g));
+          float facet = coreSurface;
           vec3 stone = dropPaint.rgb*(.085+.43*paint.r+.95*paint.g)+.35*paint.g*paint.g;
           paint = mix(paint,stone,facet);
           diffuseColor.rgb = paint;
@@ -114,6 +115,10 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
         totalEmissiveRadiance += paint*relay.x;
       `);
     };
+    if(typeof GrandeMinerals!=="undefined"&&(kind==="beacon"||kind==="core")){
+      const mask=kind==="core"?"coreSurface":"smoothstep(.03,.23,min(paint.g,paint.b)-.87*paint.r)";
+      GrandeMinerals.inlay(T,mat,!full,mask,kind+(fixed?"-fixed":"-loose"));
+    }
   }
 
   const visible=(p,x,z)=>abs(p.x-x)<124&&abs(p.z-z)<136;
@@ -123,30 +128,24 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
       dz:slope(surfaceAt(x,z+.5)-surfaceAt(x,z-.5))};
   }
 
-  function landmark(slot,state,dt,zone,inView,eyeX,eyeZ){
+  function landmark(slot,state,dt,zone,inView){
     const {point,kind}=slot,{x,z,id}=point,p=state.player,t=state.time;
     if(zone!==point.home||!(inView?inView(x,z):visible(p,x,z))){
       if(slot.model)slot.model.visible=false;
-      slot.opacity=slot.charge=null;
+      slot.charge=null;
       return;
     }
     const forge=kind==="forge", active=!!state.beacons?.[id];
     const base=slot.base??=ground(x,z),{y}=base,m=instance(slot);
     slot.charge=slot.charge==null?+active:T.MathUtils.damp(slot.charge,+active,10,dt);
     const charge=slot.charge, breath=.5+.5*sin(2.53*t+x);
-    const across=abs((x-p.x)*eyeZ-(z-p.z)*eyeX),front=(x-p.x)*eyeX+(z-p.z)*eyeZ;
-    const fade=clamp((1.28-across)*2)*clamp(front+1)*clamp((forge?2.9:4.45)-front);
-    const clearance=T.MathUtils.smoothstep(Math.hypot(across,front),.65,1.43);
-    const target=clearance*(1-fade*.81);
-    // Arrival can place the character at the precise center of the pedestal.
-    // Leave the compass light on the floor but never draw a solid through them.
-    const opacity=slot.opacity=clearance?T.MathUtils.damp(slot.opacity??target,target,21,dt):0;
+    // The glow softens when standing on a relay, but its pedestal stays
+    // planted. Only the portion between the camera and the body is masked.
+    const opacity=.45+.55*T.MathUtils.smoothstep(Math.hypot(x-p.x,z-p.z),.65,1.43);
     if(m){
-      m.visible=opacity>.01;m.castShadow=opacity>.5;
+      m.visible=true;
       m.position.set(x,y-.045-.61*Math.hypot(base.dx,base.dz),z);
       m.rotation.y=yaw+(forge?-.18:0);
-      m.material.opacity=opacity;
-      m.material.depthWrite=opacity>.99;
       slot.relay.value.set(.145,forge?-1:charge*(.78+.19*breath),forge?1.3+.39*sin(8*t)+.26*sin(15*t):0);
     }
     // A thin shadow grounds the base against both the grass and street meshes.
@@ -255,24 +254,21 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
     return true;
   }
 
-  function eventLandmark(slot,state,dt,zone,inView,eyeX,eyeZ){
+  function eventLandmark(slot,state,zone,inView){
     const {point:ev,eventKind}=slot,{x,z,id}=ev,p=state.player,t=state.time;
     const done=!!state.worldEvents?.[id];
     if(zone!==ev.home||(eventKind==="adventure"&&done)||!(inView?inView(x,z):visible(p,x,z))){
       if(slot.model)slot.model.visible=false;
-      slot.opacity=null;
       return;
     }
     const base=slot.base??=ground(x,z),{y}=base,m=instance(slot);
     const cd=Math.max(0,(state.altarCooldowns?.[id]||0)-t);
     const active=eventKind==="purifier"?done:eventKind==="altar"?cd<=0:eventKind==="trial"?!done||cd<=0:true;
     const breath=.5+.5*sin(2.8*t+x);
-    const across=abs((x-p.x)*eyeZ-(z-p.z)*eyeX),front=(x-p.x)*eyeX+(z-p.z)*eyeZ;
-    const clearance=T.MathUtils.smoothstep(Math.hypot(across,front),.65,1.45);
-    const opacity=slot.opacity=clearance?T.MathUtils.damp(slot.opacity??clearance,clearance,18,dt):0;
+    const opacity=.45+.55*T.MathUtils.smoothstep(Math.hypot(x-p.x,z-p.z),.65,1.45);
     const tint=eventKind==="altar"?violet:eventKind==="purifier"?mint:eventKind==="trial"?coral:gold;
     if(m){
-      m.visible=opacity>.01;
+      m.visible=true;
       const scale=eventKind==="purifier"?1.36:eventKind==="adventure"?.92:.88;
       m.scale.copy(models.get(slot.kind).scale).multiplyScalar(scale);
       if(eventKind==="adventure"){
@@ -282,8 +278,6 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
         m.position.set(x,y-.045-.55*Math.hypot(base.dx,base.dz),z);
         m.rotation.y=yaw+(eventKind==="trial"?PI*.25:0);
       }
-      m.material.opacity=opacity;
-      m.material.depthWrite=opacity>.99;
       slot.relay.value.set(.22,active?(.72+.22*breath):.12,eventKind==="trial"&&active?.65:0);
     }
     fx.add(0,x,y+.052,z,1.05,.95,ink,.55*opacity,0,0,base);
@@ -297,12 +291,12 @@ function createWaypointArt({T,scene,renderer,camera,surfaceAt,detail,onReady,ori
     }
   }
 
-  function update(state,dt,zone,inView,eyeX=sn,eyeZ=cs){
+  function update(state,dt,zone,inView){
     world.visible=!!zone;
     if(!zone||disposed)return;
     fx.begin();
-    for(const slot of landmarks)landmark(slot,state,dt,zone,inView,eyeX,eyeZ);
-    for(const slot of eventSlots)eventLandmark(slot,state,dt,zone,inView,eyeX,eyeZ);
+    for(const slot of landmarks)landmark(slot,state,dt,zone,inView);
+    for(const slot of eventSlots)eventLandmark(slot,state,zone,inView);
     // Keep arrival and pickup responses visible even in a field of unclaimed loot.
     pickupAndTravel(state);
     for(const slot of items.values())slot.found=false;

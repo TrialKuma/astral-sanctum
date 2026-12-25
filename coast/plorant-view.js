@@ -1,7 +1,64 @@
 "use strict";
 
-// Coarse and fine use the same survey. Only the baked resolution and terrain
-// tessellation change, so a lane or a fight never moves when detail changes.
+// Encode which straight run and which doorstep own each patch of ground.
+// IDs are fetched without filtering. The shader measures the actual kerb
+// in metres, so a low-res survey never turns into a staircase at eye level.
+function makePlorantPaving(r,unit){
+  const {min,max,ceil,abs,hypot,sin,cos}=Math;
+  const w=480*unit,h=420*unit,mask=new Uint8Array(w*h*4),near=new Uint16Array(w*h);
+  const axes=new Float32Array(256*2*4);
+  let segment=0,house=0;
+  function visit(x0,z0,x1,z1,pad,fill){
+    const L=max(0,Math.floor((min(x0,x1)-pad)*unit+w/2)),R=min(w,ceil((max(x0,x1)+pad)*unit+w/2));
+    const T=max(0,Math.floor((min(z0,z1)-pad)*unit+h/2)),B=min(h,ceil((max(z0,z1)+pad)*unit+h/2));
+    for(let j=T;j<B;j++)for(let i=L;i<R;i++)
+      fill(i+j*w,(i+.5-w/2)/unit-x0,(j+.5-h/2)/unit-z0);
+  }
+  near.fill(65535);
+  for(const path of r.trails)for(let i=1;i<path.length;i++){
+    const [x,z]=path[i-1],[X,Z]=path[i];
+    const dx=X-x,dz=Z-z,L=hypot(dx,dz);
+    if(L<.01)continue;
+    if(++segment>255)throw Error("Too many street runs in Plorant");
+    axes.set([x,z,dx,dz],segment*4);
+    visit(x,z,X,Z,7.3,(n,u,v)=>{
+      const t=min(1,max(0,(u*dx+v*dz)/(L*L)));
+      const d=64*((u-dx*t)**2+(v-dz*t)**2);
+      if(d>7.3*7.3*64)return;
+      const old=near[n],k=n*4;
+      // Fade the courses into larger flagstones at intersections and at
+      // the bisector of two streets. Adjacent runs never bend the same UVs.
+      const joint=min(1,abs(old-d)/max(64,12*Math.sqrt(d)));
+      if(d>=old){mask[k+1]=min(mask[k+1],Math.round(255*joint));return;}
+      near[n]=Math.round(d);
+      mask[k]=segment;
+      mask[k+1]=Math.round(255*min(joint,max(0,(min(t,1-t)*L-2.6)/2.9),1));
+    });
+  }
+  near.fill(65535);
+  for(const a of r.lots){
+    if(a.kind==="house"){
+      if(++house>255)throw Error("Too many frontages in Plorant");
+      const c=cos(a.yaw),s=sin(a.yaw),x=a.w*.5,z=a.d*.5;
+      axes.set([a.x,a.z,s*x,c*x],(256+house)*4);
+      visit(a.x,a.z,a.x,a.z,hypot(x,z)+5,(n,u,v)=>{
+        const across=abs(u*c-v*s),along=u*s+v*c;
+        const d=128*hypot(max(0,across-x),max(0,abs(along)-z));
+        if(d>128*4.6||d>=near[n])return;
+        near[n]=Math.round(d);mask[n*4+3]=house;
+      });
+    }else if(a.kind==="lamp"||a.kind==="pillar"||a.kind==="tower"){
+      const span=a.kind==="tower"?8:a.kind==="pillar"?a.w*1.08:4.2;
+      visit(a.x,a.z,a.x,a.z,span,(n,u,v)=>{
+        const d=hypot(u,v)/span;
+        if(d<1)mask[n*4+2]=min(255,mask[n*4+2]+Math.round(255*(1-d)*(1-.4*d)));
+      });
+    }
+  }
+  return {mask,axes,w,h};
+}
+
+// Coarse and fine tiers read the same survey.
 ((r)=>{
   const {PI,hypot,sin,cos,max,min,abs,sqrt}=Math;
   const tau=PI*2;
@@ -11,7 +68,7 @@
   async function readGround(T,detail){
     const tier=detail==="full"?"Full":"Light",key="PlorantGround"+tier;
     if(!globalThis[key]){
-      const src="./coast/assets/plorant/ground-"+tier.toLowerCase()+".js";
+      const src="./coast/assets/plorant/ground-"+tier.toLowerCase()+".js?v=31a";
       try{await CoastPlatform.browser.assets.script(src,{keep:true});}
       catch(cause){throw new Error("博洛伦地砖资源未就绪",{cause});}
     }
@@ -19,7 +76,8 @@
     await Promise.all(Object.entries(globalThis[key]).map(async([name,bytes])=>{
       const tex=await loader.loadAsync("data:image/webp;base64,"+bytes);
       tex.colorSpace=T.SRGBColorSpace;
-      if(name!=="court"&&name!=="altar")tex.wrapS=tex.wrapT=T.MirroredRepeatWrapping;
+      if(name==="flag"||name==="fan")tex.wrapS=tex.wrapT=T.RepeatWrapping;
+      else if(name!=="court"&&name!=="altar")tex.wrapS=tex.wrapT=T.MirroredRepeatWrapping;
       tex.anisotropy=detail==="full"?4:2;
       maps[name]=tex;
     }));
@@ -28,6 +86,7 @@
   r.prepare=async function(T,detail){
     [ground,library,catalogue]=await Promise.all([readGround(T,detail),r.readScans("city",detail),r.readScans("actors",detail)]);
     r.templates=catalogue;
+    r.crystalLight=detail!=="full";
     // The lamp crown is cast once. Market keepers suspend that same glass
     // housing in garlands and leave the street-lamp post in the foundry.
     const lamp=library.get("lamp");
@@ -45,46 +104,25 @@
     }
   };
 
-  // A top-down survey texture encodes the graded roadway, inlaid curbs and
-  // pools cast by fixed lanterns. No district art is drawn into this mask.
   function lightingPlan(T,full){
-    const c=document.createElement("canvas"),unit=full?6:4;
-    c.width=480*unit;c.height=420*unit;
-    const g=c.getContext("2d");
-    g.scale(unit,unit);g.translate(240,210);
-    g.fillStyle="#000";g.fillRect(-241,-211,482,422);
-    g.lineCap=g.lineJoin="round";
-    for(const [width,tone] of [[10.5,"#310000"],[9.4,"#600000"],[8.6,"#b44000"],[8.03,"#fca400"],[7.63,"#e21200"],[7.42,"#ffc700"],[7.19,"#ff1800"],[5.9,"#ff0000"]]){
-      g.strokeStyle=tone;g.lineWidth=width;
-      g.beginPath();
-      for(const path of r.trails){
-        g.moveTo(...path[0]);for(let i=1;i<path.length;i++)g.lineTo(...path[i]);
-      }
-      g.stroke();
-    }
-    g.globalCompositeOperation="lighter";
-    for(const a of r.lots){
-      if(a.kind!=="lamp"&&a.kind!=="pillar"&&a.kind!=="tower")continue;
-      const span=a.kind==="tower"?8:a.kind==="pillar"?a.w*1.08:4.2;
-      const gradient=g.createRadialGradient(a.x,a.z,0,a.x,a.z,span);
-      gradient.addColorStop(0,"#0000ff");gradient.addColorStop(.48,"#000064");gradient.addColorStop(1,"#000000");
-      g.fillStyle=gradient;
-      g.fillRect(a.x-span,a.z-span,span*2,span*2);
-    }
-    const mask=new T.CanvasTexture(c);
-    mask.flipY=false;mask.anisotropy=2;
-    return mask;
+    const {mask,axes,w,h}=makePlorantPaving(r,full?4:3);
+    const plan=new T.DataTexture(mask,w,h,T.RGBAFormat);
+    plan.magFilter=plan.minFilter=T.LinearFilter;
+    const runs=new T.DataTexture(axes,256,2,T.RGBAFormat,T.FloatType);
+    plan.needsUpdate=runs.needsUpdate=true;
+    return {plan:{value:plan},pl_runs:{value:runs}};
   }
   function terrain(T,parent,full,clock){
     const mat=new T.MeshStandardMaterial({roughness:.92});
-    const data={uTime:clock,plan:{value:lightingPlan(T,full)}};
+    const data={uTime:clock,...lightingPlan(T,full)};
     for(const [name,texture] of Object.entries(ground))data["pl_"+name]={value:texture};
     mat.onBeforeCompile=s=>{
       Object.assign(s.uniforms,data);
       s.vertexShader="attribute vec3 area;varying vec3 vArea;varying vec2 vMetre;\n"+s.vertexShader.replace(
         "#include <begin_vertex>","#include <begin_vertex>\nvMetre=position.xz;vArea=area;");
       s.fragmentShader=`
-        uniform sampler2D pl_alley, pl_marble, pl_plaza, pl_cavern, pl_court, pl_altar, plan;
+        uniform sampler2D pl_alley, pl_marble, pl_plaza, pl_cavern, pl_court, pl_altar, pl_flag, pl_fan, plan;
+        uniform highp sampler2D pl_runs;
         uniform float uTime;
         varying vec3 vArea;
         varying vec2 vMetre;
@@ -95,20 +133,65 @@
           return pigment;
         }\n`+s.fragmentShader.replace("#include <map_fragment>",`
           vec2 at=vMetre;
-          vec3 road=texture2D(plan,at/vec2(480.,420.)+.5).rgb;
-          vec3 stone=texture2D(pl_alley,at*.168).rgb;
-          vec3 ivory=texture2D(pl_marble,at*.118).rgb;
-          vec3 gold=texture2D(pl_plaza,at*.105).rgb;
-          vec3 basalt=texture2D(pl_cavern,at*.121).rgb;
+          vec2 survey=at/vec2(480.,420.)+.5;
+          vec4 road=texture2D(plan,survey);
+          vec4 key=texelFetch(plan,ivec2(clamp(survey,vec2(.0001),vec2(.9999))*vec2(textureSize(plan,0))),0);
+          vec4 lane=texelFetch(pl_runs,ivec2(int(key.r*255.+.5),0),0);
+          vec4 house=texelFetch(pl_runs,ivec2(int(key.a*255.+.5),1),0);
+          float len=max(.01,length(lane.zw));
+          vec2 dir=lane.zw/len,dis=at-lane.xy;
+          vec2 walk=vec2(dot(dis,vec2(dir.y,-dir.x)),dot(dis,dir));
+          float dist=key.r>0.?length(dis-dir*clamp(walk.y,0.,len)):10.;
+          float size=max(.01,length(house.zw));
+          vec2 front=house.zw/size,offset=at-house.xy;
+          vec2 sill=vec2(dot(offset,vec2(front.y,-front.x)),dot(offset,front));
+          float skirt=length(max(abs(sill)-size*vec2(1.,.72),0.));
+          sill.y-=size*.72;
           float high=vArea.x,deep=vArea.y,market=vArea.z;
-          vec3 ground=stone*vec3(.84,.78,1.07);
-          ground=mix(ground,gold*vec3(1.,.91,.81),market);
+          // A gentle warp in the beds, broader staining than a single tile,
+          // and a quieter patch along the centre where the stones are worn.
+          vec2 bend=sin(at.yx*vec2(.82,.54)+at*vec2(.27,-.37));
+          vec2 laid=at+.051*bend;
+          float stain=texture2D(pl_flag,laid*.0421).g;
+          float dust=clamp((stain-.11)*4.,0.,1.);
+          vec2 rock=mat2(.912,.409,-.409,.912)*laid;
+          vec3 slabs=texture2D(pl_flag,rock*.227).rgb;
+          vec3 stone=texture2D(pl_fan,(walk+.025*bend)*.203).rgb;
+          float width=3.64+.14*bend.x+.2*(dust-.5);
+          float curb=dist-width;
+          float course=smoothstep(.05,.86,road.g);
+          float edge=1.-smoothstep(-.18,.28,curb);
+          float polish=1.-smoothstep(.3,3.45,dist+.38*bend.y);
+          vec3 setts=stone*vec3(.81,.76,1.);
+          setts*=mix(.88,1.05,polish);
+          vec3 flag=slabs*vec3(.91,.78,1.08);
+          vec3 pave=mix(flag*(.83+.22*edge),setts,course*edge);
+          // Individual header stones turn with the verge. A few sunken
+          // rows still show through the silver-grey repairs.
+          vec3 verge=texture2D(pl_alley,vec2(walk.y,abs(walk.x))*.16).rgb;
+          float row=1.-smoothstep(.085,.26,abs(curb+.025));
+          vec3 repair=verge*vec3(1.27,1.17,1.08);
+          pave=mix(pave,repair,course*row*.91);
+          float seam=1.-smoothstep(.018,.07,abs(abs(curb+.025)-.185));
+          pave*=1.-course*seam*.25;
+          vec3 ivory=texture2D(pl_marble,laid*.118).rgb;
+          vec3 gold=texture2D(pl_plaza,laid*.105).rgb;
+          vec3 basalt=texture2D(pl_cavern,at*.121).rgb;
+          vec3 ground=mix(pave,gold*vec3(1.,.91,.81),market);
           ground=mix(ground,ivory,high);
           ground=mix(ground,basalt*vec3(1.31,1.68,2.),deep);
-          vec3 shoulder=mix(ground*.62,basalt*vec3(1.1,.8,1.4),.32);
-          ground=mix(shoulder,ground,road.r);
-          ground=mix(ground,stone*vec3(1.11,1.42,1.71),deep*road.r*.22);
-          ground+=road.g*mix(vec3(.3,.187,.063),vec3(.014,.157,.19),deep);
+          float laneMask=1.-smoothstep(.2,2.,curb);
+          ground*=.77+.23*laneMask;
+          ground=mix(ground,pave*vec3(1.11,1.42,1.71),deep*laneMask*.21);
+          // Each threshold has its own orientation, squared corners at the
+          // sill and a splayed edge where the small masonry joins the street.
+          float porch=max(abs(sill.x)-min(2.36,size*.55)-sill.y*.055,abs(sill.y-1.)-1.1);
+          float doorstep=(key.a>0.?1.:0.)*(1.-smoothstep(-.03,.15,porch));
+          vec3 stepStone=texture2D(pl_alley,(sill+vec2(1.12,.06))*.118).rgb;
+          ground=mix(ground,stepStone*mix(vec3(1.21,1.08,1.04),vec3(1.58,1.45,1.15),high),doorstep*.87);
+          float ao=key.a>0.?1.-smoothstep(-.02,.94,skirt):0.;
+          ground*=1.-.38*ao;
+          ground*=mix(vec3(.87,.87,.96),vec3(1.1,1.05,1.01),dust);
           vec4 seal=insignia(pl_court,vec2(-101.,-83.),24.);
           vec4 coin=insignia(pl_court,vec2(0.,-8.),29.6);
           vec4 ore=insignia(pl_altar,vec2(-122.,101.),28.);
@@ -150,14 +233,13 @@
   }
 
 
-  function masonry(T,parent,full,clock){
-    const origin={value:new T.Vector3()},surfaces=new Map(),accents=[];
-    const sight={value:[new T.Vector4(),new T.Vector4(),new T.Vector4()]},projected=new T.Vector3();
+  function masonry(T,parent,full,clock,sight){
+    const surfaces=new Map(),accents=[];
     const tints=["#ffffff","#ddb4ff","#afffeb","#ffbb9b"];
     for(const a of r.lots){
       if(!surfaces.has(a.kind))surfaces.set(a.kind,[]);
       surfaces.get(a.kind).push(a);
-      if(a.kind==="lamp"||a.kind==="lantern"||a.kind==="pillar"||a.kind==="spire"||a.kind==="cluster"&&a.variant){
+      if(a.kind==="lamp"||a.kind==="lantern"||a.kind==="pillar"||a.kind==="spire"||a.kind==="cluster"&&a.variant&&!a.roofTrim){
         const lamp=a.kind==="lamp"||a.kind==="lantern",blue=a.kind==="pillar"||a.kind==="spire";
         accents.push([a.x,a.y+a.h*(lamp?.72:blue?.75:.54),a.z,lamp?[1,.51,.13]:blue?[.04,.66,1]:[.54,.12,1],
           lamp?(a.kind==="lantern"?1.83:2.6):blue?a.w*1.26:a.w*.87]);
@@ -172,9 +254,13 @@
       material.map.anisotropy=full?4:2;
       material.color.setScalar(1.16);
       const luminous=["lamp","lantern","cluster","pillar","spire","dome","counter"].includes(kind);
+      sight?.prepare(material);
       material.customProgramCacheKey=()=>kind;
       material.onBeforeCompile=shader=>{
         shader.uniforms.uTime=clock;
+        // Keep paving and low rails solid. The Y axis stores the height of
+        // each scan in this batch, including its in-game scale.
+        sight?.shade(shader,{target:true,skip:"if(instanceMatrix[1].y<=1.65)coastEye.z=1.;"});
         shader.fragmentShader="uniform float uTime;\n"+shader.fragmentShader.replace("#include <emissivemap_fragment>",`
           #include <emissivemap_fragment>
           vec3 base=diffuseColor.rgb;
@@ -186,45 +272,22 @@
           totalEmissiveRadiance+=base*amber*${kind==="lamp"||kind==="lantern"?".86":".23"};
         `);
       };
-      const glass=material.clone();
-      glass.transparent=true;glass.depthWrite=false;glass.opacity=.23;
-      glass.customProgramCacheKey=()=>"plorant-veil";
-      glass.onBeforeCompile=shader=>{
-        shader.uniforms.visitor=origin;
-        shader.uniforms.sight=sight;
-        shader.fragmentShader="uniform vec3 visitor;uniform vec4 sight[3];\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
-          vec3 sightline=(viewMatrix*vec4(visitor,1.)).xyz;
-          float scale=max(.05,-vViewPosition.z/min(-.1,sightline.z));
-          float radius=length(vViewPosition.xy+scale*sightline.xy);
-          diffuseColor.a*=smoothstep(1.8,5.9,radius);
-          for(int i=0;i<3;i++){
-            if(sight[i].w<=0.)continue;
-            vec3 quarry=(viewMatrix*vec4(sight[i].xyz,1.)).xyz;
-            float distanceHere=max(.05,-vViewPosition.z/min(-.1,quarry.z));
-            float windowSize=length(vViewPosition.xy+distanceHere*quarry.xy);
-            diffuseColor.a*=smoothstep(sight[i].w,sight[i].w+1.46,windowSize);
-          }
-          #include <opaque_fragment>
-        `);
-      };
-      function group(mat,shade){
-        const batch=new T.InstancedMesh(template.geometry,mat,rows.length);
-        batch.name="博洛伦 · "+kind;
-        batch.frustumCulled=false;batch.castShadow=shade;batch.receiveShadow=true;
-        batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
-        parent.add(batch);
-        return batch;
+      if(typeof GrandeMinerals!=="undefined"&&(kind==="cluster"||kind==="pillar")){
+        GrandeMinerals.inlay(T,material,!full,"max(violet,aqua)","plorant-"+kind);
       }
-      const solid=group(material,true),ghost=group(glass,false);
+      const solid=new T.InstancedMesh(template.geometry,material,rows.length);
+      solid.name="博洛伦 · "+kind;
+      solid.frustumCulled=false;solid.castShadow=solid.receiveShadow=true;
+      solid.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      parent.add(solid);
       const pale=["stall","counter"].includes(kind);
       for(const a of rows){
         const i=a.variant||0;
         a.tint=new T.Color(pale?[0xffffff,0x89c5ef,0xfcdf88,0xfca7bb][i]:tints[i]);
         if(kind==="pillar"&&i===1)a.tint.set("#e0a6ff");
-        a.radius=.52*hypot(a.w,a.d);
         a.c=cos(a.yaw);a.s=sin(a.yaw);
       }
-      table.push({solid,ghost,rows});
+      table.push({solid,rows});
     }
 
     // The renderer has only one draw per part, so its built-in frustum
@@ -248,71 +311,26 @@
       dummy.updateMatrix();target.setMatrixAt(index,dummy.matrix);
       target.setColorAt(index,tone.copy(item.tint));
     }
-    function sweep({game,s,p,t,atlas,camera,inView}){
+    function sweep({p,t,atlas,camera,inView,homes}){
       const x=p.x-r.x,z=p.z-r.z,y=r.height(x,z);
-      origin.value.set(p.x,y+1.18,p.z);
       planes.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       const A=camera.position.x-p.x,B=camera.position.z-p.z,d=max(.001,hypot(A,B));
       const vx=A/d,vz=B/d,pitch=(camera.position.y-y)/d;
-      // The shoulder camera already stays on the walkable side of a wall.
-      // At eye level the projected player-to-camera vector can be zero.
-      const cutaway=!atlas&&d>4.5;
-      const pins=sight.value;
-      for(const point of pins)point.w=0;
-      if(cutaway){
-        // Reserve a clear window for the selected target and two nearby
-        // discoveries. The camera can be behind a roof even with a clear
-        // horizontal line of sight from the player to the target.
-        const nearby=[],selected=game.target?.();
-        if(selected)nearby.push({m:selected,d:-1});
-        for(const m of s.mobs){
-          if(m===selected||m.dead)continue;
-          const a=m.x-p.x,b=m.z-p.z,d=a*a+b*b;
-          if(d<4||d>1225||game.available&&!game.available(m))continue;
-          const y=r.height(m.x-r.x,m.z-r.z)+(m.site.skin==="moth"?1.38:m.site.resource?.69:1.17);
-          projected.set(m.x,y,m.z).project(camera);
-          if(abs(projected.x)>.95||abs(projected.y)>.92||projected.z>1)continue;
-          nearby.push({m,d});
-        }
-        nearby.sort((a,b)=>a.d-b.d);
-        let n=0;
-        for(const {m} of nearby){
-          const u=m.x-r.x,v=m.z-r.z;
-          if(!r.clear(x,z,u,v))continue;
-          const k=min(3.25,max(1.15,m.site.size*1.32));
-          pins[n++].set(m.x,r.height(u,v)+k*.77,m.z,k);
-          if(n===pins.length)break;
-        }
-      }
-      for(const {solid,ghost,rows} of table){
-        solid.count=ghost.count=0;
+      for(const {solid,rows} of table){
+        solid.count=0;
         for(const a of rows){
+          if(homes?.covers(a))continue;
           if(!inView(a.x+r.x,a.z+r.z)){
             const high=a.y+a.h-y;
             if(atlas||high<14||!inView(a.x+r.x-high*vx/pitch,a.z+r.z-high*vz/pitch))continue;
           }
-          const u=a.x-x,v=a.z-z;
-          const near=u*vx+v*vz,lateral=abs(u*vz-v*vx);
           const base=a.y+(a.motion||0)*sin(.91*t+.045*a.x);
-          if(!visible(a,base,atlas))continue;
-          let hides=cutaway&&a.h>1.65&&near>-.42*a.radius&&near<d+a.radius&&lateral<a.radius+2.98&&
-            y+pitch*max(0,near-a.radius)<base+a.h+1.65&&y+pitch*(near+a.radius)+2.5>base;
-          if(!hides&&cutaway&&a.h>1.75)for(const q of pins){
-            if(!q.w)break;
-            const dx=a.x+r.x-q.x,dz=a.z+r.z-q.z;
-            const depth=dx*vx+dz*vz;
-            if(depth<-.35*a.radius||depth>d+a.radius||abs(dx*vz-dz*vx)>a.radius+q.w)continue;
-            const ray=q.y+pitch*depth;
-            if(ray-(pitch*a.radius+q.w)<base+a.h&&ray+(pitch*a.radius+q.w)>base){hides=true;break;}
-          }
-          position(a,hides?ghost:solid,base);
+          if(visible(a,base,atlas))position(a,solid,base);
         }
-        for(const mesh of [solid,ghost]){
-          mesh.visible=mesh.count>0;
-          if(mesh.visible){
-            mesh.instanceMatrix.needsUpdate=true;
-            mesh.instanceColor.needsUpdate=true;
-          }
+        solid.visible=solid.count>0;
+        if(solid.visible){
+          solid.instanceMatrix.needsUpdate=true;
+          solid.instanceColor.needsUpdate=true;
         }
       }
     }
@@ -422,12 +440,12 @@
     };
   }
 
-  r.mount=function({T,scene,sun,hemi,detail,renderer}){
+  r.mount=function({T,scene,sun,hemi,detail,renderer,sight}){
     const full=detail==="full",clock={value:0},parent=new T.Group();
     parent.name="紫雾魔晶之都 · 博洛伦";
     parent.position.set(r.x,0,r.z);scene.add(parent);
     terrain(T,parent,full,clock);
-    const {sweep,accents}=masonry(T,parent,full,clock);
+    const {sweep,accents}=masonry(T,parent,full,clock,sight);
     const lanterns=lights(T,parent,accents,clock),haze=spores(T,parent,full,clock);
     const tint=(...codes)=>codes.map(code=>new T.Color(code));
     const [mist,sky,night,fair]=tint("#a588ce","#cbd8e8","#383474","#d4b2bb");
@@ -456,12 +474,16 @@
       const {t,p,atlas,camera,focus,s}=frame;
       clock.value=t;
       const x=p.x-r.x,z=p.z-r.z;
-      wards.visible=!atlas;
-      const law=r.fieldLaw(p,s),low=r.depth(x,z),high=law==="surge"||law==="clear"?1:r.terrace(x,z),market=fade(68,22,hypot(x,z+8));
+      wards.visible=!atlas&&!s.dwelling?.inside;
+      // A high gallery shares its XZ with the mist below. Keep the field
+      // mechanics intact, but put the horizon behind the other two wings.
+      const elevated=!atlas&&s.reach?.plot?.campus?fade(-32.6,0,s.reach.level):0;
+      const law=r.fieldLaw(p,s),low=r.depth(x,z)*(1-elevated),
+        high=law==="surge"||law==="clear"?1:max(elevated,r.terrace(x,z)),market=fade(68,22,hypot(x,z+8));
       const distance=camera.position.distanceTo(focus);
       fog.color.copy(mist).lerp(fair,market*.78).lerp(sky,high).lerp(night,low);
-      fog.near=max(0,distance-11+high*18+market*3);
-      fog.far=distance+43+high*76+market*12;
+      fog.near=max(0,distance-11+high*18+market*3+elevated*64);
+      fog.far=distance+43+high*76+market*12+elevated*84;
       scene.fog=atlas?null:fog;
       scene.background.copy(atlas?night:fog.color);
       const roof=atlas?.48:high,deep=atlas?.18:low;

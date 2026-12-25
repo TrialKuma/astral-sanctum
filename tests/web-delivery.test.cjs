@@ -198,6 +198,34 @@ function lodAsset(geometry,extras={},map){
   return {scene:{traverse:visit=>visit(o)},parser:{associations:new Map([[o,{meshes:1}],[map,{textures:0}]]),
     json:{asset:{extras},textures:[{source:0}],images:[{extras:{fieldMap:"medium",originalMap:"large"}}]}}};
 }
+test("shared room paint loads on approach, falls back on departure and ignores late network results",async()=>{
+  const {entry}=fixture(),requests=[];
+  let complete,begin,closed=0;
+  const sent=new Promise(resolve=>{begin=resolve;});
+  const delayed=new Promise(resolve=>{complete=resolve;});
+  const delivery=boot(entry,{
+    fetch:async url=>{
+      requests.push(url);
+      if(requests.length===2){begin();await delayed;}
+      return new Response("room");
+    },
+    createImageBitmap:async()=>({width:4096,close(){closed++;}})
+  }).CoastDelivery;
+  const small={width:1024},tex={isTexture:true,image:small,dispose(){}};
+  const focus=delivery.refine(lodAsset({}, {},tex),[],"full");
+  delivery.firstFrame();await delivery.settled;
+  assert.equal(requests.length,0);
+  focus(true);focus(true);await delivery.settled;
+  assert.equal(requests.length,1);assert.equal(tex.image.width,4096);
+  focus(false);assert.equal(tex.image,small);
+  focus(true);await sent;
+  focus(false);complete();await delivery.settled;
+  assert.equal(tex.image,small);assert.equal(closed,1);assert.equal(requests.length,2);
+  const light=delivery.refine(lodAsset({}, {},tex),[],"light");
+  light(true);await delivery.settled;
+  assert.deepEqual(requests,["large","large","medium"]);
+  light(false);assert.equal(tex.image,small);
+});
 test("running keeps the travel rig and atlas even on fast connections, inspect and return restore both",async()=>{
   const {entry,blob}=fixture(),requests=[],swaps=[];
   entry.first={...entry,url:"./packs/hero-first.bin"};entry.player=true;
@@ -390,4 +418,16 @@ test("slow return navigation needs both matching files and never overrides a rel
   assert.equal(await navigate("bestiary.html"),undefined);
   missing=true;
   assert.equal(await navigate(),"fresh");
+});
+
+test("a local GM game always loads its live table entry even on a slow return",()=>{
+  const handlers={},scope="http://127.0.0.1:4812/";
+  vm.runInNewContext(source("../tools/web-shell"),{
+    self:{registration:{scope},addEventListener:(key,fn)=>handlers[key]=fn},
+    URL,fetch(){assert.fail("the worker must leave the dynamic HTML to the server");}
+  });
+  for(const path of ["","index.html?hero=ric"]){
+    handlers.fetch({request:{method:"GET",mode:"navigate",cache:"default",url:scope+path},
+      respondWith(){assert.fail("the build-time configuration is not the local configuration");}});
+  }
 });

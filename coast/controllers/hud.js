@@ -1,5 +1,42 @@
 "use strict";
 
+// Keep the area rule and each temporary effect independent. The sheet still
+// applies its bonuses inside a building, but hunt.js skips the outdoor draw.
+function coastFieldEffects(game){
+  const s=game.state,p=s.player,stats=game.stats(),rows=[];
+  const bonus=(key,kind,source)=>Math.round(100*stats.rows.find(r=>r.key===key)[kind].find(r=>r.name===source).value)+"%";
+  const add=(id,name,value,hint,seconds=0)=>rows.push({id,name,value,hint,seconds:Math.ceil(seconds)});
+  const event=s.activeEvent;
+  if(event?.kind==="trial"&&event.endsAt>s.time){
+    const count=event.mobs.filter(m=>!m.dead).length;
+    add("trial","古战试炼","剩余 "+count+" 只","在古碑 34 米内限时清剿全部敌人。离开范围或倒下会中止试炼。",event.endsAt-s.time);
+  }
+  if(stats.law==="surge"||stats.law==="clear"){
+    const magic=bonus("magic","flat","魔素涌流"),speed=bonus("atkRate","add","魔素涌流");
+    const place=s.reach?.isolated?"学院内不自动补珠。":s.dwelling?.inside?"屋内不自动补珠。":"在高地、导魔灯旁或已点亮的净雾塔附近生效。";
+    add(stats.law,"魔素涌流","魔力 +"+magic+"　攻速 +"+speed,
+      place+"野外交战或 14 米内有敌人时，每 1.8 秒补 1 颗元素珠。");
+  }else if(stats.law==="mist"){
+    add("mist","紫雾","魔力 +"+bonus("magic","flat","紫雾亲和"),
+      "在博洛伦的紫雾中生效。登上高地，或靠近导魔灯、已点亮的净雾塔，可转为魔素涌流。");
+  }else if(stats.law==="wet"){
+    add("wet","潮湿","冰、暗伤害 +20%","北埃比斯度全域生效。冰、暗技能的击溃力也提高 20%，普攻击溃力不变。");
+  }
+  if(s.frenzyUntil>s.time){
+    add("frenzy","元素狂热","移速 +"+bonus("moveSpeed","add","元素狂热"),
+      "激活共鸣方碑后，普攻成功产珠时额外抽 1 颗。",s.frenzyUntil-s.time);
+  }
+  if(p.domain?.until>s.time){
+    add("domain","折射诡弹","普攻转为暗属性诡弹","站在深渊领域内生效。每次折射伤害 +15%，最多 +30%。",p.domain.until-s.time);
+  }
+  if(game.catalogue.campaign.ric&&p.hasteTime>0){
+    const ward=p.barrierTime>0?"，障壁减伤 "+game.catalogue.balance.live.formula.barrierReduction+"%":"";
+    add("haste","寒渊同调","佩剑攻速 +"+p.haste+"%","同调期间佩剑普攻附带冰属性"+ward+"。",p.hasteTime);
+  }
+  if(s.tide)add("tide","逆流","浪头向北推人","水幕裂口涌起逆流时，翻滚、靠近礁石或站上栈桥可避开。");
+  return rows;
+}
+
 // Render the active run only. Keep skill buttons and orb sockets mounted
 // during ordinary deck changes so pointer captures and animations survive.
 function createCoastHUD({current,detail,sound}){
@@ -8,6 +45,85 @@ function createCoastHUD({current,detail,sound}){
   let msgUntil=0,bannerUntil=0;
   const rollButton=by("roll"),basicButton=by("basic");
   const orbInfo=by("orb-info"),rack=by("beads"),bar=by("skillbar");
+  const badge=by("field-law"),effects=by("field-effects"),quest=by("quest");
+  let activeEffects=[],effectNames="";
+  function closeEffects(){
+    if(effects.hidden)return;
+    effects.hidden=true;
+    badge.setAttribute("aria-expanded","false");
+    badge.removeAttribute("aria-describedby");
+    effects.replaceChildren();
+  }
+  function paintEffects(){
+    activeEffects.forEach(({id,name,value,hint,seconds},i)=>{
+      let row=effects.children[i];
+      if(!row){
+        row=document.createElement("div");
+        row.replaceChildren(...["strong","em","small","p"].map(tag=>document.createElement(tag)));
+        effects.append(row);
+      }
+      if(row.dataset.law!==id)row.dataset.law=id;
+      [name,value,seconds?seconds+" 秒":"",hint].forEach((text,j)=>{
+        if(row.children[j].textContent!==text)row.children[j].textContent=text;
+      });
+    });
+  }
+  function updateEffects(game,speaking){
+    const s=game.state,next=coastFieldEffects(game);
+    if(!effects.hidden&&(speaking||quest.hidden||!s.running||s.aim||s.travel||document.body.classList.contains("court-focus")||
+      activeEffects.some(old=>!next.some(row=>row.id===old.id))))closeEffects();
+    activeEffects=next;
+    const first=next[0];
+    if(!first){
+      if(!badge.hidden){badge.hidden=true;badge.textContent="";}
+      return;
+    }
+    const name=({trial:"试炼",frenzy:"狂热",domain:"诡弹",haste:"寒渊"})[first.id]||first.name;
+    const text=name+(first.seconds?" "+String(first.seconds).padStart(2,"0")+"s":"")+(next.length>1?" +"+(next.length-1):"");
+    if(badge.textContent!==text)badge.textContent=text;
+    const names=next.map(row=>row.name).join("、");
+    if(effectNames!==names||badge.hidden||badge.dataset.law!==first.id){
+      effectNames=names;
+      badge.hidden=false;badge.dataset.law=first.id;
+      badge.setAttribute("aria-label","状态效果，"+names);
+    }
+    if(!effects.hidden)paintEffects();
+  }
+  badge.onclick=e=>{
+    // A pointer tap must leave Space available for rolling. Keyboard users
+    // keep focus and the button's native Space / Enter activation.
+    if(e.detail&&document.activeElement===badge)badge.blur();
+    if(!effects.hidden){closeEffects();return;}
+    if(!activeEffects.length)return;
+    toggleOrbInfo(false);
+    paintEffects();
+    effects.hidden=false;effects.scrollTop=0;
+    badge.setAttribute("aria-expanded","true");
+    badge.setAttribute("aria-describedby","field-effects");
+  };
+  badge.addEventListener("keydown",e=>{
+    if(e.key===" "||e.key==="Enter"){
+      e.stopPropagation();
+      if(e.repeat)e.preventDefault();
+    }
+  });
+  function dismissOutside(e){
+    if(!effects.hidden&&!badge.contains(e.target)&&!effects.contains(e.target))closeEffects();
+  }
+  document.addEventListener("focusin",dismissOutside);
+  document.addEventListener("visibilitychange",closeEffects);
+  document.addEventListener("keydown",e=>{
+    if(effects.hidden)return;
+    if(e.key==="Escape"){
+      e.preventDefault();e.stopPropagation();
+      if(effects.contains(e.target))badge.focus({preventScroll:true});
+      closeEffects();
+    }else if(e.target===effects&&["ArrowDown","ArrowUp"].includes(e.key)){
+      e.stopPropagation();
+    }else if(!["Tab","Shift","Control","Alt","Meta","PageUp","PageDown","Home","End"].includes(e.key)){
+      closeEffects();
+    }
+  });
   const sourceNames={break:"旧版击溃",refund:"虹珠回响",altar:"激活祭坛",frenzy:"旧版元素狂热",adventure:"城邦奇遇",gm:"GM 发放"};
   const orbPips = list => list.map(k => `<i class="pip ${k}"></i>`).join("");
   let lastInventory="",orbSerial=-1,weaponArt="";
@@ -15,6 +131,7 @@ function createCoastHUD({current,detail,sound}){
   function updateRegion(){
     const game=current(),id=game.zone();
     if(id===shownZone)return;
+    closeEffects();
     shownZone=id;
     const {campaign,world}=game.catalogue;
     const local=globalThis.GrandeWorld?GrandeWorld.get(id):campaign.region;
@@ -33,6 +150,7 @@ function createCoastHUD({current,detail,sound}){
     const changed=fallen!==next;
     if(changed){
       fallen=next;
+      if(fallen)closeEffects();
       stage.inert=fallen;
     }
     stage.classList.toggle("fallen",s.fallenAt!=null);
@@ -104,6 +222,7 @@ function createCoastHUD({current,detail,sound}){
   }
   rack.onclick=()=>toggleOrbInfo(orbInfo.hidden);
   document.addEventListener("pointerdown",e=>{
+    dismissOutside(e);
     if(!orbInfo.hidden&&!rack.contains(e.target))toggleOrbInfo(false);
   });
   function renderDeck(){
@@ -159,19 +278,12 @@ function createCoastHUD({current,detail,sound}){
     }
   }
   function update(now,speaking){
-    const game=current(),s=game.state,p=s.player;
+    const game=current(),s=game.state;
     updateRegion();
     if(!orbInfo.hidden)renderOrbOdds();
     renderDeck();
     updateActions();
-    const badge=by("field-law"),law=game.stats().law;
-    const frenzyLeft=s.frenzyUntil>s.time?Math.ceil(s.frenzyUntil-s.time):0;
-    const trialLeft=s.activeEvent?.endsAt>s.time?Math.ceil(s.activeEvent.endsAt-s.time):0;
-    const text=[({surge:"✦ 魔素涌流",clear:"✦ 魔素涌流",mist:"✧ 紫雾",wet:"≋ 潮湿"})[law],
-      frenzyLeft?`✦ 狂热 ${frenzyLeft}s`:"",
-      trialLeft?`⚔ 试炼 ${trialLeft}s`:"",
-      p.domain?"诡弹 "+Math.ceil(p.domain.until-s.time):game.catalogue.campaign.ric&&p.hasteTime>0?"寒渊 "+Math.ceil(p.hasteTime):s.tide?"逆流":""].filter(Boolean).join(" · ");
-    if(badge.textContent!==text){badge.hidden=!text;badge.textContent=text;badge.dataset.law=law||(frenzyLeft?"frenzy":"");}
+    updateEffects(game,speaking);
 
     // 觉醒大横幅与消息流
     if(now>bannerUntil&&s.awakenings?.length&&!speaking){
@@ -223,7 +335,7 @@ function createCoastHUD({current,detail,sound}){
   return {orbPips,mountCards,renderDeck,repaintCards,updateActions,updateDefeat,updateRegion,update,
     heroChanged,changeGame,
     get fallen(){return fallen;},
-    occupied(now){return !orbInfo.hidden||now<bannerUntil;},
+    occupied(now){return !orbInfo.hidden||!effects.hidden||now<bannerUntil;},
     syncDeck(){if(current().state.orbSerial!==orbSerial)renderDeck();}
   };
 }

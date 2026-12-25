@@ -82,21 +82,22 @@ const TideFauna=((platform)=>{
 
   // Surface stores the finish and light contribution. The grain is sampled
   // in rest space, so painted details follow bending limbs without swimming.
-  function enamel(T,map,feedback){
+  function enamel(T,map,feedback,canopy){
     const mat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.8});
-    mat.customProgramCacheKey=()=>mat.map?"fauna-paint":"fauna-grain";
+    canopy?.prepare(mat);
+    mat.customProgramCacheKey=()=>(mat.map?"fauna-paint":"fauna-grain")+(canopy?"-tree":"");
     mat.onBeforeCompile=s=>{
       s.uniforms.fleck={value:map};
       s.uniforms.impact={value:feedback.impact};
       s.uniforms.rim={value:feedback.rim};
-      s.uniforms.leafAlpha=feedback.leaves;
+      canopy?.shade(s,{test:"finish.x<-.5",amount:.63});
       s.uniforms.livery={value:feedback.livery};
       s.uniforms.beacon=feedback.beacon;
       s.uniforms.city=feedback.city;
       const data="varying vec3 hidePoint; varying vec2 finish;\n";
       s.vertexShader=data+"attribute vec2 surface;\n"+s.vertexShader.replace("#include <begin_vertex>",
         "#include <begin_vertex>\n hidePoint=position; finish=surface;");
-      s.fragmentShader=data+"uniform sampler2D fleck; uniform vec4 impact, rim; uniform vec2 city; uniform float leafAlpha,livery,beacon;\n"+s.fragmentShader
+      s.fragmentShader=data+"uniform sampler2D fleck; uniform vec4 impact, rim; uniform vec2 city; uniform float livery,beacon;\n"+s.fragmentShader
         .replace("#include <map_fragment>",`
           #ifdef USE_MAP
           vec3 paint=texture2D(map,vMapUv).rgb;
@@ -238,7 +239,6 @@ const TideFauna=((platform)=>{
           }
           outgoingLight+=impact.xyz*mark*impact.w+vec3(.36,.52,.64)*scaleMark*edge;
           if(rim.w>0.)outgoingLight+=vec3(3.,1.35,.31)*(1.-smoothstep(0.,.13,ash-rim.w*1.45));
-          if(finish.x<-.5)diffuseColor.a*=leafAlpha;
           #include <opaque_fragment>
         `);
     };
@@ -421,7 +421,7 @@ const TideFauna=((platform)=>{
     return {geo,low,texture,lod};
   }
 
-  function create(T,linkPaint){
+  function create(T,linkPaint,sight,detail){
     const shared=new Map(),actors=new WeakMap(),map=grain(T);
     let paintQueued=false;
     const skins=new Map();
@@ -446,8 +446,11 @@ const TideFauna=((platform)=>{
       const livery=key==="keeper"?(site.home==="wood"?4:site.home==="bell"?6:2):
         key==="skipper"?3:key==="warden"?5:rank;
       const cityType={rift:1,clock:2,guard:3,thug:4,hound:5,rat:6}[site.skin]||0;
-      const feedback={livery,city:{value:new T.Vector2(cityType,0)},beacon:{value:0},leaves:{value:1},impact:new T.Vector4(0,0,0,0),rim:new T.Vector4(0,0,0,0)};
-      const mesh=new T.SkinnedMesh(geo,enamel(T,map,feedback)), chain=[];
+      const feedback={livery,city:{value:new T.Vector2(cityType,0)},beacon:{value:0},impact:new T.Vector4(0,0,0,0),rim:new T.Vector4(0,0,0,0)};
+      const mesh=new T.SkinnedMesh(geo,enamel(T,map,feedback,key==="tree"?sight:null)), chain=[];
+      if(key==="crystal"&&typeof GrandeMinerals!=="undefined"){
+        GrandeMinerals.inlay(T,mesh.material,detail!=="full","1.-smoothstep(.04,.29,abs(finish.x-3.))","harvest");
+      }
       for(const {p,parent} of joints){
         const bone=new T.Bone();
         bone.position.fromArray(p);
@@ -614,27 +617,7 @@ const TideFauna=((platform)=>{
         }
       }
     }
-    // A depth-only pass on the same animated skeleton gives even overlapping
-    // sprays a single layer of translucency. Bark and roots stay opaque.
-    let leafDepth;
-    function canopy(mesh,opacity){
-      const a=actors.get(mesh),fade=opacity<.999;
-      if(fade&&!a.depth){
-        leafDepth??=new T.MeshBasicMaterial({colorWrite:false,depthWrite:true,side:T.DoubleSide});
-        const depth=a.depth=new T.SkinnedMesh(mesh.geometry,leafDepth);
-        depth.bind(mesh.skeleton,mesh.bindMatrix);
-        depth.frustumCulled=false;
-        depth.renderOrder=10;
-        mesh.add(depth);
-      }
-      if(a.depth){a.depth.visible=fade;a.depth.geometry=mesh.geometry;}
-      if(mesh.material.transparent!==fade){
-        mesh.material.transparent=fade;mesh.material.forceSinglePass=true;
-        mesh.material.needsUpdate=true;
-      }
-      a.feedback.leaves.value=opacity;
-    }
-    return {spawn,update,canopy};
+    return {spawn,update};
   }
   return {create,install,load,warm,get ready(){return preload();},register:(kind,fn)=>kinds.set(kind,fn),rgb,tint,blend,mix,clamp,smooth,TAU};
 })(CoastPlatform.browser);

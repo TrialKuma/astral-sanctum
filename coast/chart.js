@@ -190,10 +190,34 @@ function buildCoastChart(scenery){
   const obstacles=[], cells=new Map();
   const cellKey=(x,z)=>Math.floor(x/12)+","+Math.floor(z/12);
   function clearObstacles(){obstacles.length=0;cells.clear();}
-  function addObstacle(x,z,r) {
-    const obstacle=[x,z,r];obstacles.push(obstacle);
-    for(let cx=Math.floor((x-r)/12);cx<=Math.floor((x+r)/12);cx++)for(let cz=Math.floor((z-r)/12);cz<=Math.floor((z+r)/12);cz++){
+  function addObstacle(x,z,r,footprint) {
+    const marker=[x,z,r];obstacles.push(marker);
+    // The map uses the original round marker. A building's corners can
+    // cross a cell boundary even when its central clearance does not.
+    const obstacle=footprint?[x,z,r,footprint]:marker;
+    const reach=footprint?Math.max(r,Math.hypot(footprint.w,footprint.d)+footprint.pad):r;
+    for(let cx=Math.floor((x-reach)/12);cx<=Math.floor((x+reach)/12);cx++)for(let cz=Math.floor((z-reach)/12);cz<=Math.floor((z+reach)/12);cz++){
       const key=cx+","+cz;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(obstacle);
+    }
+  }
+  function hitsWall(b,dx,dz) {
+    const u=Math.max(0,Math.abs(dx*b.c-dz*b.s)-b.w);
+    const v=Math.max(0,Math.abs(dx*b.s+dz*b.c)-b.d);
+    return u*u+v*v<b.pad*b.pad;
+  }
+  // A diagonal facade can block both world axes. Project the requested step
+  // onto the tangent at the nearest point of the wall or its rounded corner.
+  function slideWall(x,z,dx,dz) {
+    for(const [cx,cz,,b] of cells.get(cellKey(x+dx,z+dz))||[]){
+      const X=x-cx,Z=z-cz;
+      if(!b||!hitsWall(b,X+dx,Z+dz))continue;
+      const u=X*b.c-Z*b.s,v=X*b.s+Z*b.c;
+      const du=u-Math.max(-b.w,Math.min(b.w,u)),dv=v-Math.max(-b.d,Math.min(b.d,v));
+      const tx=dv*b.c-du*b.s,tz=-dv*b.s-du*b.c;
+      const length2=tx*tx+tz*tz;
+      if(!length2)return;
+      const scale=(dx*tx+dz*tz)/length2;
+      return {x:x+tx*scale,z:z+tz*scale};
     }
   }
   function walkable(x,z,open=true) {
@@ -201,12 +225,17 @@ function buildCoastChart(scenery){
     if(d?.b.gate&&!open&&Math.abs(d.t-.5)*d.b.length<1.6)return false;
     if(!d){
       const i=land(x,z);
-      if(i?.survey)return !i.survey.blocked?.(x-i.x,z-i.z);
+      if(i?.survey)return !i.survey.blocked?.(x-i.x,z-i.z)&&!i.survey.academyGate?.(x,z);
       if(!i || i.id==="guild"&&globalThis.GrandeCity?.blocked(x-i.x,z-i.z) || (pools[i.id]||[]).some(p=>basin(i,p,x,z)<1.02))return false;
     }
-    return !(cells.get(cellKey(x,z))||[]).some(o=>(x-o[0])**2+(z-o[1])**2<o[2]**2);
+    return !(cells.get(cellKey(x,z))||[]).some(o=>{
+      const dx=x-o[0],dz=z-o[1],b=o[3];
+      return dx*dx+dz*dz<o[2]**2||!!b&&hitsWall(b,dx,dz);
+    });
   }
   function district(x,z) {
+    const reach=chart.reaches?.at(x,z);
+    if(reach)return reach.home;
     const island=land(x,z);if(island)return island;
     const d=deck(x,z);return d?byId.get(d.t<.5?d.b.from:d.b.to):islands[0];
   }
@@ -438,9 +467,11 @@ function buildCoastChart(scenery){
   const spring={...spawn,radius:2.32};
   const worldEvents=campaign?.worldEvents?.(byId)||[];
   const chart={bySite:new Map(sites.map(s=>[s.id,s])),waypoints,forges,worldEvents,spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,scenerySites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
-    radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,walkable,district,paths,approach,pools,basin,quarry,clear,npcs,events};
+    radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,walkable,slideWall,district,paths,approach,pools,basin,quarry,clear,npcs,events};
   // A scenery worker gets the finished plan. It has no simulation to index.
   chart.layout=scenery?.layout||planCoastLayout(chart);
+  if(atlas&&!scenery&&globalThis.GrandeReaches)chart.reaches=GrandeReaches.create(chart);
+  if(atlas&&!scenery&&globalThis.CoastHomes)chart.homes=CoastHomes.create(chart);
   return chart;
 }
 
@@ -576,6 +607,10 @@ function planCoastLayout(chart){
       }
       if(key==="belfry"){
         for(const s of [-1,1])chart.addObstacle(x+s*2.5*scale*Math.cos(yaw),z-s*2.5*scale*Math.sin(yaw),.87*scale);
+      }else if(model==="chartHouse"){
+        // Follow the plinth. Round the margin so the bend past the rear
+        // corner stays open while the original circle guards the steps.
+        chart.addObstacle(x,z,r,{w:3.36*scale,d:2.32*scale,pad:.12,c:Math.cos(yaw),s:Math.sin(yaw)});
       }else if(r>.6)chart.addObstacle(x,z,r);
       buildings.push({x,z,r:r+1.0});
     }

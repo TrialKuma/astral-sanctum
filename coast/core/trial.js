@@ -144,6 +144,15 @@ function visitCoastPreview({campaign,world:Coast},state,zone,visit){
   if(!campaign?.run||!campaign.kit||!visit)return false;
   const {region}=campaign;
   const {player,court}=state;
+  const reach=visit.startsWith("reach-")&&Coast.reaches?.byId.get(visit.slice(6));
+  if(reach){
+    state.previewHome=reach.id;
+    state.reach?.leave();
+    Object.assign(player,reach.campus?reach.landing:reach.view,{dirX:-reach.s,dirZ:-reach.c});
+    if(reach.campus&&state.reach)state.reach.transfer(0);
+    court?.sync();
+    return false;
+  }
   const northLookout=region?.id==="north-ebisdo"&&visit==="curtain";
   if(northLookout){
     const x=region.x-39.4,z=region.z-116;

@@ -283,7 +283,7 @@ function createGuildMeridian(T,guild,detail){
     camera.updateProjectionMatrix();camera.updateMatrixWorld();
     return a.scope?"scope":"room";
   }
-  return {mount(scene,wake){scene.add(group,shade);redraw=wake},update,label,use,close,compose,turn,magnify,target,
+  return {mount(scene,wake){scene.add(group,shade);redraw=wake},update,showRunner,label,use,close,compose,turn,magnify,target,
     preload:p=>near(p,127)?prepare():undefined,
     waiting:p=>!building&&near(p,44)&&pending};
 }

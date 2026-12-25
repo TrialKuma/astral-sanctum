@@ -42,7 +42,33 @@ globalThis.CoastStoryView=(()=>{
       if(!s.running)return;
       clear();game.warpToZone(game.zone()==="guild"?"port":"guild");
     };
-    let active,page,near,nearEvent,facility,cache,receipt,resume;
+    let active,page,near,nearEvent,facility,cache,receipt,resume,landing;
+    const lift=by("reach-lift"),reach=s.reach;
+    function ride(to){
+      clear();
+      if(!reach.transfer(to.k))return;
+      game.news(to.name);
+    }
+    function useLanding(){
+      if(reach.lab){reach.toggle();return;}
+      const choices=reach.choices();
+      if(choices.length===1){ride(choices[0]);return;}
+      if(!choices.length||!lift||lift.open)return;
+      by("reach-title").textContent=reach.pad().group;
+      const rows=choices.sort((a,b)=>b.y-a.y).map(to=>{
+        const button=document.createElement("button"),floor=document.createElement("span");
+        floor.textContent=(to.k+1)+"F";
+        button.append(floor,to.name);
+        button.onclick=()=>{ride(to);lift.close();};
+        return button;
+      });
+      lift.querySelector("div").replaceChildren(...rows);
+      lift.querySelector("header button").onclick=()=>lift.close();
+      lift.onclick=e=>{if(e.target===lift)lift.close();};
+      const release=pause();
+      lift.addEventListener("close",release,{once:true});
+      lift.showModal();
+    }
     let waitingId="",afterReward=0,quietUntil=0;
     const portrait=by("line-art"),speakerName=by("speaker-name"),speech=by("speech");
     const portraits=new Map();
@@ -107,6 +133,7 @@ globalThis.CoastStoryView=(()=>{
     }
     talk.onclick=()=>{
       if(s.aim||!s.running||s.travel||talk.hidden)return;
+      if(landing){useLanding();return;}
       if(facility&&s.running&&facility===s.court?.room){
         clear();
         if(view.useFacility(s))supplies?.operate(facility);
@@ -125,7 +152,7 @@ globalThis.CoastStoryView=(()=>{
     let advice=null;
     function update(enabled,occupied=false){
       advice=null;
-      const visible=enabled&&!active;
+      const visible=enabled&&!active,street=visible&&!reach?.active&&!s.dwelling?.inside;
       quest.hidden=!visible;near=null;nearEvent=null;
       const z=game.zone(),[x,y]=Coast.warps[z];
       const canCrossStation=z==="port"?(!!s.defeated.chime&&game.canTravel("guild")):(!!s.defeated[game.gate]||game.canTravel("port"));
@@ -134,7 +161,7 @@ globalThis.CoastStoryView=(()=>{
       let nearest=4.6;
       roster.forEach((n,i)=>{
         const b=bubbles[i],d=Math.hypot(n.x-p.x,n.z-p.z);
-        b.hidden=!(visible&&d<15&&(n!==clerk||supplies.visible(s,n)));
+        b.hidden=!(street&&d<15&&(n!==clerk||supplies.visible(s,n)));
         if(b.hidden)return;
         if(view.visiblePin?.(n)===false){b.hidden=true;return;}
         if(d<nearest&&(n!==clerk||supplies.canTalk())){nearest=d;near=n;}
@@ -146,7 +173,7 @@ globalThis.CoastStoryView=(()=>{
       for(const ev of Coast.worldEvents||[]){
         const st=game.worldEventStatus?.(ev.id);
         const d=ev.home===z?Math.hypot(ev.x-p.x,ev.z-p.z):Infinity;
-        if(!visible||!st||st.hidden||d>=15||view.visiblePin?.(ev)===false){
+        if(!street||!st||st.hidden||d>=15||view.visiblePin?.(ev)===false){
           const existing=eventBubbles.get(ev.id);
           if(existing)existing.hidden=true;
           continue;
@@ -157,12 +184,17 @@ globalThis.CoastStoryView=(()=>{
         b.classList.toggle("known",!!st.done);
         if(d<nearest&&!game.inCombat?.()){nearest=d;nearEvent=ev;near=null;}
       }
-      facility=visible&&s.running&&!s.aim&&!s.travel&&view.facilityLabel?s.court?.room:null;
-      cache=visible&&!facility?supplies?.nearby():null;
-      receipt=visible&&!facility&&!cache&&supplies?.canRead();
+      const pad=visible&&!s.travel&&reach?.pad();
+      landing=pad?(pad.group==="校门"?(pad.k<0?"登上"+Coast.reaches.campus.name:"返回三陆大集市"):"选择楼层 · "+pad.group):
+        visible&&!s.travel&&reach?.lab?(reach.loaded?"取下砝码":"放上砝码"):"";
+      facility=street&&s.running&&!s.aim&&!s.travel&&view.facilityLabel?s.court?.room:null;
+      cache=street&&!facility?supplies?.nearby():null;
+      receipt=street&&!facility&&!cache&&supplies?.canRead();
       if(visible&&supplies&&!document.body.classList.contains("court-focus"))supplies.afterFocus();
-      talk.hidden=(!near&&!nearEvent&&!facility&&!cache&&!receipt)||!!s.aim;
-      if(facility){
+      talk.hidden=(!near&&!nearEvent&&!facility&&!cache&&!receipt&&!landing)||!!s.aim;
+      if(landing){
+        if(talk.textContent!==landing)talk.textContent=landing;
+      }else if(facility){
         const label=view.facilityLabel(facility);
         if(talk.textContent!==label)talk.textContent=label;
       }else if(receipt){
@@ -179,6 +211,15 @@ globalThis.CoastStoryView=(()=>{
         if(talk.textContent!==label)talk.textContent=label;
       }
       if(!visible){quietUntil=s.time+1.2;return;}
+      if(reach?.active||s.dwelling?.inside){
+        const room=s.dwelling?.current;
+        const title=room?room.district:reach.plot.name,goal=room?room.layout.name:reach.location();
+        if(quest.firstChild.textContent!==title)quest.firstChild.textContent=title;
+        if(quest.lastChild.textContent!==goal)quest.lastChild.textContent=goal;
+        if(!room&&(s.guide||s.goalId))game.setObjective(null);
+        quietUntil=s.time+1.2;
+        return;
+      }
       const errand=supplies?.objective(),route=errand||task(game);
       const [title,goal,id]=route;
       if(quest.firstChild.textContent!==title||quest.lastChild.textContent!==goal){
@@ -205,7 +246,7 @@ globalThis.CoastStoryView=(()=>{
       }
       if(s.time>=afterReward&&s.time>=quietUntil)start(q);
     }
-    return {update,advance,talk:()=>(nearEvent||near||facility||cache||receipt)&&talk.click(),
+    return {update,advance,talk:()=>(landing||nearEvent||near||facility||cache||receipt)&&talk.click(),
       get active(){return !!active;},get advice(){return active?null:advice;}};
   }
   function passage(T,scene,scans){

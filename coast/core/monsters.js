@@ -16,7 +16,7 @@ function createCoastMonsters({
   }
   function hurt(rawPower,volley,source) {
     // Several rays and the ground stamp belong to one heavy cast.
-    if(incapacitated()||volley?.spent||volley?.evaded)return;
+    if(incapacitated()||state.reach?.isolated||state.dwelling?.inside||volley?.spent||volley?.evaded)return;
     if(p.roll>0){
       // Dodging one contact also clears the other rays of this warning.
       // Only actual hits count as spent for the crystal giant's resonance.
@@ -209,7 +209,7 @@ function createCoastMonsters({
       if(near>=0)m.trail.length=near;
       m.trail.push({x:m.x,z:m.z});
     }
-    const within=!incapacitated()&&d<=f.chaseDistance&&dist(site,p)<=f.homeDistance;
+    const within=!incapacitated()&&!state.reach?.isolated&&!state.dwelling?.inside&&d<=f.chaseDistance&&dist(site,p)<=f.homeDistance;
     if(m.aggressive&&!within)disengage(m);
     // Shared rewards never transfer threat. Each member must see the hero or be hit.
     if(!m.aggressive&&within&&d<=site.notice&&inSight(m)){

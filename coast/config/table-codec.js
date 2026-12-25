@@ -468,7 +468,13 @@ function makeCoastTables(){
     if(!store)return false;
     const stamp=prefix+"tables-hash",hash=globalThis.GrandeData.hash;
     try{
-      if(!hash||store.getItem(stamp)!==hash){
+      const prior=store.getItem(stamp);
+      // These two releases differ only in the college's display name.
+      // Preserve GM overrides for that exact transition, not later balance edits.
+      if(prior==="43f6a4bd88397e5d7a17d605a24b058bd40774073eb7969b21bedab161a7cace"&&
+        hash==="ddb07525af72a2bd95c63a132076093496e5f54c5c495398b2a57250cdc83072"){
+        store.setItem(stamp,hash);
+      }else if(!hash||prior!==hash){
         for(const k of ["spells","balance","gm"])store.removeItem(prefix+k);
         if(hash)store.setItem(stamp,hash);
       }

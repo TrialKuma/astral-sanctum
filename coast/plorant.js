@@ -6,12 +6,13 @@ globalThis.GrandeRegion = (() => {
   const {abs,atan2,cos,sin,PI,hypot,min,max,round,floor}=Math;
   const [x0,z0]=globalThis.GrandeWorld?.origins.plorant||[680,350],rx=210,rz=180,tau=2*PI,gate="pl-giant";
   const camp=[151,-62],star=[-101,-83],square=[0,-8],pit=[49,93],core=[-122,101];
+  const college="博洛伦特纳大学院";
   const waypoints=[
-    ["pl-east","东境紫雾街",155,-65],["pl-bazaar","三陆大集市",22,9],["pl-college","特纳学院",-126,-72],
+    ["pl-east","东境紫雾街",155,-65],["pl-bazaar","三陆大集市",22,9],["pl-college",college,-126,-72],
     ["pl-mine","浅层矿口",...pit],["pl-altar","核心祭坛",-101,110]
   ].map(([id,name,x,z],i)=>({id,name,x,z,camp:i===0}));
   const forges=[{id:"pl-forge",name:"星盘切晶台",x:14, z:10}];
-  const places=[["东境紫雾街区",142,-72],["三陆魔导大集市",...square],["博洛伦特纳学院",...star],
+  const places=[["东境紫雾街区",142,-72],["三陆魔导大集市",...square],[college,...star],
     ["观星长廊",-57,-62],["采掘斜井",8,66],["浅层矿口",47,105],["魔晶菌溶洞",-49,107],["深层核心",...core]];
   const portrait="./coast/assets/haart-portrait.webp";
   const npcs=[
@@ -188,6 +189,9 @@ globalThis.GrandeRegion = (() => {
       elitePoints.push(hunt);
       hunt.name=rank+"·"+hunt.name;hunt.elite=true;hunt.amount=0;
       if(["pl-108","pl-137","pl-157"].includes(hunt.id))hunt.eliteReward="metal";
+      else if(hunt.id==="pl-256"||hunt.id==="pl-113")hunt.coreSlot=0;
+      else if(hunt.id==="pl-215")hunt.coreSlot=1;
+      else if(hunt.id==="pl-105")hunt.coreSlot=2;
       hunt.size*=1.23;hunt.labelHeight*=1.23;
       hunt.hp=round(1.46*hunt.hp);hunt.poise+=12;hunt.power+=1;
     }
@@ -258,6 +262,9 @@ globalThis.GrandeRegion = (() => {
   function addWall(lot,b=lot){
     envelopes.push(lot);
     obstacles.push(b);
+    indexWall(b);
+  }
+  function indexWall(b){
     const r=hypot(b.w,b.d);
     for(let i=floor((b.x-r)/16);i<=floor((b.x+r)/16);i++)
       for(let j=floor((b.z-r)/16);j<=floor((b.z+r)/16);j++){
@@ -281,11 +288,11 @@ globalThis.GrandeRegion = (() => {
       }
     return true;
   }
-  function canPlace(b,pad=0){
+  function canPlace(b,pad=0,except=null){
     const {x,z}=b,r=hypot(b.w,b.d)+pad;
     if(outside(abs(x)+r,abs(z)+r)||hypot(x-core[0],z-core[1])<17+r)return false;
     if(safe.some(([u,v])=>hypot(x-u,z-v)<r+3.5))return false;
-    for(const o of envelopes)if(cuts(o,x,z,x,z,r*.88+.35))return false;
+    for(const o of envelopes)if(o!==except&&cuts(o,x,z,x,z,r*.88+.35))return false;
     for(const q of reserved){
       if(abs(q.x-x)>abs(q.dx)+r+q.r||abs(q.z-z)>abs(q.dz)+r+q.r)continue;
       if(cuts(b,q.x,q.z,q.x+q.dx,q.z+q.dz,q.r+pad))return false;
@@ -411,7 +418,7 @@ globalThis.GrandeRegion = (() => {
       const h=(university?5.8:4.1)+1.8*random();
       building("house",X,Z,w,d,h,a,w*.67);
       const x1=X+d*.35*u+w*.33*v,z1=Z+d*.35*v-w*.33*u;
-      if(!university)lot("cluster",x1,z1,1.81,2.4,1.85,a,{y:foundation(X,Z,w,d,a).hi+h-.4,variant:1});
+      if(!university)lot("cluster",x1,z1,1.81,2.4,1.85,a,{y:foundation(X,Z,w,d,a).hi+h-.4,variant:1,roofTrim:true});
     }
   }
   for(const {x,z,a,k} of rows){
@@ -423,6 +430,7 @@ globalThis.GrandeRegion = (() => {
     if(uni&&random()<.47)prop("rail",X,Z,5.4,1.66,.8,a);
   }
   // Storeys and colonnades beyond the lanes provide the silhouette at wide zoom.
+  const detached=new Set();
   for(let i=0;i<1620;i++){
     const x=random()*426-213,z=random()*360-180,a=random()*tau;
     if(outside(x,z))continue;
@@ -436,6 +444,7 @@ globalThis.GrandeRegion = (() => {
       const shop=globalThis.GrandeWorld&&x>155&&x<178&&abs(z+88)<11;
       const front=shop?atan2(-1,23)+(z>-88?PI:0):a;
       building("house",x,z,w,w*.72,w*.51,a,w*.66,front);
+      if(!shop)detached.add(lots.at(-2));
     }
   }
   for(let i=0;i<118;i++){
@@ -480,6 +489,33 @@ globalThis.GrandeRegion = (() => {
   for(const [x,z,a] of [[-122,122,3.142],[-141.73,93.82,7.505],[-139.2,113.05,8.465]]){
     prop("pillar",x,z,5,9.8,5,a);
   }
+  // Leave the middle of each stoop clear. Move an obstructing lantern and
+  // its collider together, without re-rolling the neighbouring market lots.
+  const homes=lots.filter(a=>a.kind==="house");
+  const stops=Object.values(globalThis.GrandeRoutes?.plorant||{}).map(row=>row.at).filter(Boolean);
+  const atDoor=(home,x,z)=>{
+    const dx=x-home.x,dz=z-home.z,c=cos(home.yaw),s=sin(home.yaw);
+    const side=dx*c-dz*s,forward=dx*s+dz*c-home.d*.5;
+    return abs(side)<home.w*.145+.75&&forward>-.3&&forward<3.6;
+  };
+  for(const a of lots){
+    if(a.kind!=="lamp")continue;
+    const house=homes.find(b=>atDoor(b,a.x,a.z));
+    if(!house)continue;
+    const wall=obstacles.find(o=>o.x===a.x&&o.z===a.z);
+    const c=cos(house.yaw),s=sin(house.yaw);
+    shift:for(const step of [1.58,2.35,1.11,3.2])for(const sign of [-1,1]){
+      const u=sign*house.w*.36,v=house.d*.5+step;
+      const x=house.x+u*c+v*s,z=house.z-u*s+v*c;
+      if(stops.some(([X,Z])=>hypot(x-X,z-Z)<2.1))continue;
+      if(!canPlace(rect(x,z,a.w,a.d,a.yaw),0,wall)||homes.some(b=>atDoor(b,x,z)))continue;
+      Object.assign(a,{x,z,y:foundation(x,z,a.w,a.d,a.yaw).lo});
+      Object.assign(wall,{x,z});
+      break shift;
+    }
+  }
+  sectors.clear();
+  obstacles.forEach(indexWall);
   // Crystals colonise the lower stem of the guide lamps outside the ward.
   for(const lamp of lots.slice()){
     if(lamp.kind!=="lamp"||terrace(lamp.x,lamp.z)>.54)continue;
@@ -502,6 +538,73 @@ globalThis.GrandeRegion = (() => {
     const yaw=a+PI/2+.25-k;
     addWall(root,rect(X,Z,w*.23,w*.21,yaw));blossoms.push([X,Z]);
     lot("jacaranda",X,Z,w,h,w*.88,yaw,{y:height(X,Z)-.18,variant:k<.37?3:0});
+  }
+  // Face the longer approach. The back lots were reserved as squares, so
+  // a house between two walls can also turn sideways within its reservation.
+  for(const a of homes){
+    const s=sin(a.yaw),c=cos(a.yaw);
+    const clearance=(s,c,except)=>{
+      for(let d=.5;d<=5.5;d+=.25){
+        const v=a.d*.5+d;
+        for(const u of [0,-.55,.55]){
+          const x=a.x+s*v+c*u,z=a.z+c*v-s*u;
+          if(outside(x,z)||sectors.get(sector(x,z))?.some(b=>b!==except&&cuts(b,x,z,x,z)))return d;
+        }
+      }
+      return 6;
+    };
+    const front=clearance(s,c);
+    if(front===6)continue;
+    const back=clearance(-s,-c);
+    if(detached.has(a)&&max(front,back)<5){
+      const wall=obstacles.find(o=>o.x===a.x&&o.z===a.z);
+      if(wall&&canPlace(rect(a.x,a.z,a.w*.95,a.d*.95,a.yaw+PI/2),0,wall)){
+        const right=clearance(c,-s,wall),left=clearance(-c,s,wall);
+        if(max(right,left)>max(front,back)+.5){
+          a.yaw+=right>=left?PI/2:-PI/2;
+          wall.c=cos(a.yaw);wall.s=sin(a.yaw);
+          lots[lots.indexOf(a)+1].yaw=a.yaw;
+          continue;
+        }
+      }
+    }
+    if(back>front+.5){
+      a.yaw+=PI;
+      const i=lots.indexOf(a),trim=lots[i+2];
+      lots[i+1].yaw=a.yaw;
+      if(trim?.roofTrim){
+        trim.x=2*a.x-trim.x;trim.z=2*a.z-trim.z;trim.yaw=a.yaw;
+      }
+    }
+  }
+  // A level floor follows the door sill, not the highest point on the
+  // hillside. Grade only the high side beneath the slab, with a shoulder
+  // wide enough for the coarse terrain triangles at the edge of the wall.
+  const grading=new Map();
+  for(const a of homes){
+    const c=cos(a.yaw),s=sin(a.yaw),w=a.w*.5,d=a.d*.5;
+    const sill=u=>height(a.x+u*c+d*s,a.z-u*s+d*c);
+    a.sill=max(sill(0)+.16,sill(w*.29)+.05,sill(-w*.29)+.05);
+    const size=hypot(w,d)+3.9;
+    const patch={x:a.x,z:a.z,w,d,c,s,y:a.sill-.11};
+    for(let i=floor((a.x-size)/16);i<=floor((a.x+size)/16);i++)
+      for(let j=floor((a.z-size)/16);j<=floor((a.z+size)/16);j++){
+        const key=i*64+j;
+        if(!grading.has(key))grading.set(key,[]);
+        grading.get(key).push(patch);
+      }
+  }
+  function streetHeight(x,z){
+    let y=height(x,z);
+    const patches=grading.get(sector(x,z));
+    if(!patches)return y;
+    for(const b of patches){
+      if(y<=b.y)continue;
+      const dx=x-b.x,dz=z-b.z;
+      const edge=max(abs(dx*b.c-dz*b.s)-b.w,abs(dx*b.s+dz*b.c)-b.d);
+      if(edge<2.65)y=b.y+(y-b.y)*smooth(.72,2.65,edge);
+    }
+    return y;
   }
   // A local visibility graph only runs when line of sight is lost. The token
   // avoids recomputing a chase route for every frame behind the same facade.
@@ -863,7 +966,7 @@ globalThis.GrandeRegion = (() => {
     text:"东境的孢子雾遮住了街灯。穿过三陆集市，跟随矿车的灯火走入辉光溶洞。",
     portraitWidth:22,portraitMinHeight:36,landscapeMinHeight:25.5,
     x:x0,z:z0,rx,rz,portrait,camp,trails,gate,sites,waypoints,forges,npcs,events,places,encounters,
-    height,terrace,depth,obstacles,contains:(x,z)=>!outside(x,z),blocked,clear,waypoint,lots,combat
+    height:streetHeight,terrace,depth,obstacles,contains:(x,z)=>!outside(x,z),blocked,clear,waypoint,lots,combat
   };
 })();
 globalThis.GrandeWorld?.register(globalThis.GrandeRegion);

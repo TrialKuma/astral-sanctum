@@ -234,7 +234,56 @@ function makeMiniChart(){
     }
     g.restore();
   }
-  function refresh(x,z,level){
+  // Project the same rotated floors the character walks on. The campus
+  // shares a footprint with the market, but not its street map.
+  function reachPlan(x,z,reach){
+    for(const site of Coast.reaches?.plots||[]){
+      if(Math.abs(site.x-x)>half+site.radius||Math.abs(site.z-z)>half+site.radius)continue;
+      const P=site.plan,on=reach?.plot===site;
+      const h=on?reach.level:site.campus?-44.36:0;
+      const y=h<0?h< -38?-44.36:-32.6:Math.round(h/P.H)*P.H;
+      g.save();g.translate(site.x,site.z);g.rotate(-site.rot);
+      if(site.campus&&on){
+        g.fillStyle="#112631";
+        const q=site.local(x,z),side=half*1.6;
+        g.fillRect(q.x-side,q.z-side,side*2,side*2);
+      }
+      for(const slab of P.slabs){
+        if(Math.abs(slab.y-y)>.05&&!(site.campus&&slab.type==="old"&&y< -38))continue;
+        g.fillStyle=slab.type==="pier"||slab.type==="deck"?"#947c5d":"#796c55";
+        g.fillRect(slab.x1,slab.z1,slab.x2-slab.x1,slab.z2-slab.z1);
+      }
+      g.fillStyle="#956f50";
+      if(!P.campus)for(const r of P.rooms)if(Math.abs(y-r.y)<.05)g.fillRect(r.l,r.a,r.r-r.l,r.b-r.a);
+      g.fillStyle="#ecd2a4";
+      for(const b of P.blocks){
+        if(Math.abs(b.y-y)>.05||!["wall","pillar","rail"].includes(b.kind))continue;
+        const w=Math.max(b.w,.52),d=Math.max(b.d,.52);
+        g.fillRect(b.x-w/2,b.z-d/2,w,d);
+      }
+      for(const a of P.stairs){
+        if(y<a.y-.01&&!(a.y<0&&y< -38)||y>a.y+a.h+.01)continue;
+        const lo=Math.min(a.z0,a.z1),len=Math.abs(a.z0-a.z1);
+        if(a.cross){g.save();g.transform(0,1,1,0,0,0)}
+        g.fillStyle="#4d4137";g.fillRect(a.x-a.w/2,lo,a.w,len);
+        g.fillStyle="#ffcf7f";
+        for(let t=.62;t<len;t+=1.7)g.fillRect(a.x-a.w/2,lo+t,a.w,.75);
+        if(a.cross)g.restore();
+      }
+      g.fillStyle="#8ff7df";
+      for(const d of P.doors)if(Math.abs(d.y-y)<.05){
+        const w=d.side?1.55:d.w,h=d.side?d.w:1.55;
+        g.fillRect(d.x-w/2,d.z-h/2,w,h);
+      }
+      for(const pad of P.pads)if(Math.abs(pad.y-y)<.05){
+        g.beginPath();g.arc(pad.x,pad.z,2.1,0,2*Math.PI);
+        g.fillStyle="#162c38";g.fill();g.lineWidth=.54;g.strokeStyle="#fee19b";g.stroke();
+        g.fillStyle="#7ffff4";g.fillRect(pad.x-.77,pad.z-.77,1.54,1.54);
+      }
+      g.restore();
+    }
+  }
+  function refresh(x,z,level,reach){
     g.setTransform(scale,0,0,scale,(half-x)*scale,(half-z)*scale);
     g.lineCap=g.lineJoin="round";
     g.fillStyle=water;g.fillRect(x-half,z-half,2*half,2*half);
@@ -251,6 +300,7 @@ function makeMiniChart(){
       paintLine(b.points,b.width+1,ink);paintLine(b.points,b.width,road);
     }
     courtPlan(x,z,level);
+    reachPlan(x,z,reach);
   }
   return {tile,half,refresh};
 }
@@ -260,7 +310,7 @@ function makeMiniChart(){
 function makeMinimap(canvas,view){
   const c=canvas.getContext("2d",{alpha:false}),size=112,half=size/2;
   const chart=makeMiniChart(),radius=38,unit=52/radius;
-  let lastYaw,lastFloor;
+  let lastYaw,lastFloor,lastHall;
   const ink="#0b1c29",gold="#ffda74",light="#fff2c9",tau=Math.PI*2;
   let last=-Infinity,x=Infinity,z=Infinity,owner,heads=[],px,pz,dx,dz,tracking;
   function circle(a,b,d,fill,line,width=1){
@@ -300,13 +350,14 @@ function makeMinimap(canvas,view){
   function draw(game,now,bend){
     const s=game.state,p=s.player,goal=s.guide;
     const elapsed=now-last,yaw=view.yaw,level=s.court?.active?Math.round(s.court.level/MeridianCourt.plan.H):0;
-    if(yaw===lastYaw&&level===lastFloor&&s===owner&&tracking===goal&&elapsed<160){
+    const r=s.reach,hall=r?.active?r.plot.id+":"+Math.round(r.level/r.plot.H):null;
+    if(yaw===lastYaw&&lastHall===hall&&level===lastFloor&&s===owner&&tracking===goal&&elapsed<160){
       if(elapsed<32||px===p.x&&pz===p.z&&dx===p.dirX&&dz===p.dirZ)return;
     }
     lastYaw=yaw;last=now;px=p.x;pz=p.z;dx=p.dirX;dz=p.dirZ;tracking=goal;
-    if(owner!==s||level!==lastFloor||Math.abs(px-x)>chart.half-radius-2||Math.abs(pz-z)>chart.half-radius-2){
+    if(owner!==s||level!==lastFloor||lastHall!==hall||Math.abs(px-x)>chart.half-radius-2||Math.abs(pz-z)>chart.half-radius-2){
       x=Math.round(px);z=Math.round(pz);owner=s;
-      lastFloor=level;chart.refresh(x,z,level);
+      lastFloor=level;lastHall=hall;chart.refresh(x,z,level,r);
       // Only heads are indexed. If the leader falls, follow a living packmate.
       heads=s.mobs.filter(m=>!m.member&&Math.abs(m.x-x)<110&&Math.abs(m.z-z)<110);
     }
@@ -333,12 +384,12 @@ function makeMinimap(canvas,view){
         CoastMapPoints.paint(c,0,0,tier,.62,m.site.hazard);c.restore();
       }else CoastMapPoints.paint(c,a,b,tier,.58);
     }
-    for(const n of Prologue.npcs){
+    if(!r?.active)for(const n of Prologue.npcs){
       const a=(n.x-px)*unit,b=(n.z-pz)*unit;
       if(near(a,b)&&n!==goal)circle(a,b,2.8,"#fff3cf",ink,1.35);
     }
     // Nearby discoveries only. No permanent pins or full-map checklist.
-    if(game.supplies){
+    if(game.supplies&&!r?.active){
       const {clerk,chests,visible}=game.supplies;
       if(clerk&&visible(s,clerk)&&near((clerk.x-px)*unit,(clerk.z-pz)*unit))
         circle((clerk.x-px)*unit,(clerk.z-pz)*unit,2.8,"#fff3cf",ink,1.35);
@@ -351,12 +402,12 @@ function makeMinimap(canvas,view){
         c.restore();
       }
     }
-    for(const w of Coast.waypoints){
+    if(!r?.active)for(const w of Coast.waypoints){
       const a=(w.x-px)*unit,b=(w.z-pz)*unit;
       if(!near(a,b))continue;
       jewel(a,b,4.6,s.beacons[w.id]?"#68ffeb":"#acbfc5");
     }
-    for(const ev of Coast.worldEvents||[]){
+    if(!r?.active)for(const ev of Coast.worldEvents||[]){
       const done=!!s.worldEvents?.[ev.id];
       if(ev.kind==="adventure"&&done)continue;
       const a=(ev.x-px)*unit,b=(ev.z-pz)*unit;

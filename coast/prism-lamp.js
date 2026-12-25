@@ -38,14 +38,9 @@ window.GrandePrismLamp=(()=>{
   // emitting panes, leaving violet reserved for collectible sources.
   function amber(roof){
     const mat=prototype.material.clone();
-    mat.emissiveIntensity=.86;
+    mat.emissiveIntensity=.86;mat.alphaToCoverage=roof.alphaToCoverage;
     mat.onBeforeCompile=shader=>{
       roof.onBeforeCompile(shader);
-      // Poles need a narrower cutout than a wall when crossing the hero.
-      shader.vertexShader=shader.vertexShader.replace("#include <worldpos_vertex>",`
-        clearance.xy*=vec2(2.65,1.46);
-        #include <worldpos_vertex>
-      `);
       shader.fragmentShader=shader.fragmentShader.replace("#include <emissivemap_fragment>",`
         #include <emissivemap_fragment>
         float lampLight=max(totalEmissiveRadiance.b,totalEmissiveRadiance.r);

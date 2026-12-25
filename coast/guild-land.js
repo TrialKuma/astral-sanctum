@@ -371,11 +371,13 @@ function makeGuildLand(T,world,plan,api){
       #include <normal_fragment_maps>
       normal=normalize(normal+mat3(viewMatrix)*vec3(relief.x,0.,relief.y));
     `);
+    api.room?.clip(shader);
   };
 
   // A mitered pair of pavement edges follows each street. The short ashlar
   // courses stop at crossings and squares, including oblique carriageways.
   const edging=[],verges=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.91});
+  if(api.room)verges.onBeforeCompile=api.room.clip;
   const masonryColours=["#cfb696","#dabf95","#bca88f","#c4a788","#ecce99","#927e67","#795e48","#46413e","#ddc295"]
     .map(s=>new T.Color(s));
   function edge(a,b,nx,nz,type){

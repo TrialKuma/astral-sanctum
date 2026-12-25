@@ -24,7 +24,7 @@ const GuildKit=(()=>{
     bar:["roof","entry","lower","upper","sign","balcony","canopy","dormer"]
   };
   const all=[...Object.keys(parts),"interior","arbor","cypress","elm","outcrop","grove","pines","crag"];
-  function layout(kind,w,h,d,variant=0){
+  function layout(kind,w,h,d,variant=0,entry,home){
     const result=[];
     function put(id,x,y,z,width,height,depth,yaw=0,tint=0xffffff,detail=false){
       result.push({id,x,y,z,w:width,h:height,d:depth,yaw,tint,detail});
@@ -163,13 +163,37 @@ const GuildKit=(()=>{
     }else if(kind==="timber"){
       const floors=h>8.84,roof=floors?h*.626:h*.504;
       const eaves=roof+h*.053;
-      walls("lower",w,d,0,floors?eaves*.503:eaves,2,2,{front:variant%2?["cottage"]:[null,"cottage"]});
+      const left=entry?entry.left:variant%2;
+      walls("lower",w,d,0,floors?eaves*.503:eaves,2,2,{front:left?["cottage"]:[null,"cottage"]});
+      if(entry?.rear){
+        // Where a stair rail occupies the whole frontage, exchange two
+        // opposite lower bays. The roof, dormers and lot stay in place.
+        const front=result.find(o=>o.id==="cottage");
+        const back=result.find(o=>o.z===-front.z&&o.x===-front.x);
+        front.id="lower";back.id="cottage";
+      }
       if(floors)walls("upper",w+.22,d+.22,eaves*.49,eaves*.513,2,2);
       put(variant%5<3?"clay":"roof",0,roof,0,w+.87,h-roof,d+1.09,0,wash);
       if(variant%3===0||!floors)put("dormer",w*(variant%2?-.151:.181),eaves-.05,d*.36,2.93,2.68,3.53);
       if(variant%5===1||variant%5===4)put("hearth",-w*.269,h*.656,-d*.218,1.69,h*.444,1.54);
     }else{
       put(kind==="cart"?"wagon":kind==="stall"?"booth":kind,0,0,0,w,h,d);
+    }
+    if(home){
+      // The slope can swallow most of a foundation. Preserve headroom
+      // above the opening without lifting the rest of the first storey.
+      const gate=result.find(o=>o.id===home.face.id);
+      const top=home.base-home.roofline.base+2.72;
+      for(const obj of result){
+        if(kind==="inn"&&(obj.id==="canopy"||obj.id==="balcony"))
+          obj.y+=Math.max(0,top-h*.208);
+        if(kind==="merchant"&&obj.id==="balcony")obj.y=Math.max(obj.y,top);
+        if(obj.id==="upper"&&gate&&obj.yaw===gate.yaw&&Math.abs(obj.x-gate.x)<obj.w*.5&&obj.y<top){
+          obj.h-=top-obj.y;
+          obj.y=top;
+          gate.h=Math.max(gate.h,top+.08);
+        }
+      }
     }
     return result;
   }
@@ -181,18 +205,23 @@ const GuildKit=(()=>{
 
   // Instance by component across the district, including repeated wall bays.
   // A house has a single visibility decision so its pieces change together.
-  function batches(T,root,model){
+  function batches(T,root,model,homes){
     const byPart=new Map(),lots=[],pose=new T.Object3D(),local=new T.Object3D();
+    const portals=homes&&globalThis.GuildHomes?.view(T,root,model,homes);
     let pending=true,lastAtlas=false;
     const rotation=new T.Matrix4(),rotated=new T.Matrix4();
     const scanBox=new T.Box3(new T.Vector3(-.5,0,-.5),new T.Vector3(.5,1,.5));
     const partBox=new T.Box3();
-    function add(id,x,z,w,h,d,yaw,y,tint=0xffffff,roll=0,variant=0){
-      const lot={x,z,r:Math.hypot(w,d)*.5+2,h,id,bounds:new T.Box3()};
+    function add(id,x,z,w,h,d,yaw,y,tint=0xffffff,roll=0,variant=0,home){
+      const lot={x,z,r:Math.hypot(w,d)*.5+2,h,id,bounds:new T.Box3(),home,tint};
+      // Covered wagons and booths can take up most of a shop cutaway
+      // when parked directly in front of the visitor's side of the roof.
+      if(homes&&(id==="cart"||id==="stall"))
+        lot.prop={x:x+Grande.guildX,z,c:Math.cos(yaw),s:Math.sin(yaw),w:w*.5,d:d*.5,base:y,h};
       lots.push(lot);pending=true;
       pose.position.set(x,y,z);pose.rotation.set(0,yaw,roll,"YXZ");pose.updateMatrix();
       const wash=new T.Color(tint);
-      for(const obj of layout(id,w,h,d,variant)){
+      for(const obj of layout(id,w,h,d,variant,home?.entry,home)){
         if(!byPart.has(obj.id))byPart.set(obj.id,{id:obj.id,parts:[],last:[]});
         local.position.set(obj.x,obj.y,obj.z);local.rotation.set(0,obj.yaw,0);
         local.scale.set(obj.w,obj.h,obj.d);local.updateMatrix();
@@ -210,10 +239,17 @@ const GuildKit=(()=>{
     }
     function update(x,z,hx,hz,atlas,inside=false,time=0,inFrame){
       let refresh=pending||atlas!==lastAtlas;
+      const inShop=!atlas&&homes?.cutRoom?.()?.region==="guild";
       for(const p of lots){
         const dx=p.x-x,dz=p.z-z;
-        const visible=!(p.id==="bar"&&inside)&&Math.abs(dx)<hx+p.r+6&&Math.abs(dz)<hz+p.r+Math.max(8,p.h)
+        let visible=!(p.id==="bar"&&inside)&&Math.abs(dx)<hx+p.r+6&&Math.abs(dz)<hz+p.r+Math.max(8,p.h)
           &&(atlas||!inFrame||inFrame(p.bounds));
+        if(visible&&inShop&&p.prop&&homes.hidesProp(p.prop))visible=false;
+        if(p.home&&portals&&(visible||p.kit?.group.visible)){
+          const face=portals(p,x,z,visible&&!atlas);
+          if(face.hide)visible=false;
+          if(p.gate!==face.replace){p.gate=face.replace;refresh=true;}
+        }
         if(p.visible!==visible){p.visible=visible;refresh=true;}
       }
       pending=false;lastAtlas=atlas;
@@ -222,7 +258,7 @@ const GuildKit=(()=>{
         if(!refresh&&!spin)continue;
         let mesh=b.mesh,count=0,dirty=false;
         for(const p of b.parts){
-          if(!p.lot.visible||atlas&&p.hidden)continue;
+          if(!p.lot.visible||atlas&&p.hidden||p.lot.gate===b.id)continue;
           if(!mesh){
             const source=model(b.id,1,1,1);
             if(!source){pending=true;break;}

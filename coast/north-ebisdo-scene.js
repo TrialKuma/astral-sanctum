@@ -59,7 +59,8 @@
     return g;
   }
   function relief(x,z,h=coast(x,z)){
-    return -3.1+(3.1+r.height(x,z))*smooth(-2.75,1.05,h);
+    const land=-3.1+(3.1+r.height(x,z))*smooth(-2.75,1.05,h);
+    return r.berth?r.berth(x,z,land):land;
   }
   function land({T,world,full,clock,atlas}){
     const material=new T.MeshStandardMaterial({color:"#eefbff",roughness:.74,metalness:.13});
@@ -311,7 +312,11 @@
   // A continuous 142 m sheet wraps around the open harbour, curves past the
   // steps and turns along the eastern headland. UV.y is height above the sea.
   function curtain({T,world,full,clock,atlas,storm}){
-    const coastPath=r.landscape.wallPath;
+    const coastPath=r.landscape.wallPath.slice();
+    // Wrap the tidal sheet behind the outlying market. Keep both mouths
+    // of the cargo streams and the encounter at the far eastern tear.
+    if(r.waterfront)coastPath.splice(4,3,[-164,-119],[-181,-184],[-150,-227],
+      [-83,-243],[-32,-218],[-18,-170],[-15,-144]);
     const arc=new T.CatmullRomCurve3(coastPath.map(([x,z])=>new T.Vector3(x,0,z)));
     const distance=arc.getLength(),n=full?346:224,m=full?78:43;
     // Share the rendered spline with the chase camera. Sampling by metre
@@ -619,9 +624,12 @@
     const rising=new T.Mesh(sprayField(T,full?724:452,1515),mist);
     rising.name="逆流阶地 · 上升水珠";rising.frustumCulled=false;rising.renderOrder=4;world.add(rising);
     const count=falling.geometry.instanceCount;
-    return ({atlas})=>{
-      falling.visible=fog.visible=!atlas;
-      rising.visible=!atlas&&updraft.value>.001;
+    return ({atlas,s})=>{
+      const shelter=s?.dwelling?.current?.region==="north"||
+        s?.reach?.plot?.id==="north-ebisdo"&&s.reach.inside&&
+        (s.reach.level<3*s.reach.plot.H||s.reach.local.z<=2.3);
+      falling.visible=fog.visible=!atlas&&!shelter;
+      rising.visible=!atlas&&!shelter&&updraft.value>.001;
       falling.geometry.instanceCount=floor(count*drizzle.value);
     };
   }
@@ -655,23 +663,6 @@
   }
 
 
-  const foreground=`
-    uniform vec4 neTargets[8];
-    uniform float neAtlas;
-    void clearSight(vec3 viewer){
-      if(neAtlas>.5)return;
-      float aperture=0.;
-      for(int j=0;j<8;j++){
-        vec4 p=neTargets[j];
-        vec2 d=viewer.xy-p.xy*viewer.z/min(-.01,p.z);
-        if(viewer.z>p.z+.22&&p.w>.01){
-          aperture=max(aperture,1.-smoothstep(.61,1.,length(d*vec2(1.,.83))/p.w));
-        }
-      }
-      float screen=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-      if(screen<aperture*.91)discard;
-    }
-  `;
   const illumination=`
     uniform vec4 neLights[10];
     uniform float neTime;
@@ -692,7 +683,7 @@
   `;
   // Material variations all preserve the original baked colour layers. Only
   // bright amber window interiors and turquoise jelly lamps emit light.
-  function cityPaint(o,kind,lamps,targets,{clock,atlas},lane,overhang){
+  function cityPaint(o,kind,lamps,{clock,sight},lane,overhang){
     const mat=o.material.clone();
     const deck=kind==="pier";
     const lantern=["gate","bay","warehouse","stall","wagon","steps"].includes(kind);
@@ -708,9 +699,11 @@
     }
     if(!(lantern||veil||deck))return mat;
     const awning=kind==="stall";
+    if(veil)sight?.prepare(mat);
     mat.customProgramCacheKey=()=>"north-"+[deck,lantern,veil,awning].join("-");
     mat.onBeforeCompile=shader=>{
-      Object.assign(shader.uniforms,{neTime:clock,neLights:lamps,neTargets:targets,neAtlas:atlas});
+      Object.assign(shader.uniforms,{neTime:clock,neLights:lamps});
+      if(veil)sight?.shade(shader,{target:true});
       if(awning){
         shader.fragmentShader=shader.fragmentShader.replace("#include <color_fragment>",`
           #include <color_fragment>
@@ -751,9 +744,8 @@
         `);
       }
       shader.fragmentShader=(deck?illumination:"uniform float neTime;\n")+
-        (veil?foreground:"")+shader.fragmentShader.replace("#include <emissivemap_fragment>",`
+        shader.fragmentShader.replace("#include <emissivemap_fragment>",`
           #include <emissivemap_fragment>
-          ${veil?"clearSight(-vViewPosition);":""}
           ${deck?`
             float drip=sin(neTime*1.17+nePlank.x*2.23+nePlank.z*.94);
             float dx=sin(nePlank.x*1.71+nePlank.z*3.27);
@@ -774,14 +766,18 @@
   function harbour(env){
     const {T,world}=env,lampData=[],batches=new Map();
     const lamps={value:Array.from({length:10},()=>new T.Vector4(0,0,0,0))};
-    const targets={value:Array.from({length:8},()=>new T.Vector4(0,0,0,0))};
     // Bare wood shows through the weathering on the busy quay. Bake the
     // same path distance field as the stone road once, in local metres.
     const wear=new Uint8Array(144*128);
     for(let j=0;j<128;j++)for(let i=0;i<144;i++)wear[j*144+i]=Math.round(255*min(1,roadDistance(i-195.5,j-63.5)/8));
     const lane=new T.DataTexture(wear,144,128,T.RedFormat);
     lane.minFilter=lane.magFilter=T.LinearFilter;lane.needsUpdate=true;
-    const all=decor.map(item=>({...item}));
+    // Keep the survey identity on the two replaceable frontages. The gallery
+    // and hoisted store retain their original, permanently fixed facade.
+    const all=decor.map(item=>{
+      const sy=globalThis.NorthHomes?.heightScale(r,item);
+      return sy?{...item,frontage:item,sy}:{...item};
+    });
     // Place the foot of the asymmetric derrick on its collision rectangle.
     // The hook line is narrower than the baked mesh's simplification tolerance.
     const cranes=all.filter(a=>a.kind==="crane");
@@ -811,11 +807,12 @@
         lampData.push({x:r.x+x+sin(yaw)*offset,z:r.z+z+cos(yaw)*offset,y:y+2.1,hue,dist:0});
       }
     }
-    const turn=new T.Object3D(),centre=new T.Matrix4(),view=new T.Vector3();
+    const turn=new T.Object3D(),centre=new T.Matrix4();
     function transform(item,base,t){
       const {kind,x,y,z,yaw,scale}=item;
       turn.position.set(x,y,z);turn.rotation.set(item.pitch||0,yaw,item.roll||0,"YXZ");
       turn.scale.copy(base.scale).multiplyScalar(scale);
+      if(item.frontage)turn.scale.y=base.scale.y*item.sy;
       if(item.stretch)turn.scale.multiply(new T.Vector3(...item.stretch));
       if(kind==="wheel"){
         // The wheel rotates about the axle at mid-height. Translation is in
@@ -870,17 +867,17 @@
         const a=geometry.index.array;
         for(let i=0;i<a.length;i+=3)[a[i],a[i+1]]=[a[i+1],a[i]];
       }
-      const m=batch.mesh=new T.InstancedMesh(geometry,cityPaint(o,kind,lamps,targets,env,lane,items[0].cargoBridge),batch.items.length);
+      const m=batch.mesh=new T.InstancedMesh(geometry,cityPaint(o,kind,lamps,env,lane,items[0].cargoBridge),batch.items.length);
       m.name="北埃比斯度 · "+kind;
       m.castShadow=kind!=="pier"&&kind!=="sloop";m.receiveShadow=true;
       m.frustumCulled=false;m.instanceMatrix.setUsage(T.DynamicDrawUsage);world.add(m);
       for(const item of batch.items)transform(item,o,0);
     }
-    const around=[];
-    return ({game,s,p,t,camera,inView,atlas})=>{
+    return ({p,t,inView,atlas,homes})=>{
       for(const {mesh,items,original} of batches.values()){
         let count=0;
         for(const item of items)if(atlas||inView(item.x+r.x,item.z+r.z)){
+          if(item.frontage&&homes?.covers(item.frontage))continue;
           if(item.sway)transform(item,original,t);
           mesh.setMatrixAt(count++,item.model);
         }
@@ -888,26 +885,6 @@
         mesh.instanceMatrix.needsUpdate=true;
       }
       if(atlas)return;
-      // Keep the hero and the nearest interactions readable through roofs.
-      around.length=0;
-      for(const m of s.mobs){
-        if(m.dead||!game.available(m))continue;
-        const d=(m.x-p.x)**2+(m.z-p.z)**2;
-        if(d<18*18)around.push({m,d});
-      }
-      for(const npc of r.npcs){
-        const x=npc.x+r.x,z=npc.z+r.z,d=(x-p.x)**2+(z-p.z)**2;
-        if(d<16*16)around.push({m:{x,z},d});
-      }
-      around.sort((a,b)=>a.d-b.d);
-      const street=Math.hypot(camera.position.x-p.x,camera.position.z-p.z)<4.5;
-      for(let i=0;i<targets.value.length;i++){
-        const m=i?around[i-1]?.m:p,target=targets.value[i];
-        if(!m||street){target.w=0;continue;}
-        const offset=m.site?m.site.labelHeight*.46:1.01;
-        view.set(m.x,r.height(m.x-r.x,m.z-r.z)+offset,m.z).applyMatrix4(camera.matrixWorldInverse);
-        target.set(view.x,view.y,view.z,!i?2.54:m.site?.resource?1.35:1.76);
-      }
       for(const lamp of lampData)lamp.dist=(lamp.x-p.x)**2+(lamp.z-p.z)**2;
       lampData.sort((a,b)=>a.dist-b.dist);
       for(let i=0;i<lamps.value.length;i++){
@@ -1149,7 +1126,7 @@
   }
 
 
-  r.mount=function({T,scene,sun,hemi,detail,renderer}){
+  r.mount=function({T,scene,sun,hemi,detail,renderer,sight}){
     const full=detail==="full",world=new T.Group();
     world.name=r.name;world.position.set(r.x,0,r.z);scene.add(world);
     scene.background=new T.Color("#4c97ab");
@@ -1158,7 +1135,7 @@
     sun.color.set("#d4edff");sun.intensity=2;
     const clock={value:0},atlas={value:0},storm={value:0},updraft={value:0},origin={value:new T.Vector3()};
     const drizzle={value:0},traffic={stay:0,phase:0,climb:0,trade:0};
-    const env={T,world,full,clock,atlas,storm,origin,updraft,renderer,drizzle,traffic};
+    const env={T,world,full,clock,atlas,storm,origin,updraft,renderer,drizzle,traffic,sight};
     const tick=[land,ocean,curtain,harbour,mirror,drift,rain,broadside,waterway,lamps,market].map(add=>add(env)).filter(Boolean);
     return {
       update(frame){
@@ -1179,8 +1156,9 @@
         clock.value=t;atlas.value=map?1:0;
         origin.value.copy(focus).sub(world.position);
         const distance=camera.position.distanceTo(focus);
-        fog.near=map?1e5:max(.2,distance-11.4-danger*3.);
-        fog.far=map?2e5:distance+62.3-danger*12.;
+        const gallery=s.reach?.plot?.id==="north-ebisdo"?smooth(0,18,s.reach.level):0;
+        fog.near=map?1e5:max(.2,distance-11.4-danger*3.+gallery*26);
+        fog.far=map?2e5:distance+62.3-danger*12.+gallery*91;
         sun.intensity=2.18-danger*.69;hemi.intensity=1.87-danger*.33;
         for(const draw of tick)draw(frame);
       }

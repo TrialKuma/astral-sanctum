@@ -244,8 +244,8 @@ function makeGuildFrontier(plan) {
   // The only architecture source is the baked asset library. Plantings,
   // props and collisions are independent of the asynchronous model loader.
   function buildings(T,root,api) {
-    const batch=GuildKit.batches(T,root,api.model);
-    blocks.forEach(({id,x,y,z,w,h,d,yaw,roll},j)=>batch.add(id,x,z,w,h,d,yaw,y,0xffffff,roll,j));
+    const batch=GuildKit.batches(T,root,api.model,api.homes);
+    blocks.forEach(({id,x,y,z,w,h,d,yaw,roll},j)=>batch.add(id,x,z,w,h,d,yaw,y,0xffffff,roll,j,api.homes?.lot(blocks[j])));
     return batch.update;
   }
   function build(T,world,api) {

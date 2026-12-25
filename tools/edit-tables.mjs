@@ -57,7 +57,7 @@ function replaceBatch(root,entries,revision){
     for(const f of files)if(existsSync(f.temp))rmSync(f.temp,{force:true});
   }
 }
-export function saveChanges({revision,changes},root=project){
+export function saveChanges({revision,changes},root=project,fromGame=false){
   const current=load(root);
   if(revision!==current.revision)throw conflict();
   if(!Array.isArray(changes)||!changes.length||changes.length>10000)throw Error("请提交有效的单元格改动");
@@ -66,7 +66,10 @@ export function saveChanges({revision,changes},root=project){
   for(const {kind,id,key,value,before} of changes){
     if(![kind,id,key,value,before].every(x=>typeof x==="string")||!CoastSheet.writable(kind,key))throw Error("未知或只读的字段");
     const ref=[kind,id,key].join("/");
-    if(seen.has(ref)||model.row(kind,id)?.[key]!==before)throw conflict();
+    const row=model.row(kind,id);
+    // The game displays canonical values (e.g. 0.5 for a CSV cell of 0.50).
+    // Keep the original text in every untouched cell.
+    if(seen.has(ref)||!row||row[key]!==before&&(!fromGame||CoastSheet.parse(kind,row,key,row[key])!==before))throw conflict();
     seen.add(ref);
   }
   model.update(changes);
@@ -74,7 +77,7 @@ export function saveChanges({revision,changes},root=project){
   const {code,hash}=compileConfig(sources,current.routes);
   const entries=Object.entries(files).map(([k,csv])=>[csvPath(root,k),csv]);
   if(entries.length)replaceBatch(root,[...entries,[runtime(root),code]],revision);
-  return {revision:load(root).revision,hash:hash.slice(0,12)};
+  return {revision:load(root).revision,hash:hash.slice(0,12),...(fromGame?{tableHash:hash}:{})};
 }
 
 const page='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'+
@@ -85,8 +88,8 @@ const page='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'+
   '<script src="/coast/config/table-codec.js"></script><script src="/coast/config/table-sheet.js"></script>'+
   '<script src="/coast/table-grid.js"></script><script src="/start.js"></script></body></html>';
 const assets=new Set(["/coast/config/table-codec.js","/coast/config/table-sheet.js","/coast/table-grid.js","/coast/table-grid.css"]);
-export function editorServer(root=project){
-  const instance="astral-tables-"+digest(root).slice(0,12);
+export function editorServer(root=project,game=null){
+  const instance=(game?"astral-game-":"astral-tables-")+digest(root).slice(0,12);
   const server=createServer(async(req,res)=>{
     const origin="http://"+host+":"+server.address().port;
     const reply=(status,body,type="application/json")=>{
@@ -98,11 +101,21 @@ export function editorServer(root=project){
     try{
       const url=req.url;
       if(req.headers.host!==origin.slice(7)||req.headers.origin&&req.headers.origin!==origin)return reply(403,{error:"仅限本机"});
+      if(req.method==="GET"&&url==="/instance")return reply(200,instance,"text/plain");
+      if(game&&(req.method==="GET"||req.method==="HEAD")){
+        if(url==="/_project/tables.js"){
+          // Capture the revision together with the data at page load. A
+          // later spreadsheet edit must not be overwritten by an old tab.
+          const {sources,routes,revision}=load(root);
+          const {code}=compileConfig(sources,routes);
+          return reply(200,code+"\nglobalThis.CoastProjectTables="+JSON.stringify({revision})+";","text/javascript");
+        }
+        return game(req,res);
+      }
       if(req.method==="GET"){
         if(url==="/")return reply(200,page,"text/html");
         if(url==="/start.js")return reply(200,"CoastGrid.local(document.getElementById('sheet-root'));","text/javascript");
         if(assets.has(url))return reply(200,read(join(project,url)),url.endsWith(".js")?"text/javascript":"text/css");
-        if(url==="/instance")return reply(200,instance,"text/plain");
         if(url==="/tables")return reply(200,snapshot(root));
       }
       if(req.method==="POST"&&url==="/save"){
@@ -113,7 +126,7 @@ export function editorServer(root=project){
           if(size>2*1024*1024)return reply(413,{error:"单次改动过大"});
           chunks.push(chunk);
         }
-        const result=saveChanges(JSON.parse(Buffer.concat(chunks).toString("utf8")),root);
+        const result=saveChanges(JSON.parse(Buffer.concat(chunks).toString("utf8")),root,!!game);
         return reply(200,result);
       }
       reply(404,{error:"未找到"});
@@ -126,12 +139,14 @@ export function editorServer(root=project){
   return server;
 }
 async function start(){
-  const server=editorServer();
   const args=process.argv.slice(2);
-  const port=args.includes("--port")?Number(args[args.indexOf("--port")+1]):43140;
+  const play=args.includes("--play");
+  const serve=play?(await import("./local-game.mjs")).serveGame(project,args.includes("--built")):null;
+  const server=editorServer(project,serve);
+  const port=args.includes("--port")?Number(args[args.indexOf("--port")+1]):play?4812:43140;
   let url="http://"+host+":"+port+"/";
   const open=()=>{
-    console.log("配表工具  "+url+"\n保存会同步游戏配置。关闭本窗口即可停止服务。");
+    console.log((play?"格朗德 · 本机游戏  ":"配表工具  ")+url+"\n关闭本窗口即可停止服务。");
     if(args.includes("--open")&&process.platform==="win32")
       spawn("explorer.exe",[url],{windowsHide:true,detached:true,stdio:"ignore"}).unref();
   };

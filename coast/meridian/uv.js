@@ -201,6 +201,21 @@ function meridianSurfaces(T,craft,collection,light){
   return {panel,patch,joinery,header,seal,hoop,shaft,post,lantern,flag};
 }
 
+// A coastal hall may prefetch its stone and glass at the same time as
+// the guild. A shared promise prevents two readers consuming one packet.
+const meridianSwatchRequests=new WeakMap();
+function meridianSwatches(assets,tier,timeout){
+  let sheets=meridianSwatchRequests.get(assets);
+  if(!sheets){sheets={};meridianSwatchRequests.set(assets,sheets);}
+  const packets=globalThis.MeridianPackets??=Object.create(null);
+  return sheets[tier]??=assets.script("./coast/assets/meridian/swatches-"+tier+".js?v=atelier4",{timeout}).then(()=>{
+    const key="swatches_"+tier,images=packets[key];
+    delete packets[key];
+    if(!images)throw Error("缺少建筑材质 "+tier);
+    return images;
+  }).catch(error=>{delete sheets[tier];throw error});
+}
+
 // Decode the game's compact position / UV / normal layout once per asset.
 // Maps used on fitted surfaces are shared with the instanced furniture.
 async function meridianIllustrations(T,light,annex,platform=CoastPlatform.browser){
@@ -244,7 +259,7 @@ async function meridianIllustrations(T,light,annex,platform=CoastPlatform.browse
 // as their static counterparts. The AO and pigment are stored in linear space.
 async function readMeridianAtelier(T,light,fetchPacket,assets,data,maps){
   const [[finishes,models,spill],swatches]=await Promise.all([
-    fetchPacket("atelier"),fetchPacket("swatches-"+(light?"light":"full"))
+    fetchPacket("atelier"),meridianSwatches(assets,light?"light":"full")
   ]);
   await Promise.all(Object.entries(swatches).map(async([key,image])=>{
     const blob=assets.blob([assets.base64(image)],"image/webp");
