@@ -16,8 +16,8 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
     <path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.5"/>
     <path fill="currentColor" fill-rule="evenodd" d="M4 10h16v12H4zM11 14v4h2v-4z"/></svg>`;
   // Focus the short slot crops on the original painting’s subject.
-  const focusY={N01:13,N02:13,N03:8,N04:15,N05:20,N06:28,N07:41,
-    R01:6,R02:35,R03:13,R04:22,R05:25,R06:23,H01:9,H02:15,H03:24,H04:13};
+  const focusY={N01:13,N02:18,N03:16,N04:15,N05:22,N06:28,N07:28,
+    R01:6,R02:20,R03:13,R04:22,R05:25,R06:22,H01:9,H02:20,H03:22,H04:20,H05:22,H06:18};
   let profile=Grande.hero,name=Grande.title,weapon=Grande.primary;
   let tab,slot,card,lastRoll,focusBefore,toastTimer,learnTimer;
   const editButton=dialog.querySelector('[data-act="edit-deck"]');
@@ -112,7 +112,7 @@ function createBuildPanel({dialog,getGame,show,close,orbPips,chooseHero,onLearn}
     const label=recipe.map(k=>Rift.elements[k]||"虹").join("、");
     return `<span class="bp-orbs" role="img" aria-label="耗珠 ${html(label)}">${orbPips(recipe)}</span>`;
   }
-  const plate=(id,thumbnail=false)=>/^(N0[1-7]|R0[1-6]|H0[1-4])$/.test(id)?
+  const plate=(id,thumbnail=false)=>/^(N0[1-7]|R0[1-6]|H0[1-6])$/.test(id)?
     illustration(`./coast/assets/cards/${id}.webp`,thumbnail&&globalThis.CoastDelivery?.catalog?.cards?.[id]):"";
   function emblem(i){
     return `<span class="bp-emblem">${icon.crest(Rift.skills[i].elements?.[0])}</span>`;

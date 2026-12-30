@@ -1,4 +1,68 @@
 "use strict";
+// The campus scan includes its own octagonal planters, root balls and
+// weep holes. Six old gallery pedestals still overlap the new vessels.
+// Match all three corners of each stone, brass band or lid before culling.
+function academyClearSeats(g,trees){
+  const rows=trees.filter(a=>a[1]===6);
+  const p=g.getAttribute("position"),indices=g.index.array,keep=[];
+  function seat(i){
+    const x=p.getX(i),z=p.getZ(i),y=p.getY(i);
+    if(y<5.998||y>6.632)return -1;
+    return rows.findIndex(([X,,Z])=>Math.abs(x-X)<.77&&Math.abs(z-Z)<.963);
+  }
+  for(let j=0;j<indices.length;j+=3){
+    const a=indices[j],b=indices[j+1],c=indices[j+2],k=seat(a);
+    if(k<0||seat(b)!==k||seat(c)!==k)keep.push(a,b,c);
+  }
+  if(keep.length!==indices.length)g.setIndex(keep);
+  return keep.length>0;
+}
+
+// Isolate the existing triangulated soil by its baked umber pigment.
+// Bark, low flowers, stone and gilt retain the authored atlas and normals.
+// Rotate the soil UV with each instance so the petal patterns can vary.
+function academyRootSoil(T,g,m,soil){
+  const p=g.getAttribute("position"),c=g.getAttribute("color"),mask=new Uint8Array(p.count);
+  for(let i=0;i<p.count;i++){
+    const y=p.getY(i);
+    if(y>.63&&y<.8&&Math.hypot(p.getX(i),p.getZ(i))<.704&&
+        c.getX(i)<.295&&c.getY(i)<.18&&c.getZ(i)<.11)mask[i]=1;
+  }
+  g.setAttribute("potSoil",new T.BufferAttribute(mask,1));
+  const previous=m.onBeforeCompile,tag=m.customProgramCacheKey();
+  m.customProgramCacheKey=()=>"academy-root:"+tag;
+  m.onBeforeCompile=shader=>{
+    previous.call(m,shader);
+    shader.uniforms.courtSoil={value:soil};
+    shader.vertexShader="attribute float potSoil; varying vec3 vPot;\n"+shader.vertexShader.replace("#include <uv_vertex>",`
+      #include <uv_vertex>
+      vec2 patchXZ=(instanceMatrix*vec4(position.x,0.,position.z,0.)).xz;
+      vPot=vec3(patchXZ,potSoil);
+    `);
+    shader.fragmentShader="uniform sampler2D courtSoil; varying vec3 vPot;\n"+shader.fragmentShader.replace("#include <color_fragment>",`
+      #include <color_fragment>
+      if(vPot.z>.5){
+        float d=dot(vPot.xy,vPot.xy);
+        float shade=(.55+.58*smoothstep(.061,.17,d))*(1.-.38*smoothstep(.33,.47,d));
+        diffuseColor.rgb=texture2D(courtSoil,.5+vPot.xy*.686).rgb*shade;
+      }
+    `);
+  };
+}
+
+// Fit the indoor specimens below the 5.19 m beams. The roof marble
+// sits 52 mm below the walking datum, with a 19 mm raised inlay.
+function academyTreeStations(rows,slabs){
+  const rooms=slabs.filter(s=>s.type==="school"),indoor=new Uint8Array(rows.length);
+  const seats=rows.map(([x,y,z,q,w,h,d,...rest],i)=>{
+    const inside=rooms.some(s=>Math.abs(y-s.y)<.12&&x>s.x1&&x<s.x2&&z>s.z1&&z<s.z2);
+    const scale=inside?.76:1,foot=Math.abs(y-24)<.08?23.948:y;
+    indoor[i]=inside?1:0;
+    return [x,foot,z,q,w*scale,h*scale,d*scale,...rest];
+  });
+  return {seats,indoor};
+}
+
 async function makeReach(T,scene,P,light,live) {
   const {id}=P.meta,assets=CoastPlatform.browser.assets,tier=light?"light":"full";
   const base="./coast/assets/",include=x=>assets.script(base+x+".js"+(x==="reaches/"+id?(P.campus?"?v=6":"?v=4"):""),{keep:true});
@@ -16,7 +80,16 @@ async function makeReach(T,scene,P,light,live) {
       live?.academy||academySurfaces(T,assets,light)
     ]);
     academy=local;
-    Object.assign(maps,academy);
+    // The campaign already owns the soil texture. Only an independent
+    // walkthrough needs its own copy, released with the campus surfaces.
+    let soil=globalThis.GrandeWorld?.get("plorant")?.treeSoil;
+    if(!soil){
+      const key=light?"PlorantSoilLight":"PlorantSoilFull";
+      if(!globalThis[key])await assets.script(base+"plorant/soil-"+tier+".js?v=1",{keep:true});
+      soil=academy.treeSoil=await new T.TextureLoader().loadAsync("data:image/webp;base64,"+globalThis[key]);
+      soil.colorSpace=T.SRGBColorSpace;soil.anisotropy=light?2:4;
+    }
+    Object.assign(maps,academy);maps.treeSoil=soil;
     for(const key in models)if(/^(_leaf|_pull|Thresholds)/.test(key))delete models[key];
     for(const key in positions)if(/^_(leaf|pull)/.test(key))delete positions[key];
     Object.assign(materials,fixtures.materials);
@@ -128,10 +201,16 @@ async function makeReach(T,scene,P,light,live) {
   const data=await Promise.all(Object.entries(models).map(async([key,parts])=>[key,await Promise.all(parts.map(part))]));
   for(const [key,parts] of data){
     let rows=positions[key],op=actions[key],parent=root;
+    const planting=academy&&key==="_tree"&&academyTreeStations(rows,P.slabs);
+    if(planting)rows=planting.seats;
     if(op){parent=new T.Group();root.add(parent);motion.push([parent,op,key])}
     const set=rows&&{key,rows,parts:[],matrices:[],centers:[],radius:0};
     if(set){
       sets.push(set);
+      if(planting){
+        set.indoor=planting.indoor;
+        set.shelter=new T.InstancedBufferAttribute(set.indoor.slice(),1);
+      }
       for(const [x,y,z,q,w,h,d,move] of rows){
         mat.position.set(x,y,z);mat.scale.set(w,h,d);mat.rotation.y=q;mat.updateMatrix();
         set.matrices.push(mat.matrix.clone());set.centers.push(new T.Vector3(x,y,z));
@@ -140,6 +219,9 @@ async function makeReach(T,scene,P,light,live) {
     }
     for(const {geometry:g,material:m} of parts){
       if(live)live.fit(key,g);
+      if(academy&&key==="Cloisters"&&(m.name==="rock"||m.name==="brass")&&!academyClearSeats(g,positions._tree))continue;
+      if(academy&&key==="_tree"&&m.name==="arborWood")academyRootSoil(T,g,m,maps.treeSoil);
+      if(planting)g.setAttribute("treeShelter",set.shelter);
       const mesh=set?new T.InstancedMesh(g,m,rows.length):new T.Mesh(g,m);
       if(paving&&key==="Foundation.38"&&m===paints.plaza)mesh.material=paving;
       if(key==="_pad"&&(m.name==="navette"||m.name==="champleve")){
@@ -205,7 +287,6 @@ async function makeReach(T,scene,P,light,live) {
       sphere.radius=set.radius*1.65;
       for(let j=0;j<rows.length;j++){
         const a=centers[j];
-        if(!live&&P.campus&&key==="_tree")continue;
         if(key.startsWith("_pull")&&(!first&&(overview||a.distanceToSquared(foot)>(light?256:625))))continue;
         if(!first){
           const street=!P.campus&&a.z>P.D+6;
@@ -217,8 +298,11 @@ async function makeReach(T,scene,P,light,live) {
           if(light&&overview&&P.campus&&key==="_rail"&&a.y>=0&&a.z<7&&Math.abs(a.x)<P.W-2)continue;
           if(!overview){sphere.center.copy(a);if(!frustum.intersectsSphere(sphere))continue}
         }
+        // Culling compacts both bark and leaf matrices in the same order.
+        if(set.shelter)set.shelter.array[k]=set.indoor[j];
         for(const mesh of parts)mesh.setMatrixAt(k,matrices[j]);k++;
       }
+      if(set.shelter)set.shelter.needsUpdate=true;
       for(const mesh of parts){
         mesh.count=k;mesh.visible=k>0;mesh.instanceMatrix.needsUpdate=true;
         if(key==="_upperTest"||key==="_loadTest"){
@@ -234,8 +318,7 @@ async function makeReach(T,scene,P,light,live) {
     const glb=await new CoastGLTFLoader().parseAsync(assets.base64(PlorantCityLightGLB).buffer,"");
     const {heights,rows,trails}=CentralMarket;
     for(const tpl of glb.scene.children){
-      let lots=rows.filter(v=>v[0]===tpl.name);
-      if(tpl.name==="jacaranda"){for(const [,x,y,z] of positions._tree.map(e=>[0,...e]))lots.push(["jacaranda",x,y,z,x*.7,5.92,6.73,5.8])}
+      const lots=rows.filter(v=>v[0]===tpl.name);
       if(!lots.length||!tpl.isMesh)continue;
       if(tpl.name==="cluster"||tpl.name==="pillar")GrandeMinerals.inlay(T,tpl.material,light,"smoothstep(.043,.228,max(diffuseColor.b-diffuseColor.g,diffuseColor.g-diffuseColor.r))","market");
       const batch=new T.InstancedMesh(tpl.geometry,tpl.material,lots.length);batch.name="三陆集市 · "+tpl.name;
@@ -616,13 +699,14 @@ const GrandeMinerals=(()=>{
   `;
   // Imported scans retain their painted albedo. The caller supplies a mask
   // for the mineral surface only and leaves all rig, fade and hit logic intact.
-  function inlay(T,material,light,mask,cache){
+  function inlay(T,material,light,mask,cache,dye){
     const old=material.onBeforeCompile,tag=material.customProgramCacheKey;
     const sampler=refraction(T,material,light);
-    // The harvested jade was authored with vertex colours only. Use the
-    // same mineral inclusions as the large cuts, in its undeformed pose.
+    // The harvested crystals share one shader. Each prism keeps the same
+    // body colour before and after the mineral inclusions finish loading.
     const raw=cache==="harvest";
     if(raw){
+      sampler.harvestDye={value:dye};
       sampler.mineralVein={value:null};sampler.veinReady={value:0};
       grain(T,CoastPlatform.browser.assets).then(map=>{
         sampler.mineralVein.value=map;sampler.veinReady.value=1;
@@ -636,7 +720,11 @@ const GrandeMinerals=(()=>{
     material.onBeforeCompile=function(shader,renderer){
       old.call(this,shader,renderer);
       Object.assign(shader.uniforms,sampler);
-      if(raw)shader.fragmentShader="uniform sampler2D mineralVein;uniform float veinReady;\n"+shader.fragmentShader;
+      if(raw){
+        const uv="varying vec2 cutFace;\n";
+        shader.vertexShader=uv+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\ncutFace=uv;");
+        shader.fragmentShader=uv+"uniform sampler2D mineralVein;uniform float veinReady;uniform vec3 harvestDye;\n"+shader.fragmentShader;
+      }
       shader.fragmentShader="uniform sampler2D underlay;uniform vec4 crop;uniform float bend;\n"+pass+shader.fragmentShader.replace("#include <opaque_fragment>",`
         float crystalMask=clamp(${mask},0.,1.);
         float crystalAmount=0.;
@@ -657,18 +745,33 @@ const GrandeMinerals=(()=>{
           vec3 skin=outgoingLight*(.77+.21*normal.y)/(.99+.24*peak);
           vec3 glint=mix(hue,vec3(1.),.55)*(.14*pane+.85*catchLight+.18*side);
           ${raw?`
-            vec3 tint=mix(vec3(.025,.81,.52),vec3(.042,.52,.98),step(.5,livery));
+            vec3 tint=harvestDye;
             vec2 sideUV=vec2(hidePoint.x+.74*hidePoint.z,hidePoint.y-.21*hidePoint.z);
             vec2 uvA=fract(sideUV*vec2(.58,.38)+.5);
             vec2 uvB=fract(vec2(sideUV.x-.28*sideUV.y,sideUV.y)*.684+dir.xy*.095);
             float chips=texture2D(mineralVein,uvA).b;
             float inner=texture2D(mineralVein,uvB).b;
-            float vein=mix(.44,.64*chips+.48*inner,veinReady);
+            // Use the existing rest-space grain for unloaded or offline cuts.
+            float vein=mix(.42+.18*patina+.13*tooth,.64*chips+.48*inner,veinReady);
             float sheen=pow(max(0.,1.-abs(dot(dir,normalize(vec3(.48,.72,-.31)))-.47)*5.6),3.);
-            vec3 depthColour=mix(tint,vec3(.84,1.,.96),smoothstep(.34,.86,vein));
-            skin=skin*(.18+.71*vein)+depthColour*(.04+.29*vein+.14*sheen);
-            glint+=(.19*side+.28*sheen)*mix(tint,vec3(1.),.36);
-            crystalAbsorption=mix(vec3(.56),vec3(.97),tint);
+            float growth=smoothstep(.06,1.22,hidePoint.y);
+            vec3 depthColour=mix(tint*tint,tint,.27+.73*growth);
+            float fleckLight=smoothstep(.56,.91,vein);
+            // The six faces have separate UVs. Reflect an internal plane
+            // against each cut, with narrow highlights where facets meet.
+            vec2 aa=clamp(fwidth(cutFace),vec2(.001),vec2(.09,.045));
+            float rimCut=min(cutFace.x,1.-cutFace.x);
+            float ridge=1.-smoothstep(.003,.018+aa.x,rimCut);
+            float girdle=1.-smoothstep(.001,.004+aa.y,abs(cutFace.y-.81));
+            float plane=cutFace.y+.42*cutFace.x+.18*dir.x+.24*dir.y+.029*inner*veinReady;
+            float fold=smoothstep(.56-aa.y,.57+aa.y,plane);
+            float slice=fold*(1.-smoothstep(.58,.84,plane));
+            float apex=smoothstep(.79,.84,cutFace.y);
+            float edgeLight=max(ridge*(.39+.55*pane),girdle*(.29+.62*sheen));
+            skin=skin*(.22+.57*vein+.13*fold)+depthColour*(.055+.29*vein+.10*sheen+.09*growth+.19*slice);
+            glint+=mix(tint,vec3(1.),.29)*(.14*side+.18*sheen+.16*fleckLight+.12*slice);
+            glint+=mix(tint,vec3(1.),.69)*(.37*edgeLight+.13*apex*pane);
+            crystalAbsorption=mix(vec3(.34),vec3(.98),tint);
             strength=crystalMask;
           `:""}
           outgoingLight=mix(outgoingLight,skin+glint+.09*paintRGB,strength);

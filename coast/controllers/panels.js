@@ -2,7 +2,7 @@
 
 // The native dialogs keep focus, Escape, and backdrop behavior. The session
 // decides when the active clock can resume after overlapping panels close.
-function createCoastPanels({session,view,opening,party,atlas,hud,music,sound,clearInput,redraw}){
+function createCoastPanels({session,view,opening,party,atlas,hud,music,sound,clearInput,redraw,book}){
   const by=id=>document.getElementById(id);
   const {current,pause}=session;
   const settings=makeCoastSettings({detail:opening.detail,orient:opening.orient,view,music,sound,
@@ -127,11 +127,11 @@ function createCoastPanels({session,view,opening,party,atlas,hud,music,sound,cle
     by("run-camera").hidden=false;
     by("open-gm").textContent=trial?"GM 试跑中":"GM 调试台";
   }
-  return {settings,build,editor,heroChanged,changeGame,
-    get modalOpen(){return settings.open||resetView.open||party.open||!!lift?.open;},
+  return {settings,build,editor,heroChanged,changeGame,book,
+    get modalOpen(){return settings.open||resetView.open||party.open||!!lift?.open||!!book?.isOpen;},
     openGrid:tables.openGrid,
     get tablesOpen(){return tables.isOpen;},
     get blocked(){return this.modalOpen||buildView.open||editor.isOpen||tables.isOpen;},
-    canSwitch(){return !editor.isOpen&&!settings.open&&!tables.isOpen&&!resetView.open;}
+    canSwitch(){return !editor.isOpen&&!settings.open&&!tables.isOpen&&!resetView.open&&!book?.isOpen;}
   };
 }

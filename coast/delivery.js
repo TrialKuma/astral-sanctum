@@ -342,6 +342,13 @@ function createCoastDelivery(platform){
   // Clones in different streets share their source geometry. Choose per
   // landmark, without replacing a distant clone's mesh or its animation.
   const sceneryParts=new WeakMap(),landmarks=new WeakMap();
+  // Keep the shared template registered as-is. Each fitted instance gets
+  // one distance mesh and, on first approach, its own matching close-up.
+  function fitLandmark(source,fit){
+    const field=fit(source),part=sceneryParts.get(source);
+    if(part&&field!==source)sceneryParts.set(field,{...part,field,fit});
+    return field;
+  }
   function landmark(root,pixels){
     if(!catalog)return;
     let refs=landmarks.get(root);
@@ -358,7 +365,8 @@ function createCoastDelivery(platform){
     refs.close=close;refs.ready=true;
     for(const {o,item} of refs){
       const {group,key,field}=item;
-      o.geometry=close&&group.full?group.full.get(key):field;
+      const full=close&&group.full?.get(key);
+      o.geometry=!full?field:item.fit?(item.fitted??=item.fit(full)):full;
       if(!close||group.full)continue;
       refs.ready=false;
       if(group.queued)continue;
@@ -443,7 +451,7 @@ function createCoastDelivery(platform){
     }
     if(room)return near=>chooseDetail(room,near);
   }
-  return {firstFrame,painted,model,refine,city,whenUsed,focus,landmark,catalog,get slow(){return slow;},
+  return {firstFrame,painted,model,refine,city,whenUsed,focus,landmark,fitLandmark,catalog,get slow(){return slow;},
     set onTransfer(fn){notify=fn;},
     get revision(){return revision;},get settled(){return Promise.all([detail,queue,portrait,paintDetail]);}};
 }

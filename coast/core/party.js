@@ -93,6 +93,8 @@ function createCoastParty({
     for(const e of state.effects)if(e.kind==="bead"&&e.slot>=0)e.bead=state.orbs[e.slot];
     p.gesture=p.swing=p.pulse=p.territory=p.domain=null;
     p.hasteTime=p.haste=p.sequence=p.surgeCarry=0;
+    p.intuitionTime=p.intuitionCd=p.chaosTime=p.soulEmpowerUntil=p.mindAmpTime=p.mindAmpStacks=0;
+    p.chaosAtkReady=p.chaosGuardReady=false;
     invalidate();
     setRewards();
     session.career=loadCareer(record,true);

@@ -9,3 +9,9 @@
   for = "/packs/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+# Classic fallbacks, portraits and CSS images retain their original paths.
+[[headers]]
+  for = "/coast/*"
+  [headers.values]
+    Cache-Control = "public, no-cache"

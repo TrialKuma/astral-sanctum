@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0a202b">
+<link rel="icon" href="data:,">
+<title>潮汐演武场 · 格朗德</title>
+<link rel="stylesheet" href="./coast/insignia.css?rev=ef6bf7d800c8">
+<link rel="stylesheet" href="./coast/crosswake/court.css?rev=30311c16848e">
+</head>
+<body data-rehearsal>
+<main id="play">
+  <canvas id="scene" aria-label="潮汐演武场"></canvas>
+  <div id="shade"></div>
+  <div id="labels" aria-hidden="true"></div>
+  <div id="readouts" aria-hidden="true"></div>
+  <div id="stock" role="img" aria-label="元素珠"></div>
+  <header>
+    <button id="station" aria-haspopup="dialog" title="挑选对手">
+      <svg viewBox="0 0 48 48" class="rose"><circle cx="24" cy="24" r="18"/><circle cx="24" cy="24" r="15"/><path d="M24 0 28 20 46 24 28 28 24 48 20 28 2 24 20 20Z" fill="currentColor"/><path d="m10 10 28 28m0-28L10 38"/><circle cx="24" cy="24" r="3" fill="#132c38"/></svg>
+      <span><small>潮汐演武场</small><strong id="drill-name"></strong></span>
+      <svg viewBox="0 0 20 20" class="chev"><path d="m5 8 5 5 5-5"/></svg>
+    </button>
+    <button id="watch" title="演示与手动切换 (V)"></button>
+  </header>
+  <nav id="tools" aria-label="演武控制">
+    <button id="audio" title="音效"></button>
+    <button id="reset" title="重新挑战 (R)" aria-label="重新挑战"><svg viewBox="0 0 24 24"><path d="M4 9a8 8 0 1 1 .3 7M4 3v6h6"/></svg></button>
+    <button id="pause" aria-label="暂停" title="暂停 (Esc)"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></svg></button>
+  </nav>
+  <aside id="pilots" aria-label="试用角色">
+    <button data-pilot="knibbs" aria-label="尼布斯"><i></i><b>尼布斯</b></button>
+    <button data-pilot="ric" aria-label="雷克"><i></i><b>雷克</b></button>
+    <button data-pilot="sia" aria-label="汐雅"><i></i><b>汐雅</b></button>
+  </aside>
+  <div id="stick"><div><i></i></div><small>W A S D</small></div>
+  <div id="line" role="status"><span></span></div>
+  <nav id="hands" aria-label="演武动作">
+    <button data-skill="0"><i></i><div></div><kbd>1</kbd></button>
+    <button data-skill="1"><i></i><div></div><kbd>2</kbd></button>
+    <button id="roll" aria-label="翻滚" title="翻滚 (空格)"><i></i><span></span><kbd>空格</kbd></button>
+    <button id="swing" aria-label="普攻" title="普攻 (Q)"><i></i><kbd>Q</kbd></button>
+  </nav>
+  <div id="card" hidden></div>
+  <div id="cancel" hidden>取消</div>
+  <section id="outcome" hidden>
+    <small></small><h1></h1><p></p>
+    <div><button id="retry">再来一次</button><button id="next">下一场</button></div>
+  </section>
+  <dialog id="menu">
+    <div><h2>潮汐演武场</h2><button id="continue" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></div>
+    <section id="options">
+      <div id="compare">
+        <label id="pin"><input id="pinned" type="checkbox">换人时保留当前对手</label>
+        <button id="adjust">技能微调</button>
+      </div>
+      <section id="stages"></section>
+      <div id="handbook"></div>
+      <p id="controls"></p>
+      <button id="resume">继续</button>
+    </section>
+    <form id="tuner" hidden>
+      <div id="values"></div>
+      <p>仅本页试用，刷新恢复默认</p>
+      <div>
+        <button id="back" type="button">返回</button>
+        <button id="defaults" type="button">恢复默认</button>
+        <button id="use-values" type="submit">应用并重试</button>
+      </div>
+    </form>
+  </dialog>
+  <section id="wait"><div><small>格 朗 德</small><strong>潮汐演武场</strong><i></i><p>海潮将至</p><button hidden>重试</button></div></section>
+</main>
+<script src="./vendor/three.file.min.js"></script>
+<script src="./vendor/gltf.file.js"></script>
+<script src="./coast/platform.js?v=25a&rev=00e118ff2f9c"></script>
+<script>
+// Model requests and audio use the browser. All rehearsal data stays in RAM.
+Object.assign(CoastPlatform.browser, {store:CoastPlatform.create().store,temporary:CoastPlatform.create().temporary});
+</script>
+<script src="./coast/config/tables-data.js?v=28a&rev=01bacf27eaa9"></script>
+<script src="./coast/config/table-codec.js?v=28a&rev=6fe0b34938f4"></script>
+<script src="./coast/presentation.js?v=25a"></script>
+<script src="./coast/grande.js?v=25a&rev=a86732845c5a"></script>
+<script src="./coast/spells.js?v=25a&rev=9d990b920f67"></script>
+<script src="./coast/guild.js?v=25a&rev=0d6dc04586ab"></script>
+<script src="./coast/insignia.js?v=28a&rev=57ccfe658d3a"></script>
+<script src="./coast/chart.js?v=25a&rev=b2412ecfa733"></script>
+<script src="./coast/tuning.js?v=25a&rev=ddbab0a5eada"></script>
+<script src="./coast/progression.js?v=28a&rev=ad929fb7f131"></script>
+<script src="./coast/core/runtime.js?v=25a"></script>
+<script src="./coast/core/journal.js?v=25a"></script>
+<script src="./coast/core/encounters.js?v=25a&rev=ed6f61b16a8a"></script>
+<script src="./coast/core/monsters.js?v=25a&rev=c33dd7c49ec3"></script>
+<script src="./coast/core/orbs.js?v=25a"></script>
+<script src="./coast/core/rewards.js?v=25a&rev=c03f944df028"></script>
+<script src="./coast/core/events.js?v=25a&rev=5139fc596299"></script>
+<script src="./coast/core/trial.js?v=25a&rev=f7682c780eae"></script>
+<script src="./coast/core/state.js?v=25a"></script>
+<script src="./coast/core/party.js?v=25a&rev=5f9633dcd608"></script>
+<script src="./coast/core/attributes.js?v=25a&rev=4772feb4b98c"></script>
+<script src="./coast/core/skills.js?v=25a&rev=a49787d41412"></script>
+<script src="./coast/core/attacks.js?v=25a&rev=7e5441529fe6"></script>
+<script src="./coast/core/traversal.js?v=25a&rev=26d72edf5d6b"></script>
+<script src="./coast/core/wayposts.js?v=wp1&rev=091e848c9792"></script>
+<script src="./coast/core/field-guide.js?v=28a&rev=387e6e4f7cb9"></script>
+<script src="./coast/combat.js?v=25a&rev=73241eaa7e4d"></script>
+<script src="./coast/hunt.js?v=25a&rev=54926e4e999c"></script>
+<script src="./coast/packet.js?v=25a"></script>
+<script src="./coast/ric.js?v=25a&rev=4745979e08b9"></script>
+<script src="./coast/armament.js?v=25a&rev=4bb36c123eb3"></script>
+<script src="./coast/knibbs.js?v=25a&rev=85a76b122b13"></script>
+<script src="./coast/fauna.js?v=25a&rev=4562e74a2970"></script>
+<script src="./coast/crustacea.js"></script>
+<script src="./coast/stag.js"></script>
+<script src="./coast/pelagic.js"></script>
+<script src="./coast/guardians.js"></script>
+<script src="./coast/vfx/sound.js?v=25a&rev=68e4c77aa016"></script>
+<script src="./coast/vfx/fields.js?v=23a"></script>
+<script src="./coast/vfx/shaders.js?v=23a"></script>
+<script src="./coast/vfx/reliquary.js?v=25a"></script>
+<script src="./coast/vfx/radiance.js?v=23a&rev=5e7f6afc2c32"></script>
+<script src="./coast/vfx/arsenal.js?v=23a&rev=0a0862f152b3"></script>
+<script src="./coast/vfx/elements.js?v=25a&rev=361c8ce03724"></script>
+<script src="./coast/crosswake/match.js?rev=35986932f4b5"></script>
+<script src="./coast/crosswake/lessons.js?rev=c49e359bf480"></script>
+<script src="./coast/crosswake/court/court.js?rev=1975bb5f31a1"></script>
+<script src="./coast/crosswake/relics/blade.js?rev=f0d19af5120f"></script>
+<script src="./coast/crosswake/marks.js?rev=e09a27d9f941"></script>
+<script src="./coast/crosswake/view.js?rev=4769ecdd4e04"></script>
+<script src="./coast/crosswake/tuner.js?rev=cea66faac273"></script>
+<script src="./coast/crosswake/controls.js?rev=358ad5a2e250"></script>
+</body>
+</html>

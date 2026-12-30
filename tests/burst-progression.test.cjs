@@ -72,6 +72,41 @@ test("ordinary daily rewards exclude the dangerous edge, first kills and extra b
   for(const key of ["keen","guard","dodge","resist"])assert.match(g.gainLabel(key,3),/值 \+3$/);
 });
 
+test("南湾同类晶簇的收益随耐久递增，起点给小额生命，单颗魔力不超过 9%",()=>{
+  const g=run();
+  const crystals=g.state.mobs.filter(m=>m.site.home==="port"&&m.site.resource&&m.site.kind==="crystal");
+  const tiers={
+    mana:[[45,2],[50,2],[85,4],[95,5],[120,6],[135,6],[150,7],[165,8],[175,8],[205,9],[220,9]],
+    bud:[[50,2],[80,2],[85,2],[125,3],[150,4],[180,5],[210,6],[220,7],[230,8]]
+  };
+  for(const [loot,rows] of Object.entries(tiers)){
+    const table=new Map(rows);
+    const points=crystals.filter(m=>m.site.loot===loot);
+    let total=0;
+    for(const m of points){
+      const n=g.reward(m).qty;
+      assert.equal(n,table.get(m.maxHp),m.site.id);
+      total+=n*m.site.charges;
+    }
+    assert.equal(total,loot==="mana"?164:78);
+  }
+});
+
+test("风车高坡两颗矿的奖励预览、采集入袋和实际魔力一致",()=>{
+  const g=run(),s=g.state;
+  for(const [id,hp,n] of [["vein-mill",150,7],["lane-p-088",175,8]]){
+    const m=s.mobs.find(m=>m.site.id===id),before=g.stats().magic,bag=s.bag.mana||0;
+    assert.equal(m.hp,hp);
+    assert.equal(g.gainLabel(m.site.loot,g.reward(m).qty),"魔力 +"+n+"%");
+    Object.assign(s.player,{x:m.x,z:m.z+1.55,shotCd:0,inv:35});
+    for(let i=0;i<1800&&!m.dead;i++)g.step(1/60);
+    assert.ok(m.dead,id);
+    for(let i=0;i<65;i++)g.step(1/60);
+    assert.equal(s.bag.mana-bag,n);
+    assert.ok(Math.abs(g.stats().magic-before-n/100)<1e-8);
+  }
+});
+
 test("a charged attack uses a full beat, not a follow-up hit at the same instant",()=>{
   const g=run(),s=g.state,m=s.mobs.find(m=>m.site.id==="west-pack");
   assert.equal(g.stats().enemyDefense,.5);

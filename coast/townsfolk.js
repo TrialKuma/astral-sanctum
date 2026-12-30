@@ -333,10 +333,13 @@ window.GrandePeople=(()=>{
     return new T.MeshStandardMaterial({map,vertexColors:true,side:T.DoubleSide,metalness:.06,roughness:.78});
   }
   function build(T,scene,surfaceAt) {
-    const fabric=clothMaterial(T);
     const roster=(window.Prologue?.npcs||[]).filter(n=>!globalThis.GrandeWorld?.get(n.zone));
     const clerk=globalThis.GrandeSupplies?.clerk;
     if(clerk)roster.push(clerk);
+    return residents(T,scene,surfaceAt,roster,clerk);
+  }
+  function residents(T,scene,surfaceAt,roster,clerk) {
+    const fabric=clothMaterial(T);
     const people=roster.map((n,i)=>{
       const role=n.model||n.id;
       const face=tailor(T,fabric,101+i),torso=tailor(T,fabric,421+i),legs=tailor(T,fabric,871+i);
@@ -347,17 +350,20 @@ window.GrandePeople=(()=>{
       chest.position.y=.99;body.position.y=-.99;
       head.position.y=.51;features.position.y=-1.50;
       head.add(features);chest.add(body,head);person.add(legs.end("boots"),chest);
-      person.position.set(n.x,(n===clerk?n.y:surfaceAt(n.x,n.z))+.015,n.z);
+      const ground=n===clerk?n.y:surfaceAt(n.x,n.z);
+      person.position.set(n.x,ground+(n.resident?-.021:.015),n.z);
+      const contact=n.resident&&typeof CoastFinish!=="undefined"?CoastFinish.contacts(T,scene,surfaceAt):null;
       person.scale.setScalar(role==="herald"?1.267:role==="hunter"?1.301:1.364);
-      const yaw=role==="hunter"?.76:role==="herald"?-.69:-.62;
+      const yaw=n.yaw??(role==="hunter"?.76:role==="herald"?-.69:-.62);
       person.rotation.y=yaw;head.rotation.x=-.106;
-      scene.add(person);return {person,chest,head,n,yaw};
+      scene.add(person);return {person,chest,head,n,yaw,contact};
     });
     return (state,atlas,dt)=>{
       for(let i=0;i<people.length;i++){
         const {n,person,head,chest,yaw}=people[i],dx=state.player.x-n.x,dz=state.player.z-n.z;
         const d2=dx*dx+dz*dz;
         person.visible=!atlas&&d2<44*44&&(n!==clerk||globalThis.GrandeSupplies.visible(state,n));
+        people[i].contact?.(person,[],!person.visible);
         if(!person.visible)continue;
         const t=state.time+i*3.64,greet=d2<7.2*7.2;
         const angle=greet?Math.atan2(dx,dz):yaw;
@@ -371,5 +377,5 @@ window.GrandePeople=(()=>{
       }
     };
   }
-  return {build};
+  return {build,residents};
 })();

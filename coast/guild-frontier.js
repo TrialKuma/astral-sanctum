@@ -1,5 +1,66 @@
 "use strict";
 
+// Sample a ring just outside the walkable pavement. Coarse coastal boxes
+// also contain open water, especially between the two arms of an inlet.
+// Keep a short feather at the ends of each actual stretch of dry ground.
+const coastRims=new WeakMap();
+function coastalRim(uplands,id,ox,oz,x,z,rx,rz){
+  if(!uplands?.coastBoxes?.length)return 0;
+  let cache=coastRims.get(uplands);
+  if(!cache)coastRims.set(uplands,cache=new Map());
+  let arc=cache.get(id);
+  const tau=Math.PI*2;
+  if(!arc){
+    const n=Math.ceil(tau*Math.max(rx,rz)),m=Math.min(rx,rz);
+    arc=new Float32Array(n);
+    for(let i=0;i<n;i++){
+      const a=tau*i/n,c=rx*Math.cos(a),s=rz*Math.sin(a);
+      for(const d of [1.5,4]){
+        const q=.993+d/m,b=uplands.probe(ox+c*q,oz+s*q)?.b;
+        if(!b?.coast||b.to!==id)continue;
+        for(let k=-12;k<=12;k++){
+          const j=(i+k+n)%n,t=Math.min(1,(12-Math.abs(k))/10);
+          arc[j]=Math.max(arc[j],t*t*(3-2*t));
+        }
+        break;
+      }
+    }
+    cache.set(id,arc);
+  }
+  const u=(1+Math.atan2(z/rz,x/rx)/tau)*arc.length,i=Math.floor(u);
+  return arc[i%arc.length]*(1+i-u)+arc[(i+1)%arc.length]*(u-i);
+}
+
+// Soften the outer limit of the old valley beyond the joined surveys.
+// The chart's spatial index includes a tile-wide margin at radius zero.
+function guildFieldCover(uplands,x,z){
+  if(!uplands||!uplands.near(x,z,42))return 0;
+  if(uplands.near(x,z,1))return 1;
+  let lo=1,hi=42;
+  for(let i=0;i<6;i++){
+    const r=(lo+hi)*.5;
+    if(uplands.near(x,z,r))hi=r;else lo=r;
+  }
+  const t=(42-hi)/41;
+  return t*t*(3-2*t);
+}
+
+// Measure the nearest approach at the foot of the hill, not at every
+// offshore vertex. Otherwise the far shore rises again at the rectangular
+// survey limit. The same contour clips the backdrop trees and both meshes.
+function guildForeshore(uplands,X,z,origin,q,span,rx,rz){
+  const d=(q-.993)*span;
+  if(d<=0||!uplands)return 0;
+  if(d>=106)return 1;
+  const k=.993/q,x=X-origin;
+  const coast=coastalRim(uplands,"guild",origin,0,x,z,rx,rz);
+  const approach=coast===1?1:Math.max(coast,guildFieldCover(uplands,origin+x*k,z*k));
+  const wave=.59*Math.sin(x*.023+z*.034)+.38*Math.cos(z*.059-x*.01)+.22*Math.sin(x*.096-z*.088);
+  const shelf=(1-approach)*(49+19*wave)+.8;
+  const t=Math.max(0,Math.min(1,(d-shelf)/(25+6*wave-coast*(18+4*wave))));
+  return t*t*(3-2*t);
+}
+
 // The navigation worker and the renderer share the same survey. No renderer,
 // file loader or mutable game state is needed to reproduce these footprints.
 function makeGuildFrontier(plan) {
@@ -159,10 +220,12 @@ function makeGuildFrontier(plan) {
     if(!districts.has(key))districts.set(key,{x:a*32+16,z:b*32+16,nodes:[]});
     const nodes=districts.get(key).nodes;
     if(nodes.length>=22||nodes.some(n=>(n[0]-x)**2+(n[1]-z)**2<(type==="rock"?r*.7:2.25)**2))return;
-    nodes.push([x,z,r,type,Math.floor(rng()*2147483647)]);
+    const node=[x,z,r,type,Math.floor(rng()*2147483647)];
+    nodes.push(node);
     if(hypot(x/rx,z/rz)<1.025) {
       const size=type==="rock"?r*1.29:r*.098;
-      walls.push([x,z,size,size,0]);
+      node[5]=[x,z,size,size,0];
+      walls.push(node[5]);
     }
   }
   const plantStart=walls.length;
@@ -197,29 +260,116 @@ function makeGuildFrontier(plan) {
   // move trees onto existing encounters and invalidate their approach paths.
   if(globalThis.GrandeWorld||globalThis.MeridianCourt){
     const college=globalThis.GrandeWorld?.get("plorant"),north=globalThis.GrandeWorld?.get("north-ebisdo");
+    const aqueduct=globalThis.GrandeWorld?.get("lusgate");
     function inPass(x,z){
       if(globalThis.MeridianCourt?.reserved(x,z))return true;
+      if(aqueduct&&z>237&&z<491&&x< -83&&x> -231){
+        const p=GrandeWorld.passAt(z);
+        if(abs(x-p.x)<p.width*.64+(z>330?12:6)||abs(x+166)<13&&abs(z-258)<16)return true;
+      }
       // Match the harbour inlet and the seaward slope beyond the west bay.
       if(north&&x>350&&z< -104&&((x+Grande.guildX-north.x)/north.rx)**4+((z-north.z)/north.rz)**4<2.15)return true;
       if(x>403&&z>202)return true;
+      // The new eastern headland joins the guild road at (334,130).
+      // Keep the surveyed verge and the tidal inlet below its bridge bare.
+      if(x>334&&abs(z-134)<22)return true;
+      if(x>380&&abs(z-135)<57&&hypot(x/rx,z/rz)>.994)return true;
       if(x>=-300||z<=80)return false;
       // guild-land cuts this exact ellipse out of the valley. A boulder
       // sampled on the old hillside would float over the academy approach.
       if(college&&x< -350&&hypot((x+Grande.guildX-college.x)/college.rx,(z-college.z)/college.rz)<1.16)return true;
-      return x> -445&&abs(z-212+(x+302)*22/140)<12;
+      return x> -445&&abs(z-212+(x+302)*22/140)<(x< -387?23:17);
     }
     for(const row of districts.values())row.nodes=row.nodes.filter(([x,z])=>!inPass(x,z));
     for(let j=walls.length-1;j>=plantStart;j--)if(inPass(...walls[j]))walls.splice(j,1);
+    // Append the wayside inn after the seeded districts. Existing home
+    // identifiers, room variants, and the forest beyond the fork stay put.
+    if(aqueduct)for(const [id,x,z,yaw] of [["inn",-169.5,259.3,1.49],["cart",-162,249.5,.28]]){
+      const [w,h,d]=sizes[id];
+      occupy(x,z,w,d,yaw);
+      landmark(id,x,z,w,h,d,yaw);
+      if(id==="inn")blocks.at(-1).wayside=true;
+      if(id==="cart"){
+        // The scanned front axle sits 17 cm higher than the rear one.
+        // Fit both axles to the crossfall behind the inn.
+        const wagon=blocks.at(-1);
+        wagon.roll=.128;wagon.y+=.016;
+      }
+    }
+    if(aqueduct){
+      plant(-173.8,247.4,7.2,"gold");
+      plant(-177.7,248.8,5.6,"oak");
+      plant(-165.6,270.8,5.4,"pine");
+    }
   }
 
+  // The old survey runs before the joining hills exist. Trim only after the
+  // last random draw, and retire the exact same trunks from the wall index.
+  function fitUplands(chart){
+    const {uplands}=chart,origin=chart.byId.get("guild").x;
+    const removed=new Set();
+    // The crossing survey is complete before these roots are fitted.
+    // Bucket overlapping extents once so each tree only checks its strip.
+    const strips=new Map(),strip=x=>Math.floor(x/12);
+    function mark(marker){
+      const [x,,r]=marker;
+      for(let k=strip(x-r);k<=strip(x+r);k++){
+        if(!strips.has(k))strips.set(k,[]);
+        strips.get(k).push(marker);
+      }
+    }
+    if(uplands.coastBoxes?.length)for(const m of chart.obstacles)mark(m);
+    // The hillside owns collisions past the last native row. Retain a
+    // surveyed tree or stone in place if its whole base fits on the new
+    // dry bank. Both render tiers use this same measured root elevation.
+    function replant(node,X,z,radius,rock){
+      const root=uplands.at(X,z);
+      if(!root?.b.coast||root.b.to!=="guild"||root.y<.45||
+        uplands.track(X,z)<radius+2.65)return false;
+      const reach=radius+.75;
+      for(let j=0;j<8;j++){
+        const a=j*PI/4,foot=uplands.at(X+reach*cos(a),z+reach*sin(a));
+        if(!foot?.b.coast||foot.b.to!=="guild"||abs(foot.y-root.y)>reach*(rock?.23:.39))return false;
+      }
+      let indexed=false;
+      for(let k=strip(X-reach);k<=strip(X+reach);k++)for(const [u,v,r] of strips.get(k)||[]){
+        if(u===X&&v===z&&r===radius){indexed=true;continue;}
+        if((X-u)**2+(z-v)**2<(radius+r+.75)**2)return false;
+      }
+      if(!indexed){
+        chart.addObstacle(X,z,radius);
+        mark([X,z,radius]);
+      }
+      node[5]=null;node[6]=root.y;
+      return true;
+    }
+    const keep=node=>{
+      const [x,z,r,type,,wall,shore]=node;
+      if(shore!=null)return true;
+      const X=x+origin,q=hypot(x/rx,z/rz),edge=(q-.993)*min(rx,rz);
+      const radius=type==="rock"?r*1.02:r*.12;
+      if(edge< -radius-2)return true;
+      if(edge>=0&&(guildForeshore(uplands,X,z,origin,q,min(rx,rz),rx,rz)||uplands.probe(X,z,true))||
+        uplands.track(X,z)<min(7.95,radius+1.85)||
+        edge> -radius&&type==="rock"&&signs.some(k=>
+          uplands.at(X+k*radius,z)||uplands.at(X,z+k*radius))){
+        if(wall)removed.add(wall);
+        return edge>=0&&uplands.coastBoxes?.length>0&&replant(node,X,z,radius,type==="rock");
+      }
+      return true;
+    };
+    for(const row of districts.values())row.nodes=row.nodes.filter(keep);
+    for(let j=walls.length-1;j>=plantStart;j--)if(removed.has(walls[j]))walls.splice(j,1);
+    return removed;
+  }
   // The atlas uses small offline reductions of the same tree and stone scans.
   // Their positions and proportions must be identical across the two views.
   function plants(T,root,api){
     const layers=[];
     function buildLayer(atlas){
-      const group=new T.Group(),batch=GuildKit.batches(T,group,api.model);
+      const group=new T.Group(),batch=GuildKit.batches(T,group,api.model,null,api.fieldWind?.tree);
       root.add(group);
-      for(const {nodes} of districts.values())for(const [x,z,r,type,id] of nodes){
+      for(const {nodes} of districts.values())for(const [x,z,r,type,id,,shore] of nodes){
         const pine=type==="pine",rock=type==="rock";
         const name=atlas?(rock?"crag":pine?"pines":"grove"):(rock?"outcrop":pine?"cypress":"elm");
         const tint=rock?[0xeadccd,0xe3e1de,0xd4c2ba]:pine?[0xb3d8ca,0xd8e5cc,0x9cc6ae]:
@@ -229,7 +379,7 @@ function makeGuildFrontier(plan) {
         // Keep their foundations and walking footprints, lower only the crest.
         const bank=rock&&globalThis.GrandeWorld&&x< -300&&x> -445&&abs(z-212+(x+302)*22/140-20)<8;
         batch.add(name,x,z,width,bank?min(rise,6.2):rise,width*(.89+.042*(id%5)),
-          (id%785)*.008,height(x,z)-r*(rock?.32:.059),tint[id%3]);
+          (id%785)*.008,(shore??height(x,z))-r*(rock?.32:.059),tint[id%3]);
       }
       return {group,apply:batch.update};
     }
@@ -238,7 +388,18 @@ function makeGuildFrontier(plan) {
       const active=layers[k]??=buildLayer(atlas);
       if(layers[1-k])layers[1-k].group.visible=false;
       active.group.visible=true;
-      active.apply(x,z,hx,hz,atlas);
+      // Keep distant canopies over their baked shade when the high bank
+      // opens a view into the valley. Reuse the map scans for distant trees.
+      const view=api.treeView;
+      if(atlas||!view?.extra)return active.apply(x,z,hx,hz,atlas);
+      const far=layers[1]??=buildLayer(true),radius=plan.low?42:55;
+      far.group.visible=true;
+      function near(box){
+        const u=(box.max.x+box.min.x)*.5-x,v=(box.max.z+box.min.z)*.5-z;
+        return u*u+v*v<radius*radius;
+      }
+      active.apply(x,z,radius,radius,false,false,0,box=>near(box)&&view.inFrame(box));
+      far.apply(x,z,hx+view.extra,hz+view.extra,false,false,0,box=>!near(box)&&view.inFrame(box));
     };
   }
   // The only architecture source is the baked asset library. Plantings,
@@ -345,6 +506,8 @@ function makeGuildFrontier(plan) {
     }
   }
   function addNearbyPlants(ids,x,z,dx,dz){
+    if(hypot(x/rx,z/rz)>.65&&typeof Coast!=="undefined"&&Coast.uplands?.coastBoxes?.length)
+      for(const id of ["grove","pines","crag"])ids.add(id);
     for(const area of districts.values()){
       if(abs(area.x-x)>dx+16||abs(area.z-z)>dz+16)continue;
       for(const [u,v,,type] of area.nodes){
@@ -352,8 +515,13 @@ function makeGuildFrontier(plan) {
       }
     }
   }
-  function eachPlant(visitor){
-    for(const area of districts.values())for(const [x,z,r,type] of area.nodes)visitor(x,z,r,type);
+  // The baked shadow texture belongs to the old valley floor. A coastal
+  // tree is rendered in the same batch, but no longer paints that floor.
+  function eachPlant(visitor,includeCoast=false){
+    for(const area of districts.values())for(const [x,z,r,type,,,shore] of area.nodes){
+      if(shore==null)visitor(x,z,r,type);
+      else if(includeCoast)visitor(x,z,r,type,shore);
+    }
   }
-  return {walls,blocks,build,addNearbyPlants,eachPlant};
+  return {walls,blocks,build,addNearbyPlants,eachPlant,fitUplands};
 }

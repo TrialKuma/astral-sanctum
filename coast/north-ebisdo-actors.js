@@ -35,6 +35,50 @@
     globalThis.CoastDelivery?.refine(source,Object.values(r.tileTextures));
     r.templates=templates;
   };
+  // One private surface per scan and detail level. The market jelly lamps
+  // share the original template, so only combatants enter this branch.
+  const fieldSkins=new WeakMap();
+  function fieldSkin(source,fork){
+    if(fieldSkins.has(source))return fieldSkins.get(source);
+    const geometry=source.clone();
+    const {position:p,normal:n}=geometry.attributes;
+    function offset(x,y){
+      if(fork){
+        // Fixed palm, heel, and all three points. Taper the socket below the
+        // crossbar, then bow each outer tine away from the central spine.
+        const d=x-.824,r=Math.abs(d);
+        const neck=-.32*d*smooth(.112,.05,r)*smooth(1.5,1.69,y)*smooth(1.91,1.74,y);
+        const bow=.084*Math.sign(d)*smooth(.043,.112,r)*smooth(1.709,1.879,y)*smooth(2.08,1.975,y);
+        const head=.45*d*smooth(.087,.042,r)*smooth(1.898,2.015,y)*smooth(2.08,2.044,y);
+        return neck+bow+head;
+      }
+      // Pin the six ends and the bell skirt. Separate the outer loops from
+      // the neighbouring curls without inflating the entire tentacle bundle.
+      const arc=smooth(.265,.635,y)*smooth(1.105,.795,y);
+      return Math.sign(x)*.224*smooth(.465,.816,Math.abs(x))*arc;
+    }
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i);
+      if(fork?(x<.59||y<=1.5||y>=2.08):(y<=.265||y>=1.105))continue;
+      const delta=offset(x,y);
+      if(!delta)continue;
+      p.setX(i,x+delta);
+      // Inverse-transpose of (x+offset(x,y),y,z) preserves the baked smooth
+      // normals across UV seams that would split under computeVertexNormals.
+      const h=.0001;
+      const dx=(offset(x+h,y)-offset(x-h,y))/(2*h);
+      const dy=(offset(x,y+h)-offset(x,y-h))/(2*h);
+      const nx=n.getX(i)/(1+dx),ny=n.getY(i)-dy*nx,nz=n.getZ(i);
+      const length=Math.hypot(nx,ny,nz)||1;
+      n.setXYZ(i,nx/length,ny/length,nz/length);
+    }
+    p.needsUpdate=n.needsUpdate=true;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    fieldSkins.set(source,geometry);
+    return geometry;
+  }
+
   r.spawn=function(T,site){
     const original=templates.get(site.skin),root=new T.Group(),scene=original.clone(true);
     const paint=[],bones={};
@@ -53,6 +97,8 @@
       const bind=original.getObjectByName(site.skin+"_mesh");
       const chain=bind.skeleton.bones.map(b=>scene.getObjectByName(b.name));
       skin.bind(new T.Skeleton(chain,bind.skeleton.boneInverses.map(m=>m.clone())),bind.bindMatrix);
+      if(site.regionSite&&site.id&&(site.skin==="hunter"||site.skin==="jelly"))
+        skin.geometry=fieldSkin(bind.geometry,site.skin==="hunter");
       // The CPU view radius already includes wingspan and attack reach.
       skin.frustumCulled=false;
     }

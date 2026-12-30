@@ -13,6 +13,23 @@ function createGroundCamera(T,scene){
   scene.fog=original;
   let sky;
   function reset(){clearance=1;eyeY=undefined;hidden=false;}
+  const farPlane=(run,amount,overlook)=>run+(overlook?181:76)+45*(1-amount);
+  // The hall may push the eye forward under a beam. Measure the visible
+  // depth from the fitted eye, keeping the same horizon through orbit.
+  const deck={
+    nearby(x,z,focus){return Math.abs(x-focus.x)<deck.scatter&&Math.abs(z-focus.z)<deck.scatter;}
+  };
+  function deckView(hall,eye,player,amount,vista=0){
+    // The open landing shares the upper galleries' low sight line. Keep
+    // the exterior reveal, enclosed ground floor and lower market separate.
+    if(!hall?.active||!(hall.level>=0)||hall.level===0&&(hall.inside||vista>0))return null;
+    deck.run=Math.hypot(eye.x-player.x,eye.z-player.z);
+    deck.far=farPlane(deck.run,amount,hall.plot.campus);
+    // Keep fine ground scatter on the facade budget through the change
+    // of camera mode. Open it gradually on the way down to eye level.
+    deck.scatter=lerp(41,76,amount);
+    return deck;
+  }
   function pose(p,court,ground,sn,cs,aspect,base,amount,eyes,dt,snap,visitHall,solidHall=false){
     const foot=ground(p.x,p.z);
     if(snap||eyeY==null||Math.abs(foot-eyeY)>1.35){eyeY=foot;clearance=1;}
@@ -66,7 +83,7 @@ function createGroundCamera(T,scene){
     const y=Math.max(rise+run*Math.tan(tilt),eyeY+1.65);
     hidden=run<(hidden?1.68:1.48);
     const overlook=visitHall?.plot?.campus&&!visitHall.inside&&visitHall.level>=0;
-    const far=run+(overlook?181:76)+45*(1-amount);
+    const far=farPlane(run,amount,overlook);
     return {x,y,z,tilt,fov,tan,run,hidden,close,far,
       halfWidth:far*tan*aspect+Math.abs(lateral)+2,
       halfDepth:Math.max(far*(Math.cos(tilt)+tan*Math.sin(tilt))-run,run)+7};
@@ -75,7 +92,8 @@ function createGroundCamera(T,scene){
     if(!sky){sky=makeStreetSky(T);sky.visible=false;scene.add(sky);}
     return sky;
   }
-  function horizon(view,area,inCity){
+  let skyTarget;
+  function horizon(view,area,inCity,approach,city=Number(!!inCity)){
     if(scene.fog!==fog)original=scene.fog??clearAir;
     if(!view){
       if(sky)sky.visible=false;
@@ -84,17 +102,21 @@ function createGroundCamera(T,scene){
     }
     const u=skyMesh().material.uniforms;
     sky.visible=true;
-    const district=area?.id;
+    const district=area?.id||approach?.id;
+    const blend=area?1:approach?.blend||0;
     const north=district==="north-ebisdo",academy=district==="plorant";
-    u.high.value.set(academy?0x57599b:north?0x3a718a:inCity?0x5284af:0x418cbd);
+    skyTarget??=new T.Color();
+    u.high.value.set(0x418cbd).lerp(skyTarget.set(0x5284af),city);
+    if(academy||north)u.high.value.lerp(skyTarget.set(academy?0x57599b:0x3a718a),blend);
     if(original!==clearAir)u.low.value.copy(original.color);
-    else u.low.value.set(inCity?0xf5dec0:0xf3e3c7);
+    else u.low.value.set(0xf3e3c7).lerp(skyTarget.set(0xf5dec0),city);
     fog.color.copy(u.low.value);
-    fog.near=view.run+(north?6:academy&&view.far-view.run>151?57:academy?9:16);
-    fog.far=view.far-(north?12:4);
+    const start=north?6:academy&&view.far-view.run>151?57:academy?9:16;
+    fog.near=view.run+lerp(16,start,blend);
+    fog.far=view.far-lerp(4,north?12:4,blend);
     scene.fog=fog;
   }
-  return {pose,horizon,reset,skyMesh};
+  return {pose,deckView,horizon,reset,skyMesh};
 }
 
 // Draw at the far depth, behind the opaque scene. The ray rotates with

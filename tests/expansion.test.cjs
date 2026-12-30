@@ -60,7 +60,7 @@ test("四表的 BOM、字段、编译哈希、导出回读和标准检查命令�
       assert.equal(C.infer(exported),k);
       assert.deepEqual(C.compile({[k]:exported},v),v,hero+" "+k);
     }
-    assert.equal(Object.keys(v.skills).length,17);assert.deepEqual(Object.keys(v.weapons),["NW1","RW1","HW1"]);
+    assert.equal(Object.keys(v.skills).length,19);assert.deepEqual(Object.keys(v.weapons),["NW1","RW1","HW1"]);
     assert.equal(v.skills.N01.maxLevel,10);
     assert.equal(v.skills.R04.hero,"ric");
     for(const id of Object.keys(v.skills)){
@@ -294,9 +294,9 @@ test("纯元素卡首槽显式配置同色牵引，本源崩碎改为暗珠牵�
   assert.ok(g.equip(index,1));
   const card=g.cardInfo(index);
   assert.deepEqual([card.passive.id,card.passive.color,card.passive.amount],["draw","dark",50]);
-  assert.deepEqual([card.attack,card.breakPower,g.activeSkill(index).radius],[150,55,8]);
-  assert.equal(g.upgradePreview(index).next.attack,165);
-  assert.deepEqual(json(g.orbOdds()),[{color:"dark",chance:.5},{color:"ice",chance:.25},{color:"fire",chance:.25}]);
+  assert.deepEqual([card.attack,card.breakPower,g.activeSkill(index).radius],[240,80,8]);
+  assert.equal(g.upgradePreview(index).next.attack,264);
+  assert.deepEqual(json(g.orbOdds()),[{color:"dark",chance:.5},{color:"light",chance:.25},{color:"fire",chance:.25}]);
   assert.ok(g.warpToZone("guild"));
   assert.deepEqual([...s.orbs],["dark","dark"]);
 });

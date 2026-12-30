@@ -8,6 +8,7 @@ const grandeAsset=(()=>{
       const {assets,location}=CoastPlatform.browser;
       let src="./coast/assets/"+id+".glb.js";
       if((id==="haart"||id==="haart-field")&&/^https?:$/.test(location?.protocol))src+="?v=18b";
+      if(["harbor-homes","guild-hall","harbor-works"].includes(id)&&/^https?:$/.test(location?.protocol))src+="?v=36a";
       if(typeof CoastPacket==="function")return CoastPacket(assets.url(src).href,key,prefetch);
       const load=assets.script(src,{keep:true}).catch(error=>{
         pending.delete(id);

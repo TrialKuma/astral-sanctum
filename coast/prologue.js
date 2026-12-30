@@ -239,13 +239,13 @@ globalThis.Prologue=(()=>{
     if(!d["ne-leviathan"])return ["第四幕开启","前往北埃比斯度","ne-leviathan"];
     return endgameTask(d,z,worldTier,Coast);
   }
-  function task(g){
+  function task(g,storyOnly=false){
     const s=g.state,d=s.defeated,flags=s.story,z=g.zone();
     const {world:Coast}=g.catalogue;
     const area=world?.get(z)||region;
     if(area){
       const mark=s.drops.find(a=>a.home===z&&a.imprint);
-      if(mark)return [area.name,"拾取共鸣晶髓","drop/"+mark.id];
+      if(!storyOnly&&mark)return [area.name,"拾取共鸣晶髓","drop/"+mark.id];
       if(area.id==="plorant"){
         if(d["pl-giant"])return world?nextChapterTask(d,z,s.worldTier,Coast):[area.name,"巡游",undefined];
         if(!d["pl-haze"])return [area.name,"菌幕守卫·紫伞","pl-haze"];
@@ -273,10 +273,10 @@ globalThis.Prologue=(()=>{
     const guild=z==="guild",title=guild?"歇业盘点":"浅滩异响";
     const step=(msg,id)=>[title,msg,id];
     const loot=s.drops?.find(a=>a.home===z&&a.kind&&a.imprint);
-    if(loot)return step("拾取共鸣晶髓","drop/"+loot.id);
+    if(!storyOnly&&loot)return step("拾取共鸣晶髓","drop/"+loot.id);
     const fire=z==="port"&&g.hero==="knibbs"&&!d.chime&&s.drops?.find(a=>a.source==="cliff-mill"&&a.items?.fire);
-    if(fire)return ["风车高坡","拾取火晶髓","drop/"+fire.id];
-    // A single destination is enough. Combat and rewards teach the mechanics.
+    if(!storyOnly&&fire)return ["风车高坡","拾取火晶髓","drop/"+fire.id];
+    // The compact story route remains available for scripted tutorials.
     if(guild){
       if(!d.rift){
         if(!flags.informant&&!d.alley)return step("找酒吧常客","informant");
@@ -291,7 +291,7 @@ globalThis.Prologue=(()=>{
       if(!d["west-pack"])return step(d["dock-salt"]?"击败西湾霜风鳐":"调查西湾","west-pack");
       if(!d["east-pack"])return step("东湾 · 古礁岩甲兽","east-pack");
       // The windmill is a detour for the first fire upgrade. It never gates the pass.
-      if(g.hero==="knibbs"&&!d["cliff-mill"]&&g.cardInfo(0)?.level===1&&!s.materials.fire){
+      if(!storyOnly&&g.hero==="knibbs"&&!d["cliff-mill"]&&g.cardInfo(0)?.level===1&&!s.materials.fire){
         const boss=Coast.bySite.get("chime");
         if(Math.hypot(s.player.x-boss.x,s.player.z-boss.z)>43)
           return ["风车高坡","取火晶髓，强化聚爆弹","cliff-mill"];
@@ -300,5 +300,32 @@ globalThis.Prologue=(()=>{
     }
     return nextChapterTask(d,z,s.worldTier,Coast);
   }
-  return {npcs,zones,encounters,readLine,next,task,hasPortrait:id=>!!faces[id]};
+  // Derive side objectives from actual encounters, quest flags and drops.
+  // A stable key lets a pin follow the windmill fight to its crystal, while
+  // the main story keeps advancing beside it without a second save schema.
+  function tasks(g){
+    const s=g.state,d=s.defeated,zone=g.zone();
+    const rows=[{key:"story",route:task(g,true),icon:"quest"}];
+    const event=s.activeEvent;
+    if(event?.ev&&event.ev.home===zone){
+      const count=event.mobs.length,done=event.mobs.reduce((n,m)=>n+Number(!!m.dead),0);
+      rows.push({key:"event/"+event.id,icon:"battle",route:[event.ev.name,"击败敌人 "+done+" / "+count,event.id]});
+    }
+    const drops=s.drops||[];
+    for(const drop of drops){
+      if(drop.home!==zone||!drop.imprint)continue;
+      const id="drop/"+drop.id,site=g.catalogue.world.bySite.get(drop.source);
+      rows.push({key:id,icon:"inspect",route:[site?.name||"共鸣晶髓","拾取共鸣晶髓",id]});
+    }
+    if(zone==="port"&&g.hero==="knibbs"&&!d.chime){
+      const fire=drops.find(a=>a.source==="cliff-mill"&&a.items?.fire);
+      if(fire)rows.push({key:"mill",icon:"inspect",route:["风车高坡","拾取火晶髓","drop/"+fire.id]});
+      else if(d["west-pack"]&&!d["cliff-mill"]&&g.cardInfo(0)?.level===1&&!s.materials.fire)
+        rows.push({key:"mill",icon:"forge",route:["风车高坡","取火晶髓，强化聚爆弹","cliff-mill"]});
+    }
+    const errand=zone==="guild"&&g.supplies?.errand?.();
+    if(errand)rows.push(errand);
+    return rows;
+  }
+  return {npcs,zones,encounters,readLine,next,task,tasks,hasPortrait:id=>!!faces[id]};
 })();

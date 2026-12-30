@@ -107,7 +107,7 @@ test("卡册和出战槽共用缩图，打开详情加载原画",()=>{
   assert.ok(detail.innerHTML.includes(full));
   assert.doesNotMatch(detail.innerHTML,/srcset=/);
 });
-for(const hero of ["knibbs","ric"]){
+for(const hero of ["knibbs","ric","haart"]){
   test(hero+" 出战四槽和全部术式使用同一套卡画与配方，点击方卡可查看详情",()=>{
     const {body,order,skills,detail,click}=book(hero);
     const slots=body.innerHTML.match(/<button class="bp-card"[\s\S]*?<\/button>/g);
@@ -189,7 +189,7 @@ test("新档锁定卡可预览，HUD 共鸣与升级保留二级卡片",()=>{
   assert.match(detail.innerHTML,/class="bp-learned"/);
   click({act:"upgrade"});assert.equal(popup.open,true);
   assert.match(popup.innerHTML,/总基础伤害.*?50.*?55/s);
-  assert.match(popup.innerHTML,/总击溃力.*?70.*?77/s);
+  assert.match(popup.innerHTML,/总击溃力.*?75.*?83/s);
   assert.match(popup.innerHTML,/弱点破甲/);
   assert.doesNotMatch(popup.innerHTML,/等级倍率|每段|常态伤害|击溃伤害|满级|估算|实战施放/);
   click({act:"level-up"});assert.equal(popup.open,false);
@@ -364,9 +364,9 @@ test("技能卡按合计值取整，升级后与预览一致并保留实战精�
   game.state.materials.fire=game.state.materials.scroll=1;
   click({card:String(i)});click({act:"upgrade"});
   const text=popup.innerHTML.replace(/<[^>]*>/g," ").replace(/\s+/g," ");
-  assert.match(text,/总基础伤害 45 50 总击溃力 75 83/);
+  assert.match(text,/总基础伤害 54 59 总击溃力 84 92/);
   click({act:"level-up"});
-  assert.match(body.innerHTML,/赤符·咒缚，总基础伤害 50，总击溃力 83/);
-  assert.match(detail.innerHTML,/总击溃力<\/dt><dd>83<\/dd>/);
-  assert.equal(game.activeSkill(i).breakPower,27.5);
+  assert.match(body.innerHTML,/咒缚·赤符，总基础伤害 59，总击溃力 92/);
+  assert.match(detail.innerHTML,/总击溃力<\/dt><dd>92<\/dd>/);
+  assert.ok(Math.abs(game.activeSkill(i).breakPower-30.8)<1e-6);
 });

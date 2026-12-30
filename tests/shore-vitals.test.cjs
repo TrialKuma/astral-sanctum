@@ -13,6 +13,12 @@ function field(view={}){
     get innerHTML(){return this.content;}
     set innerHTML(value){
       this.content=value;
+      if(this.className==="crest-anchor"){
+        const mark=new Part();
+        mark.dataset.element=value.match(/data-element="([^"]+)"/)[1];
+        this.children=[mark];this.firstElementChild=mark;
+        return;
+      }
       if(this.children.length)return;
       if(value==="<b></b><i></i>"){this.firstElementChild=new Part();this.lastElementChild=new Part();return;}
       this.children=[new Part(),new Part(),new Part(),new Part()];
@@ -30,6 +36,8 @@ function field(view={}){
   }
   const ui={},by=k=>ui[k]??=new Part();
   const layer=by("field-labels");layer.clientWidth=390;layer.clientHeight=700;
+  by("road-closure").hidden=true;
+  by("beads").bounds={left:88,top:10,width:212,height:25};
   by("basic").bounds={left:280,top:570,width:110,height:108};
   by("roll").bounds={left:208,top:609,width:56,height:56};
   by("speak").hidden=true;
@@ -53,6 +61,42 @@ function field(view={}){
   const run=(pt=end)=>{end=pt;hud.field(game);return layer.children.find(e=>e.dataset.mob==="stag"&&!e.removed);};
   return {c,game,run,m,bearing,layer,ui};
 }
+test("营地回血点在圈外标距离，站入后区分回血、满血、GM 暂停，进屋与离开即隐藏",()=>{
+  let visible=true;
+  const {c,game,layer,run}=field({visiblePin:()=>visible});
+  game.state.mobs=[];game.state.player={...p};
+  game.zone=()=>"plorant";c.Coast.warps={plorant:[0,0]};c.Coast.spring={radius:2.32};
+  game.state.player.x=7;
+  run();
+  const pin=layer.children.find(el=>el.className==="spring-pin");
+  assert.ok(pin&&!pin.hidden);
+  assert.equal(pin.lastElementChild.textContent,"7 m");
+  visible=false;run();assert.ok(pin.hidden);
+  visible=true;game.state.player.x=0;run();
+  assert.equal(pin.lastElementChild.textContent,"已满血");
+  game.state.player.hp=33;run();
+  assert.equal(pin.lastElementChild.textContent,"回复中");assert.ok(pin.classes.has("healing"));
+  game.gm={flags:{stopRegen:true}};run();
+  assert.equal(pin.lastElementChild.textContent,"回复暂停");assert.ok(!pin.classes.has("healing"));
+  game.state.dwelling={inside:true};run();assert.ok(pin.hidden);
+  game.state.dwelling=null;game.state.player.x=38;run();assert.ok(pin.hidden);
+  assert.equal(layer.children.filter(el=>el.className==="spring-pin").length,1);
+});
+test("灯蕊蛾仅在播粉前摇给触角留出一行，其他血条不跟随抬高",()=>{
+  const {m,run}=field();
+  Object.assign(m.site,{wild:true,kind:"lanternmoth",labelHeight:2.92});
+  const y=pin=>Number(pin.style.transform.match(/translate\(\d+px,(\d+)px/)[1]);
+  const rest=y(run());
+  m.warn={label:"灯蕊播粉"};
+  const cast=run();
+  assert.equal(cast.lastElementChild.textContent,"灯蕊播粉");
+  assert.equal(y(cast),rest-25);
+  m.warn=null;
+  assert.equal(y(run()),rest);
+  m.site.kind="shaleclaw";
+  m.warn={label:"前爪掘扫"};
+  assert.equal(y(run()),rest);
+});
 test("横屏眼高贴近目标时血条避开元素珠，头部出框仍保留，转身和隔墙时隐藏",()=>{
   const view={shoulder:1,visiblePin:()=>visible};
   let visible=true;
@@ -160,6 +204,9 @@ test("暴露的核心按有效命中结算，换回本体时无血条残影",()=
 test("路标转向街角，距离仍指向目标，不把第一段长度标为全程",()=>{
   const {c,run,game,bearing}=field();
   game.state.guide={name:"沧渊",x:0,z:71};
+  run();
+  assert.equal(bearing.hidden,true);
+  game.state.tracking=true;
   c.window.GrandeRegion=c.GrandeRegion={waypoint:()=>({x:8,z:0})};
   run();
   assert.equal(bearing.lastElementChild.textContent,"沧渊 71 m");
@@ -260,4 +307,121 @@ test("最后一次没有虚假的倒计时，实体掉落优先且空槽短显",
   run(pos);assert.equal(active().length,0,"无刷新时间的遭遇不挂空钟");
   m.remaining=1;
   run(pos);assert.equal(active().length,0,"不把无限冷却格式化为倒计时");
+});
+
+test("普攻圈仅由可攻击的活怪触发，守卫算怪，资源、隔墙和未解锁目标不算",()=>{
+  const reveal=vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../coast/view.js"),"utf8")+"\nshowsAttackRing");
+  const {game,m}=field();
+  game.inSight=mob=>!mob.blocked;
+  const ring=(distance,showing=false,radius=4.2)=>{
+    m.z=distance;return reveal(game,m,radius,showing);
+  };
+  assert.ok(ring(8));
+  assert.equal(ring(8.1),false);
+  assert.ok(ring(9.5,true));
+  assert.equal(ring(9.6,true),false);
+  assert.ok(ring(12,false,9),"长射程武器也在入射程之前提示");
+  m.site.hazard=true;
+  assert.ok(ring(3),"高危区的守卫仍是敌人");
+  for(const [subject,key] of [[m.site,"resource"],[m,"dead"],[m,"locked"],[m,"blocked"]]){
+    subject[key]=true;
+    assert.equal(ring(.3,true),false,key);
+    subject[key]=false;
+  }
+});
+
+test("过肩和第一人称血条固定在屏幕下方，竖屏让出右手操作区",()=>{
+  for(const [width,height,x,y] of [[1320,650,660,621],[390,844,90,807],[844,390,422,373]]){
+    for(const shoulder of [.7,1]){
+      const {run,layer}=field({shoulder});
+      layer.clientWidth=width;layer.clientHeight=height;
+      run();
+      const pilot=layer.children.find(v=>v.className==="vessel pilot");
+      assert.ok(pilot.classes.has("docked"));
+      assert.equal(pilot.hidden,false);
+      assert.equal(pilot.style.transform,"translate("+x+"px,"+y+"px) translate(-50%,-100%)");
+    }
+  }
+});
+
+test("拾取指引使用实际拾取半径，在触达前不提前收起",()=>{
+  const {run,game,bearing}=field();
+  game.state.mobs=[];
+  const formulas={pickupRadius:2.4};
+  game.catalogue={campaign:{tables:{formulas}}};
+  game.state.tracking=true;
+  game.state.guide={name:"火晶髓",x:0,z:2.65,pickup:true};
+  run();assert.equal(bearing.hidden,false);
+  assert.equal(bearing.lastElementChild.textContent,"火晶髓 3 m");
+  game.state.guide.z=2.4;
+  run();assert.equal(bearing.hidden,true);
+  formulas.pickupRadius=2.35;
+  run();assert.equal(bearing.hidden,false);
+});
+
+test("普通怪待机无单独属性标，锁定、受伤、染色、预警和退战复用血条内同一挂点",()=>{
+  const {game,m,run}=field();
+  game.inCombat=()=>false;m.z=8;
+  const pin=run();
+  assert.ok(pin.classes.has("idle")&&pin.children[0].hidden&&pin.refs.b.hidden);
+  const badge=pin.children[1].children.find(child=>child.className==="crest-anchor");
+  assert.ok(badge?.hidden);
+  assert.equal(badge.firstElementChild.dataset.element,"ice");
+  for(const [key,value] of [["z",2],["hp",105],["red",12],["warn",{label:"冲锋"}],["aggressive",true]]){
+    const old=m[key];
+    m[key]=value;
+    assert.equal(run(),pin);assert.ok(!pin.classes.has("idle")&&pin.refs.b.hidden,key);
+    assert.equal(badge.hidden,false,key);
+    m[key]=old;
+    assert.ok(run().classes.has("idle"));
+    assert.equal(badge.hidden,true,key);
+  }
+  const resource=field();
+  resource.m.site.resource=true;
+  assert.equal(resource.run().refs.b.textContent,"210");
+  assert.ok(!resource.run().children[1].children.some(n=>n.className==="crest-anchor"));
+});
+
+test("元素换色、贴边裁剪、死亡和回场不会留下旧标，首领和精英保留血条",()=>{
+  for(const flags of [{},{isBoss:true},{elite:true},{leader:true}]){
+    const {run,m,layer}=field();
+    Object.assign(m.site,flags);m.z=8;
+    const el=run(),rail=el.children[1],anchor=rail.children[0];
+    assert.equal(anchor.hidden,!Object.keys(flags).length);
+    m.site.element="wind";m.aggressive=true;
+    assert.equal(run(),el);
+    assert.equal(rail.children.length,1);
+    assert.equal(anchor.firstElementChild.dataset.element,"wind");
+    assert.ok(!anchor.hidden);
+    layer.clientHeight=278;
+    run({x:134,y:4});
+    assert.equal(anchor.hidden,!flags.elite);
+    run({x:132,y:72});assert.ok(!anchor.hidden);
+    assert.equal(run({x:400,y:55}),undefined);
+    assert.ok(el.removed);
+    m.aggressive=false;
+    const next=run({x:108,y:95});
+    assert.notEqual(next,el);
+    assert.equal(next.children[1].children[0].hidden,!Object.keys(flags).length);
+    m.dead=true;assert.equal(run(),undefined);assert.ok(next.removed);
+  }
+});
+
+test("精英头顶保留强化双槽，永不预告掉落，贴边时让开小地图和珠槽",()=>{
+  const {m,run,game,ui}=field();
+  ui.quest.hidden=true;
+  m.site.elite=true;
+  game.reward=()=>assert.fail("精英头顶不需要获取掉落");
+  const pin=run();
+  assert.equal(pin.className,"vessel elite");
+  assert.ok(!pin.classes.has("idle")&&pin.children[0].hidden&&pin.refs.b.hidden&&!pin.children[2].hidden);
+  const pos=pt=>run(pt).style.transform.match(/translate\((\d+)px,(\d+)px/).slice(1).map(Number);
+  const [x,y]=pos({x:196,y:35});
+  assert.ok(x===196&&y-26>=35);
+  const [right]=pos({x:384,y:292});
+  assert.ok(right+70<=390);
+  m.hp=87;m.z=8;
+  assert.deepEqual(pos({x:195,y:361}),[195,358]);
+  assert.equal(pin.refs["div i"].style.transform,"scaleX("+(87/210)+")");
+  assert.ok(pin.children[0].hidden);
 });

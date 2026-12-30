@@ -137,9 +137,9 @@ function createCombatFinish(T,scene,camera,streams){
 function createBarrierWeave(T){
   const phase={value:new T.Vector3()};
   const wrapped=new Map();
-  function bind(actor){
+  function bind(actor,hero=window.Grande?.hero){
     if(!actor)return;
-    const amber=window.Grande?.hero==="knibbs"||window.Grande?.haart;
+    const amber=hero==="knibbs"||hero==="haart";
     const materials=new Set(actor.userData.bodyMaterials||[]);
     if(!materials.size)actor.traverse(n=>{
       if(n.isSkinnedMesh)materials.add(n.material);

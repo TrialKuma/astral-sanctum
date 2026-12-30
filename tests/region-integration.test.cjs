@@ -177,7 +177,7 @@ for(const [hero,hold] of [["knibbs",false],["knibbs",true],["ric",false]])test("
     wasBroken=m.broken>0;
   }
   assert.equal(s.deaths,0);assert.equal(m.dead,true);
-  assert.equal(blocks,hero==="knibbs"?12:5);
+  assert.equal(blocks,hero==="knibbs"?(hold?11:10):5);
   assert.ok(s.time<(hero==="ric"?65:hold?145:160),"区域独立卡组完成");
   assert.ok(casts>2&&rolls>0);
   assert.equal(s.defeated[m.site.id],1);

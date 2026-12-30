@@ -15,10 +15,12 @@ test("只有可进入的沿街建筑登记为住宅，外部碰撞不向追兵�
   assert.equal(count("plorant"),town.lots.filter(row=>row.kind==="house").length);
   assert.equal(count("port"),C.layout.port.landmarks.filter(row=>row.model==="chartHouse").length);
   const guild=homes.list.filter(a=>a.region==="guild");
-  assert.equal(guild.filter(a=>a.spec.single).length,210);
+  assert.equal(guild.filter(a=>a.spec.single).length,211);
   assert.deepEqual([...new Set(guild.map(a=>a.south))].sort(),[0,1,2,3,4]);
   assert.equal(guild.filter(a=>!a.spec.single).length,5);
   assert.equal(count("north"),14);
+  assert.equal(homes.list.at(-1),homes.lot(ctx.GrandeCity.homeLots().find(l=>l.row.wayside).row));
+  assert.ok(homes.list.slice(-15,-1).every(a=>a.region==="north"));
   for(const [id,house] of homes.list.entries()){
     assert.equal(house.id,id);
     assert.ok(house.layout.name&&house.district);
@@ -58,6 +60,67 @@ const file=name=>fs.readFileSync(path.join(__dirname,"..",name),"utf8");
 const host={};
 vm.compileFunction(file("vendor/three.file.min.js"),["window"])(host);
 const T=host.RiftFileThree;
+
+test("南港各宅保留真人尺度的床、桌、凳，实物与碰撞框、过道、地毯和门扇对齐",async()=>{
+  // Use the shipped meshes and their actual instance transforms. Skip the
+  // texture bindings only, so this test also runs without a browser.
+  const packet=vm.runInNewContext(file("coast/assets/harbor-homes.glb.js"),{window:{}});
+  const bytes=Buffer.from(packet,"base64"),end=20+bytes.readUInt32LE(12);
+  const doc=JSON.parse(bytes.toString("utf8",20,end));
+  doc.materials=doc.materials.map(({name})=>({name}));
+  const json=JSON.stringify(doc);
+  assert.ok(Buffer.byteLength(json)<=end-20);
+  bytes.fill(32,20,end);bytes.write(json,20);
+  const window={RiftFileThree:T};
+  vm.runInNewContext(file("vendor/gltf.file.js"),{window,ArrayBuffer,TextDecoder,URL,console,AbortController,performance});
+  const create=vm.runInNewContext(file("coast/homes-view.js")+"\ncreateCoastHomesView",{
+    ...window,Uint8Array,console,performance,grandeAsset:()=>Uint8Array.from(bytes)
+  });
+  const scene=new T.Scene(),registry={...homes},eye=new T.PerspectiveCamera();
+  const view=create(T,scene,registry,{protect(){}},"full",()=>{});
+  const player={},s={player};
+  s.dwelling=homes.bind(player,s);
+  for(const a of homes.list.filter(h=>h.harbor)){
+    const {k,sy,variant}=a;
+    Object.assign(player,homes.world(a,0,0));
+    await view.prepare(player);
+    assert.ok(registry.ready(a));
+    eye.position.set(player.x,a.y+2.08,player.z);
+    eye.lookAt(player.x+a.s,eye.position.y,player.z+a.c);eye.updateMatrixWorld();
+    view.update(s,eye,false,(x,z)=>x===a.x&&z===a.z,-a.s,-a.c);
+    scene.updateMatrixWorld(true);
+    const bounds={};
+    for(const [name,[u,v]] of Object.entries(a.layout.fittings)){
+      const mesh=scene.getObjectByName(name);
+      assert.ok(mesh.visible,name);
+      const box=mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrix);
+      const size=box.getSize(new T.Vector3()).multiply(new T.Vector3(k,sy,k));
+      bounds[name.split("_").pop()]=size;
+      assert.ok(Math.abs(mesh.position.x-u)+Math.abs(mesh.position.z-v)<.001);
+      assert.ok(Math.abs(mesh.position.y-a.spec.floor)<.001);
+      if(name.endsWith("Rug"))continue;
+      const centre=box.getCenter(new T.Vector3());
+      assert.ok(Math.abs(centre.x-u)+Math.abs(centre.z-v)<.01,name+" 模型中心与碰撞中心");
+      const frame=a.blocks.find(b=>b.x===u&&b.z===v);
+      assert.ok(frame&&Math.abs(frame.w*2*k-size.x)<.025&&Math.abs(frame.d*2*k-size.z)<.025,name);
+      assert.ok(Math.abs(frame.h*sy-size.y)<.02);
+    }
+    // Deduct both bedposts, then leave room beyond boots and hair.
+    assert.ok(bounds.Berth.z-.30>2.46+.18&&bounds.Berth.x>1.35);
+    assert.ok(bounds.Stool.y>.6&&bounds.Stool.y<.7);
+    assert.ok(bounds.Table.y>1.4&&bounds.Table.y<1.6);
+    const door=scene.getObjectByName("DoorL_Leaf"),mat=new T.Matrix4();
+    assert.equal(door.count,1);
+    door.getMatrixAt(0,mat);
+    const rug=scene.getObjectByName("Room"+variant+"_Rug");
+    assert.ok(door.geometry.boundingBox.clone().applyMatrix4(mat).min.y>
+      rug.geometry.boundingBox.clone().applyMatrix4(rug.matrixWorld).max.y);
+    for(const x of [-.16,.16])for(let z=-.35;z<a.spec.d*k;z+=.1){
+      const p=homes.world(a,x/k,z/k);
+      assert.ok(homes.resume({...p,homeId:a.id}),a.id+" 床边到门外通道");
+    }
+  }
+});
 
 test("工会窄巷调低镜头时越过对面屋檐后再转平，拖到底仍回到眼睛高度",()=>{
   const camera=vm.runInNewContext(file("coast/ground-camera.js")+"\ncreateGroundCamera",{Coast:C})(T,new T.Scene());
@@ -99,10 +162,61 @@ test("门外背向屋顶才启用遮挡测试，第一人称跨门槛时保留�
     };
     eye.position.set(player.x,a.y+2.08,player.z);
     assert.ok(!update(false),"门头视角 "+a.id);
-    eye.position.y+=8;
+    if(a.hall){
+      // At the old shop test height we are still under the clerestory.
+      eye.position.y=a.y+10.08;
+      assert.ok(!update(false),"会馆挑高内保留屋顶");
+      const lot=ctx.GrandeCity.homeLots().find(l=>l.id==="hall");
+      const parts=vm.runInContext("GuildKit",ctx).layout(lot.id,lot.w,lot.h,lot.d,lot.variant);
+      const eave=parts.find(part=>part.id==="ridge"&&part.x===0);
+      eye.position.y=lot.y+eave.y+.15;
+    }else eye.position.y+=8;
     assert.ok(update(false),"高机位 "+a.id);
     assert.ok(!update(true),"地图 "+a.id);
   }
+});
+
+test("联合工会会馆对齐翼楼、门阶与挑高，双翼可达，柜台、地图桌和前柱挡人",()=>{
+  const lot=ctx.GrandeCity.homeLots().find(l=>l.id==="hall"),a=homes.lot(lot.row);
+  assert.equal(a.hall,true);
+  assert.match(a.layout.name,/委托大厅/);
+  assert.equal(a.x,ctx.Grande.guildX+lot.x);
+  assert.equal(a.z,lot.z);
+  assert.equal(a.y,lot.foundation.level);
+  assert.ok(a.spec.iw*a.k>lot.w*.45&&a.spec.iw*a.k<lot.w*.5);
+  assert.ok(a.spec.height*a.sy>12);
+  assert.ok(Math.abs(a.spec.d*a.k-lot.d/2)<1e-6);
+  assert.ok(Math.abs((a.spec.apron-a.spec.d)*a.k-lot.foundation.run)<1e-6);
+  const p=front(a,1.25),room=homes.bind(p,{});
+  const move=(x,z)=>room.move(x,z,valid,free);
+  move(0,-8.25);
+  assert.equal(room.current,a);
+  const pos=(u,v)=>Object.assign(p,homes.world(a,u/a.k,v/a.k));
+  const reaches=(u,v)=>assert.ok(Math.hypot(p.x-a.x-u,p.z-a.z-v)<.01);
+  reaches(0,0);
+  for(const sign of [-1,1]){
+    pos(0,1.51);
+    move(sign*8.86,0);reaches(sign*8.86,1.51);
+    assert.equal(room.current,a);
+    assert.equal(room.surface(p.x,p.z),a.y);
+    assert.ok(homes.resume({...p,homeId:a.id}));
+    move(0,5);
+    assert.ok(p.z<a.z+2.25,"候位长凳");
+    pos(0,3.2);move(sign*7,0);
+    assert.ok(Math.abs(p.x-a.x)<4,"柱座");
+    assert.ok(room.blocksCamera(a.x+4.56*sign,a.z+3.17,2));
+    pos(sign*5.92,1.51);
+    move(0,-4.31);reaches(sign*5.92,-2.8);
+    move(sign*2.9,0);reaches(sign*8.82,-2.8);
+    assert.equal(room.current,a);
+    assert.ok(!homes.resume({x:a.x+sign*8.86,z:a.z+4,homeId:a.id}),"室外凹角");
+  }
+  pos(0,0);move(0,-6);
+  assert.ok(p.z>a.z-3.28,"登记台");
+  pos(8.84,1);move(0,-3);
+  assert.ok(p.z>a.z,"航图桌");
+  pos(-8.84,-2.62);move(0,-4);
+  assert.ok(p.z>a.z-4.58,"委托板");
 });
 
 test("屋后剪影共享蒙皮，只画在前景深度之后，换人时清空旧骨骼",()=>{

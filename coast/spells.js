@@ -5,8 +5,8 @@ function makeRift(campaign=globalThis.Grande,platform=CoastPlatform.browser){
   const elements = {fire:"火", ice:"冰", wind:"风"};
   const colors = {fire:"#ff914b", ice:"#74d8ff", wind:"#7de8bb"};
   if(campaign){
-    Object.assign(elements,{earth:"土",dark:"暗"});
-    Object.assign(colors,{earth:"#f6b54c",dark:"#bd8aff"});
+    Object.assign(elements,{earth:"土",dark:"暗",light:"光"});
+    Object.assign(colors,{earth:"#f6b54c",dark:"#bd8aff",light:"#ffe28a"});
   }
   const palette=campaign?.palette||Object.keys(elements);
   const types = {blunt:"打击", pierce:"穿刺", slash:"斩击",magic:"法术"};
@@ -14,11 +14,6 @@ function makeRift(campaign=globalThis.Grande,platform=CoastPlatform.browser){
   const tagNames={basic:"普攻",skill:"技能",slash:"斩击",pierce:"穿刺",blunt:"打击",
     magic:"法术",fire:"火",ice:"冰",wind:"风"};
   Object.assign(tagNames,elements);
-  // Light is a monster/crest affinity paired with dark, not a colour in any hero's deck.
-  if(campaign){
-    elements.light="光";
-    colors.light="#ffe28a";
-  }
   const base = [
     {name:"爆裂炎弹",cost:["fire","fire"],elements:["fire"],type:"blunt",shape:"circle",range:11,radius:2.8,
       baseDamage:46,breakPower:32,delay:.32,tint:"#ff8a3d",role:"爆炸击退"},
@@ -196,7 +191,10 @@ function makeRift(campaign=globalThis.Grande,platform=CoastPlatform.browser){
   function hitElement(action,target){
     const choices=action?.elements;
     if(!choices?.length||(!action.baseDamage&&!action.breakPower&&!action.tags?.includes("basic")))return;
-    if(campaign)return choices[0];
+    if(campaign){
+      if(action.id==="H06")return target==="dark"?"light":"dark";
+      return choices[0];
+    }
     if(choices.includes(opposite[target]))return opposite[target];
     return choices.find(e=>e!==target)||choices[0];
   }
@@ -296,7 +294,7 @@ function makeRift(campaign=globalThis.Grande,platform=CoastPlatform.browser){
   }
   // The red rate is dealt in points. Consume only the budget actually spent
   // clearing red before applying the yellow rate to the remainder.
-  function resolveDamage(st,action,{power=action.trick||action.id==="R04"?1.3:1,poise=1,target=null,defense=0,broken=false,crit=false,superCrit=false,red=0}={}){
+  function resolveDamage(st,action,{power=action.trick||action.id==="R04"?1.3:1,poise=1,target=null,defense=0,broken=false,weakMarked=false,crit=false,superCrit=false,red=0}={}){
     const tags=action.tags,basic=tags.includes("basic");
     const matches=st.modifiers.filter(mod=>mod.tags.some(tag=>tags.includes(tag)));
     let flat=0,percent=0,more=1;
@@ -308,25 +306,28 @@ function makeRift(campaign=globalThis.Grande,platform=CoastPlatform.browser){
     const base=basic?st.baseAtk:action.baseDamage;
     const mult=(basic?action.mult:st.skillMult)*power;
     const attack=st.atkMult*(1+percent)*more;
-    const defenseFactor=broken||action.ignoreDefense?1:1-defense;
+    const effDefense=action.id==="N06"&&!action.ignoreDefense?defense*.5:defense;
+    const defenseFactor=broken||action.ignoreDefense?1:1-effDefense;
     const element=hitElement(action,target),kind=affinityKind(element,target);
     const elementFactor=elementRate(st,kind);
-    const breakFactor=broken?st.breakMult+(action.brokenBonus||0)/100:1;
+    const execBonus=(broken||weakMarked&&action.id==="N06")?(action.brokenBonus||0)/100:0;
+    const breakFactor=(broken?st.breakMult:1)+execBonus;
     const punishFactor=broken?1+(action.extra?.exploit||0)/100:1;
+    const markFactor=weakMarked?1.2:1;
     const critFactor=crit?st.critMult:1,superFactor=crit&&superCrit?st.sCritMult:1;
     const panel=base>0?(base+flat)*mult*attack:0;
-    const raw=panel*defenseFactor*elementFactor*breakFactor*punishFactor*critFactor*superFactor;
+    const raw=panel*defenseFactor*elementFactor*breakFactor*punishFactor*markFactor*critFactor*superFactor;
     const shock=!basic&&!!action.shock;
     const bp=basic?st.baseBreakPower*action.breakScale:skillBreakPower(st,action);
     // Same-element marking is halved once, independent of damage tuning.
     const poiseFactor=kind==="resist"&&!basic&&!shock ? .5 :
       elementFactor*(kind==="weak"?1+(action.extra?.weakBreak||0)/100:1);
-    const budget=poise*st.poiseEff*bp*(basic?1:st.skillMult*st.skillBreakMult)*poiseFactor;
+    const budget=poise*st.poiseEff*bp*(basic?1:st.skillMult*st.skillBreakMult)*poiseFactor*markFactor;
     const breaks=basic||shock;
     const spent=breaks&&!broken?Math.min(red,budget*st.redRate):0;
     const left=red<=0?budget:st.redRate>0?Math.max(0,budget-spent/st.redRate):0;
     const toughness=broken?0:breaks?spent+left*st.goldRate:budget;
-    return {tags,matches,base,flat,percent,more,attack,mult,element,affinity:kind,poiseFactor,defenseFactor,elementFactor,breakFactor,punishFactor,critFactor,superFactor,
+    return {tags,matches,base,flat,percent,more,attack,mult,element,affinity:kind,poiseFactor,defenseFactor,elementFactor,breakFactor,punishFactor,markFactor,critFactor,superFactor,
       panel,raw,shock,bp,outgoing:st.atkMult,damage:roundHit(raw,st.rounding,st.minDamage),poise:toughness,spent,budget};
   }
   return {palette,order,index,starter,incoming,critChance,roundHit,elements,colors,types,skills,tagNames,affinity,summary,cardTotals,ticks,tuning,resolveDamage,aim,drag,contains,flick,flickRule};

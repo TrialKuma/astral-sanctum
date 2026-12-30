@@ -8,7 +8,7 @@
   const haart=Grande.haart,heroName=haart?"哈特蒙斯":ric?"雷克老板":"尼布斯";
   const other=haart?"knibbs":ric?"haart":"ric";
   const order=[...Rift.order,8],arms=[Grande.primary];
-  const skillLabels=haart?["牵心丝","晶幕","风涡","断章"]:ric?["领域","寒渊","咒缚","诡弹","剑轮","崩碎"]:["聚爆","斩波","震踏","弹幕","流沙","豪赌","群星"];
+  const skillLabels=haart?["牵心丝","认知障壁","傀儡敕令","心智汲取","通路绞杀","意识覆写"]:ric?["负领域","正领域","赤符","拔枪连射","魂缚剑轮","深渊崩碎"]:["聚爆弹","破虚弹","直感戒备","扩散弹幕","抓钩锚弹","单发确认","源证弹"];
   const weaponLabels=[haart?"巨典":ric?"佩剑":"左轮"];
   const weaponFor=id=>arms[id-8],isBasic=id=>id>=8;
   const link=(page,id)=>{

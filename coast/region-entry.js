@@ -12,37 +12,41 @@
   if(globalThis.GrandeWorld){
     if(globalThis.HaartSurfaces&&typeof makeHaartArt==="function")return;
     document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
-    document.write('<script src="./coast/vfx/haart.js?v=23a"><\/script>');
+    document.write('<script src="./coast/vfx/haart.js?v=32&rev=4efd74d14bc6"><\/script>');
     return;
   }
   if(gallery&&(key==="plorant"||key==="north-ebisdo")){
     document.write('<script src="./vendor/gltf.file.js"><\/script>');
-    document.write('<script src="./coast/ric.js?v=23a"><\/script>');
+    document.write('<script src="./coast/ric.js?v=23a&rev=4745979e08b9"><\/script>');
   }
   if(key==="plorant"){
     if(!studio&&!gallery)document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
-    if(!studio&&!gallery)document.write('<script src="./coast/vfx/haart.js?v=23a"><\/script>');
-    document.write('<script src="./coast/plorant.js?v=20a"><\/script>');
-    document.write('<script src="./coast/plorant-actors.js?v=23a"><\/script>');
-    if(!review&&!gallery)document.write('<script src="./coast/plorant-view.js?v=29a"><\/script>');
+    if(!studio&&!gallery)document.write('<script src="./coast/vfx/haart.js?v=32&rev=4efd74d14bc6"><\/script>');
+    document.write('<script src="./coast/plorant.js?v=20a&rev=8e3b1b3ad3ba"><\/script>');
+    document.write('<script src="./coast/plorant-actors.js?v=32&rev=0b6f6e2cccae"><\/script>');
+    if(!review&&!gallery)document.write('<script src="./coast/plorant-view.js?v=29a&rev=838e44d83fdc"><\/script>');
   }
   if(key==="north-ebisdo"&&params.get("hero")==="haart"){
     if(!gallery&&!studio){
       document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
-      document.write('<script src="./coast/vfx/haart.js?v=23a"><\/script>');
+      document.write('<script src="./coast/vfx/haart.js?v=32&rev=4efd74d14bc6"><\/script>');
     }
-    document.write('<script src="./coast/plorant-actors.js?v=23a"><\/script>');
+    document.write('<script src="./coast/plorant-actors.js?v=32&rev=0b6f6e2cccae"><\/script>');
   }
   if(!review&&key==="north-ebisdo"){
-    document.write('<script src="./coast/north-ebisdo.js?v=20a"><\/script>');
-    document.write('<script src="./coast/north-ebisdo-actors.js?v=23a"><\/script>');
-    if(!gallery)document.write('<script src="./coast/north-ebisdo-scene.js?v=29a"><\/script>');
+    document.write('<script src="./coast/north-ebisdo.js?v=20a&rev=820ac613dc78"><\/script>');
+    document.write('<script src="./coast/north-ebisdo-actors.js?v=23a&rev=0d84a15dceff"><\/script>');
+    if(!gallery)document.write('<script src="./coast/north-ebisdo-scene.js?v=29a&rev=d3d3548c5a0c"><\/script>');
   }
 })();
 
 // A survey is in local metres. Convert once at the boundary. Keep the module's
 // lists immutable so artisans can preview their scene independently of a save.
 function regionalSkill(id,siteId,hero){
+  if(id==="plorant"&&hero.haart){
+    const map={"pl-haze":3,"pl-scales":4,"pl-orbit":5,"pl-giant":7};
+    return map[siteId];
+  }
   const bosses=id==="plorant"?["pl-haze","pl-scales","pl-orbit","pl-giant"]:
     ["ne-reefkeeper","ne-lantern","ne-warden","ne-leviathan"];
   const rank=bosses.indexOf(siteId);
@@ -80,23 +84,23 @@ function buildExpeditionChart(r,base,resources,monsterDefense){
   });
   Grande.applyMonsters(sites);
   const bySite=new Map(sites.map(s=>[s.id,s]));
-  if(!bySite.has(r.gate)||bySite.size!==sites.length)throw Error("区域点位或关底 ID 不正确 · "+id);
+  if((!r.exploration&&!bySite.has(r.gate))||bySite.size!==sites.length)throw Error("区域点位或关底 ID 不正确 · "+id);
   const paths=()=>r.trails.map(path=>path.map(p=>[x+p[0],z+p[1]]));
   const warps={[id]:[spawn.x,spawn.z]};
   const worldEvents=globalThis.Grande?.worldEvents?.(new Map([[id,island]]))||[];
   return {bySite,waypoints,forges,worldEvents,spawn,warps,sites,land,walkable,clear,floor,paths,byId,resources,bounds,monsterDefense,
-    spring:{...spawn,radius:2.32},zones:{[id]:1},gates:[r.gate],islands:[island],bridges:[],piers:[],pools:{},
+    spring:{...spawn,radius:2.32},zones:{[id]:1},gates:r.gate?[r.gate]:[],islands:[island],bridges:[],piers:[],pools:{},
     district:()=>island,deck:()=>null,height:(i,X,Z)=>floor(X,Z),harborSite:bySite.get(r.gate),region:r,
     npcs:(r.npcs||[]).map(world),events:(r.events||[]).map(world)};
 }
 
 function sampleHaartSockets(s,runner,sockets){
   const p=s.player;
-  // Sample the moving book at release. Advancing the character after
+  // Sample the casting hand at release. Advancing the character after
   // launch must not drag a projectile's starting point along with it.
   const pose=p.gesture?.cue;
   if(pose&&pose.sk&&s.time-p.gesture.at<=(pose.sk.delay||0)+.05){
-    sockets.gesture.cue.gatherPoint=runner.palm(pose.ux,pose.uz);
+    sockets.gesture.cue.gatherPoint=runner.palm(pose.ux,pose.uz,p.gesture.spell);
   }
   for(const e of s.effects){
     if(e.hero&&e.hero!=="haart")continue;
@@ -105,7 +109,7 @@ function sampleHaartSockets(s,runner,sockets){
     // Include the first released pose. The final wind-up sample can be a
     // whole movement frame behind the tip, especially during a rapid volley.
     if(e.gather||!e.origin&&!cue.origin||winding||cue.winding){
-      cue.origin=runner.palm(e.ux??p.dirX,e.uz??p.dirZ);
+      cue.origin=runner.palm(e.ux??p.dirX,e.uz??p.dirZ,e.kind==="element-flight"?e.i:undefined);
       cue.winding=winding;
       if(cue.origins)cue.origins[e.index]=cue.origin;
     }

@@ -25,7 +25,12 @@ tools/
 !/tools/local-game.mjs
 /tables/.history/
 !/tools/simulate.cjs
+!/tools/survey-lusgate.cjs
+!/tools/survey-uplands.cjs
+!/tools/survey-meadow.cjs
+!/tools/survey-paving.cjs
 !/tools/build-web.mjs
+!/tools/web-assets.mjs
 !/tools/web-mesh.mjs
 !/tools/web-shell.js
 /node_modules/

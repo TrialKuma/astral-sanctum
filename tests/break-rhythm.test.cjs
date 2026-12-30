@@ -93,7 +93,7 @@ test("雷克出酒馆即可靠暗领域克制光系影鼠，遇到同系抵抗�
   const weak=duel("patrol-0",{delay:.65,atk:15,mana:12});
   assert.equal(a.windows.length,1);assert.equal(b.windows.length,1);
   assert.equal(a.windows[0].casts,1);assert.equal(b.windows[0].casts,1);
-  assert.equal(a.windows[0].remaining,81);
+  assert.equal(a.windows[0].remaining,80);
   assert.ok(weak.windows[0].shots<a.windows[0].shots);
   assert.ok(weak.seconds<a.seconds);
   assert.ok(b.windows[0].shots>a.windows[0].shots);
@@ -113,7 +113,7 @@ test("双湾、风车、暗巷、集市和长阶，节制用珠的参考面板�
     [r,"stairs",{atk:46,bud:28,mana:43,focus:17,dew:7,level:2,skills:["R01","R02"],delay:1.5}]
   ]){
     const {windows}=duel(id,{...cfg,evadeBasic:true});
-    const expected={"east-pack":3,alley:1,market:1,stairs:3};
+    const expected={"east-pack":3,alley:1,market:2,stairs:3};
     assert.equal(windows.length,expected[id]??2,id+" "+JSON.stringify(windows));
     assert.ok(windows.at(-1).hp>0);
   }

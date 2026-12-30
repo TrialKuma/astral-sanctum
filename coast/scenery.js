@@ -57,7 +57,7 @@ async function prepareScenery(platform=globalThis.CoastPlatform?.browser){
   if(globalThis.Grande?.region&&!globalThis.GrandeWorld)return {groups:[],props:[],guides:[]};
   if(!platform?.workers?.available)return generateScenery().landscape;
   try{
-    const program=()=>[makeCoastTables,makeGuildPlan,makeCampaign,makeGuild,
+    const program=()=>[typeof makeUplands==='function'?makeUplands:'',makeCoastTables,makeGuildPlan,makeCampaign,makeGuild,
       coastRandom,coastSegmentDistance,coastClearance,buildCoastChart,makeCoastArt,prepareSurface,generateScenery,
       `globalThis.CoastTables=makeCoastTables();globalThis.GrandeData=data.tables;globalThis.GrandeRoutes=data.routes;
         globalThis.Grande=makeCampaign(data.hero);

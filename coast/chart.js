@@ -49,6 +49,7 @@ function buildCoastChart(scenery){
   const campaign=globalThis.Grande;
   campaign?.islands(islands);
   const atlas=globalThis.GrandeWorld;
+  let uplands;
   islands.push(...(scenery?.islands||atlas?.islands()||[]));
   const byId = new Map(islands.map((island, index) => {
     island.seed = index * 7 + 3;
@@ -88,6 +89,24 @@ function buildCoastChart(scenery){
   }
   function smooth(a,b,x) {const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
   function quarry(x,z){const i=byId.get("bell");return Math.hypot((x-i.x+12)/16,(z-i.z-2)/10);}
+  const saltBeds=[];
+  // Local coordinates and heights follow the three stone trays in lib_saltpan.
+  // Gameplay, the mesh sampler and the atlas all use the same surveyed plots.
+  function saltSurface(x,z,ground){
+    for(const p of saltBeds){
+      const dx=x-p.x,dz=z-p.z;
+      if(Math.abs(dx)>p.reach||Math.abs(dz)>p.reach)continue;
+      const u=Math.abs(dx*p.c-dz*p.s)/p.scale,v=Math.abs(dx*p.s+dz*p.c)/p.scale;
+      const edge=Math.max(u-3.02,v-1.665)*p.scale;
+      if(edge>=.23)continue;
+      const lane=Math.abs(u-2*Math.round(u/2));
+      // A boot spans the narrow seams and rolls over the two wet rails.
+      const water=1-smooth(.85,.97,lane),rail=1-smooth(.035,.135,Math.abs(v-1.38));
+      const top=.12+.065*water*(1-smooth(1.47,1.55,v))+.105*rail*(1-smooth(.90,.96,lane));
+      return ground+Math.max(0,p.sill+top*p.scale-ground)*(1-smooth(0,.23,edge));
+    }
+    return ground;
+  }
   function height(i,x,z) {
     if(i.survey)return i.survey.height?.(x-i.x,z-i.z)??.38;
     if(i.id==="guild")return globalThis.GrandeCity?.height(x-i.x,z-i.z)??1.54;
@@ -102,6 +121,14 @@ function buildCoastChart(scenery){
     for(const p of pools[i.id]||[]) {
       if(Math.abs(dx-p[0])>p[2]*1.7||Math.abs(dz-p[1])>Math.max(p[2]*.7,p[3])*1.7)continue;
       const f=smooth(.88,1.43,basin(i,p,x,z));h=.20+(h-.20)*f;
+    }
+    // The inland salt terraces sit on a steeper hillside. Grade only their
+    // stone beds, blending out before the nearest road shoulder or landmark.
+    if(i.id==="salt")for(const p of saltBeds){
+      const X=x-p.x,Z=z-p.z;
+      if(Math.abs(X)>p.reach+1||Math.abs(Z)>p.reach+1)continue;
+      const d=Math.max(Math.abs(X*p.c-Z*p.s)-3.02*p.scale,Math.abs(X*p.s+Z*p.c)-1.665*p.scale);
+      if(d<.55)h+=(p.sill+.045*p.scale-h)*(1-smooth(.04,.55,d));
     }
     return h;
   }
@@ -127,27 +154,65 @@ function buildCoastChart(scenery){
     ["kiln","star","双印潮闸","gate",7.0,-29,154,-5]
   ];
   if(campaign)routes.push(["port","guild","联合工会关道","stone",6.2,-136,25,2]);
-  function makeDeck(from,to,name,style,width,points,startY,endY){
+  // Survey intervals, extra shore width, crest height and lateral bend in metres.
+  // Leave the old gate and its approaches on a narrow bridge in every case.
+  // Keep these records serialisable for the scenery worker.
+  const banks={
+    "port/guild":[[0,.425,25,1.05,4.2],[.57,1,31,1.35,-5.5]],
+    "port/north-ebisdo":[[0,.155,13,.65,-1.7],[.213,.443,34,1.6,4.1],
+      [.555,.827,29,2.1,-4.4],[.89,1,15,.72,1.1]],
+    "guild/plorant":[[0,.416,18,.84,0],[.577,1,28,1.65,3.4]],
+    "guild/lusgate":[[0,1,32,0,0]]
+  };
+  function crest([a,b],t){
+    const h=Math.sin(Math.PI*(t-a)/(b-a));
+    return h*h*(1.42-.42*h);
+  }
+  // Seeded island scatter uses the original approach lines. Otherwise a
+  // single change in the rejection test reshuffles the entire island.
+  const scatterPaths=new Map();
+  function makeDeck(from,to,name,style,width,points,startY,endY,approach){
     const a=points[0],b=points.at(-1);
+    const shore=banks[from+"/"+to];
+    let pad=width;
+    if(shore){
+      scatterPaths.set(name,approach||points.slice());
+      const dx=b[0]-a[0],dz=b[1]-a[1],span=Math.hypot(dx,dz);
+      for(const bank of shore)pad=Math.max(pad,width*.5+bank[2]*.55);
+      for(let j=1;j<points.length-1;j++){
+        const t=j/(points.length-1),bank=shore.find(([lo,hi])=>t>lo&&t<hi);
+        if(!bank)continue;
+        const bend=bank[4]*crest(bank,t)/span;
+        points[j]=[points[j][0]-dz*bend,points[j][1]+dx*bend];
+      }
+    }
     const segments=[];let distance=0;
     for(let k=1;k<points.length;k++){
       const [x,z]=points[k-1], vx=points[k][0]-x,vz=points[k][1]-z,len=Math.hypot(vx,vz);
       segments.push({x,z,vx,vz,len,start:distance}); distance+=len;
     }
+    // Each pair of adjacent strips shares one cross section at the joint.
+    if(shore)for(let j=0;j<segments.length;j++){
+      const s=segments[j],a=segments[j-1]||s,b=segments[j+1]||s;
+      s.ax=a.vx/a.len+s.vx/s.len;s.az=a.vz/a.len+s.vz/s.len;
+      s.bx=b.vx/b.len+s.vx/s.len;s.bz=b.vz/b.len+s.vz/s.len;
+    }
     return {from,to,name,style,width,a,b,points,segments,length:distance,gate:style==="gate",
-      lowX:Math.min(...points.map(p=>p[0]))-width,highX:Math.max(...points.map(p=>p[0]))+width,
-      lowZ:Math.min(...points.map(p=>p[1]))-width,highZ:Math.max(...points.map(p=>p[1]))+width,
+      lowX:Math.min(...points.map(p=>p[0]))-pad,highX:Math.max(...points.map(p=>p[0]))+pad,
+      lowZ:Math.min(...points.map(p=>p[1]))-pad,highZ:Math.max(...points.map(p=>p[1]))+pad,
+      banks:shore,
       startY,endY};
   }
   const bridges = routes.map(([from,to,name,style,width,angleA,angleB,bend])=>{
     const src=byId.get(from), dest=byId.get(to);
     const a=outline(src,angleA*Math.PI/180,.82), b=outline(dest,angleB*Math.PI/180,.82);
-    const dx=b[0]-a[0], dz=b[1]-a[1], length=Math.hypot(dx,dz), points=[];
-    for (let j=0;j<=10;j++) {
-      const t=j/10, offset=Math.sin(Math.PI*t)*bend;
-      points.push([a[0]+dx*t-dz/length*offset, a[1]+dz*t+dx/length*offset]);
-    }
-    return makeDeck(from,to,name,style,width,points,height(src,...a),height(dest,...b));
+    const dx=b[0]-a[0], dz=b[1]-a[1], length=Math.hypot(dx,dz);
+    const sample=n=>Array.from({length:n+1},(_,j)=>{
+      const t=j/n, offset=Math.sin(Math.PI*t)*bend;
+      return [a[0]+dx*t-dz/length*offset, a[1]+dz*t+dx/length*offset];
+    });
+    const approach=sample(10),points=banks[from+"/"+to]?sample(Math.ceil(length/4)):approach;
+    return makeDeck(from,to,name,style,width,points,height(src,...a),height(dest,...b),approach);
   });
   bridges.push(...(scenery?.bridges||atlas?.connect(byId,makeDeck,height)||[]));
   const piers=[["port","长明渡埠头",1.46,3.7],["reed","芦花埠",.70,3.1],["tide","潮仪下埠",.75,3.0]].map(([id,name,angle,width])=>{
@@ -156,27 +221,147 @@ function buildCoastChart(scenery){
     return makeDeck(id,id,name,"pier",width,[a,b,tip],height(island,...a),.52);
   });
   const decks=[...bridges,...piers];
+  // The stations of the pass are spaced by northing. Distances along
+  // the bends vary, so use the actual chainage for width and altitude.
+  function sectionAt(b,t,values){
+    const d=Math.max(0,Math.min(1,t))*b.length;
+    let lo=0,hi=b.segments.length-1;
+    while(lo<hi){
+      const m=(lo+hi+1)>>1;
+      if(b.segments[m].start<=d)lo=m;else hi=m-1;
+    }
+    const s=b.segments[lo];
+    return values[lo]+(values[lo+1]-values[lo])*(d-s.start)/s.len;
+  }
   function deckHeight(b,t) {
+    if(b.pass)return sectionAt(b,t,b.levels);
+    const bank=b.banks?.find(([lo,hi])=>t>lo&&t<hi);
+    const ridge=bank?bank[3]*crest(bank,t):0;
     if(b.levels){
       const u=Math.max(0,Math.min(1,t))*(b.levels.length-1),j=Math.min(Math.floor(u),b.levels.length-2);
-      return b.levels[j]+(b.levels[j+1]-b.levels[j])*(u-j);
+      let y=b.levels[j]+(b.levels[j+1]-b.levels[j])*(u-j)+ridge;
+      // The road bed normally stands 15 cm above the field. Drop this
+      // allowance as it enters the old street, leaving just a gravel skim.
+      if(b.to==="plorant"){
+        const remaining=(1-t)*b.length;
+        if(remaining<8)y+=(b.endY+.008-b.levels.at(-1))*(1-smooth(0,8,remaining));
+      }
+      return y;
     }
     const rise=b.style==="stone"||b.gate?1.45:b.style==="rope"?-.65:b.style==="pier"?0:.22;
-    return b.startY*(1-t)+b.endY*t+.14+rise*Math.sin(Math.PI*t);
+    return b.startY*(1-t)+b.endY*t+.14+rise*Math.sin(Math.PI*t)+ridge;
   }
   function crossing(b,t) {
     const d=Math.max(0,Math.min(1,t))*b.length;
-    const s=b.segments.find(v=>d<=v.start+v.len)||b.segments.at(-1);
-    const k=(d-s.start)/s.len;
-    return {x:s.x+s.vx*k,z:s.z+s.vz*k,y:deckHeight(b,t),dx:s.vx/s.len,dz:s.vz/s.len};
+    const s=b.segments.find(v=>d<=v.start+v.len)||b.segments.at(-1),k=(d-s.start)/s.len;
+    let dx=s.vx/s.len,dz=s.vz/s.len;
+    if(b.banks){
+      dx=s.ax+(s.bx-s.ax)*k;dz=s.az+(s.bz-s.az)*k;
+      const len=Math.hypot(dx,dz);dx/=len;dz/=len;
+    }
+    return {x:s.x+s.vx*k,z:s.z+s.vz*k,y:deckHeight(b,t),dx,dz};
   }
   function widthAt(b,t) {
+    if(b.pass)return b.width+(sectionAt(b,t,b.widths)-b.width)*smooth(5,23,Math.abs(t-.5)*b.length);
+    const bank=b.banks?.find(([lo,hi])=>t>lo&&t<hi);
+    if(bank){
+      const d=t*b.length;
+      return b.width+bank[2]*crest(bank,t)*(.956+.09*Math.sin(.193*d)+.048*Math.cos(.357*d));
+    }
     return b.style==="shoal" ? b.width*(1+.76*Math.sin(Math.PI*t)**4) : b.width;
+  }
+  // Invert the same swept cross sections as the rendered terrain. A nearest
+  // centreline segment alone misclassifies the outside of a wide bend.
+  function bankProjection(b,x,z){
+    for(const s of b.segments){
+      const u=x-s.x,v=z-s.z,back=(u-s.vx)*s.bx+(v-s.vz)*s.bz;
+      if(back>0)continue;
+      const front=u*s.ax+v*s.az,k=front>0?front/(front-back):0;
+      return {b,t:(s.start+k*s.len)/b.length,d:Math.hypot(u-s.vx*k,v-s.vz*k)};
+    }
+    return {b,t:1,d:Math.hypot(x-b.b[0],z-b.b[1])};
+  }
+  function surveyEdge(b,t,x,z,lip,h){
+    const u=(1-t)*b.length;
+    if(!b.tips||u>=b.tips.length-1)return h;
+    const p=crossing(b,t),side=(z-p.z)*p.dx-(x-p.x)*p.dz>0?1:0,k=Math.floor(u);
+    const edge=b.tips[k][side]+(b.tips[k+1][side]-b.tips[k][side])*(u-k);
+    return h+(edge+.025-h)*lip*(1-smooth(16,26,u));
+  }
+  function bankHeight(b,t,x,z,d){
+    const y=deckHeight(b,t);
+    if(b.pass&&z<323){
+      const base=height(byId.get(b.from),x,z);
+      if(z<=307)return base;
+      const p=crossing(b,t),field=height(byId.get(b.from),p.x,p.z);
+      const tilt=(base-field)*(1-smooth(307,323,z));
+      return base+(y+tilt-base)*(1-smooth(1.9,widthAt(b,t)*.5-.12,d));
+    }
+    if(b.to==="plorant"&&(1-t)*b.length<4){
+      // The last few steps inherit the surveyed crossfall, including
+      // the central lane. The baked tips are available in the worker too.
+      const k=smooth(0,4,(1-t)*b.length),width=widthAt(b,t)*.5;
+      const lip=k*smooth(1.9,width-.12,d)+(1-k)*Math.min(1,d/width);
+      return surveyEdge(b,t,x,z,lip,y);
+    }
+    if(d<1.9)return y;
+    const i=byId.get(t<.5?b.from:b.to);
+    // Feather the walkable shoulders into the existing hillside. Surveyed
+    // neighbour meshes are streamed separately and meet only the road tips.
+    const width=widthAt(b,t);
+    if(b.pass){
+      const lip=smooth(1.9,width*.5-.12,d);
+      const fell=smooth(313,377,z)*(1-smooth(471,513,z));
+      const rock=.7+.56*Math.sin(.112*x+.083*z)+.48*Math.cos(.15*z-.183*x);
+      const surface=y+rock*fell*smooth(2.2,8,d);
+      const bank=byId.get(b.from);
+      const field=lip*(1-smooth(.993,1.025,norm(bank,x,z)));
+      return field?surface+(height(bank,x,z)+.022-surface)*field:surveyEdge(b,t,x,z,lip,surface);
+    }
+    const lip=smooth(1.9,width*.5-.12,d);
+    const arch=b.to==="plorant"&&t>.28?smooth(0,1.3,width-b.width):1;
+    const edge=i.survey?0:arch*lip*(1-smooth(.99,1.044,norm(i,x,z)));
+    const swell=smooth(2.2,8,d)*smooth(1,6,width-b.width);
+    const rise=swell*(.34+.37*Math.sin(.32*x+.21*z)+.24*Math.cos(.27*z-.24*x));
+    const ground=y+rise;
+    if(i.survey)return surveyEdge(b,t,x,z,lip,ground);
+    return edge?ground+(height(i,x,z)+.035-ground)*edge:ground;
+  }
+  // Streamed neighbours are not loaded in the scenery worker. Bake both
+  // edges of the short apron into the serialisable survey before dispatch.
+  if(!scenery)for(const b of bridges){
+    const i=byId.get(b.to);
+    if(!i.survey||!b.banks)continue;
+    b.tips=Array.from({length:27},(_,j)=>{
+      const t=1-j/b.length,p=crossing(b,t),w=widthAt(b,t)*.5;
+      // The new entrance is baked 45 mm below its design profile. Use the
+      // profile here so booting at the port never inflates the city survey.
+      return [-w,w].map(d=>{
+        const z=p.z+p.dx*d;
+        return b.pass?atlas.passAt(z).y-.045:height(i,p.x-p.dz*d,z);
+      });
+    });
   }
   function deck(x,z) {
     for(const b of decks) {
       if(x<b.lowX||x>b.highX||z<b.lowZ||z>b.highZ)continue;
-      let best=Infinity, found=null;
+      if(b.banks){
+        const hit=bankProjection(b,x,z);
+        // Older saves used the coarser bridge chords. Their outermost
+        // steps can differ by 3 cm on the new curve. Keep those positions
+        // on the rendered deck without opening a path outside the rails.
+        if(hit.d<widthAt(b,hit.t)*.5-(b.pass?.12:.075)){
+          // Keep the unrendered half-disc past a landing on its native
+          // terrain. Otherwise a saved position can float over the slope.
+          if(hit.t===0||hit.t===1){
+            const p=crossing(b,hit.t);
+            if(((x-p.x)*p.dx+(z-p.z)*p.dz)*(hit.t?1:-1)>.0001&&(b.pass||land(x,z)))continue;
+          }
+          return hit;
+        }
+        continue;
+      }
+      let best=Infinity,found=null;
       for(const s of b.segments) {
         const k=Math.max(0,Math.min(1,((x-s.x)*s.vx+(z-s.z)*s.vz)/(s.len*s.len)));
         const d=(x-s.x-k*s.vx)**2+(z-s.z-k*s.vz)**2;
@@ -186,7 +371,25 @@ function buildCoastChart(scenery){
       if(found)return found;
     }
   }
-  function floor(x,z) {const d=deck(x,z);if(d)return deckHeight(d.b,d.t);const i=land(x,z);return i?height(i,x,z):.38;}
+  const viaduct=bridges.find(b=>b.from==="guild"&&b.to==="plorant");
+  // The stone span must stay level across its width. Ramp the surrounding
+  // earth up to the outer rail where it still overlaps the guild hillside.
+  function westLanding(x,z,ground,hit){
+    if(!viaduct||x<viaduct.lowX||x>viaduct.a[0]-35||z<viaduct.lowZ||z>viaduct.highZ)return ground;
+    const {t,d}=hit||bankProjection(viaduct,x,z);
+    const width=widthAt(viaduct,t);
+    const landward=(1-smooth(0,1.3,width-viaduct.width))*(1-smooth(.44,.49,t));
+    const rim=1-smooth(-.075,4.65,d-width*.5);
+    return ground+(deckHeight(viaduct,t)-ground)*landward*rim;
+  }
+  function floor(x,z) {
+    const d=deck(x,z);
+    if(d)return d.b.banks?bankHeight(d.b,d.t,x,z,d.d):deckHeight(d.b,d.t);
+    const i=land(x,z);
+    if(!i)return uplands?.probe(x,z)?.y??.38;
+    const h=height(i,x,z);
+    return i.id==="guild"?westLanding(x,z,h):i.id==="port"||i.id==="salt"?saltSurface(x,z,h):h;
+  }
   const obstacles=[], cells=new Map();
   const cellKey=(x,z)=>Math.floor(x/12)+","+Math.floor(z/12);
   function clearObstacles(){obstacles.length=0;cells.clear();}
@@ -195,15 +398,15 @@ function buildCoastChart(scenery){
     // The map uses the original round marker. A building's corners can
     // cross a cell boundary even when its central clearance does not.
     const obstacle=footprint?[x,z,r,footprint]:marker;
-    const reach=footprint?Math.max(r,Math.hypot(footprint.w,footprint.d)+footprint.pad):r;
+    const reach=footprint?Math.max(r,Math.hypot(footprint.w,footprint.d+(footprint.front||0))+footprint.pad):r;
     for(let cx=Math.floor((x-reach)/12);cx<=Math.floor((x+reach)/12);cx++)for(let cz=Math.floor((z-reach)/12);cz<=Math.floor((z+reach)/12);cz++){
       const key=cx+","+cz;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(obstacle);
     }
   }
-  function hitsWall(b,dx,dz) {
+  function hitsWall(b,dx,dz,pad=b.pad) {
     const u=Math.max(0,Math.abs(dx*b.c-dz*b.s)-b.w);
-    const v=Math.max(0,Math.abs(dx*b.s+dz*b.c)-b.d);
-    return u*u+v*v<b.pad*b.pad;
+    const z=dx*b.s+dz*b.c,v=Math.max(0,-z-b.d,z-b.d-(b.front||0));
+    return u*u+v*v<pad*pad;
   }
   // A diagonal facade can block both world axes. Project the requested step
   // onto the tangent at the nearest point of the wall or its rounded corner.
@@ -212,7 +415,7 @@ function buildCoastChart(scenery){
       const X=x-cx,Z=z-cz;
       if(!b||!hitsWall(b,X+dx,Z+dz))continue;
       const u=X*b.c-Z*b.s,v=X*b.s+Z*b.c;
-      const du=u-Math.max(-b.w,Math.min(b.w,u)),dv=v-Math.max(-b.d,Math.min(b.d,v));
+      const du=u-Math.max(-b.w,Math.min(b.w,u)),dv=v-Math.max(-b.d,Math.min(b.d+(b.front||0),v));
       const tx=dv*b.c-du*b.s,tz=-dv*b.s-du*b.c;
       const length2=tx*tx+tz*tz;
       if(!length2)return;
@@ -226,7 +429,7 @@ function buildCoastChart(scenery){
     if(!d){
       const i=land(x,z);
       if(i?.survey)return !i.survey.blocked?.(x-i.x,z-i.z)&&!i.survey.academyGate?.(x,z);
-      if(!i || i.id==="guild"&&globalThis.GrandeCity?.blocked(x-i.x,z-i.z) || (pools[i.id]||[]).some(p=>basin(i,p,x,z)<1.02))return false;
+      if(!i?!uplands?.probe(x,z):i.id==="guild"&&globalThis.GrandeCity?.blocked(x-i.x,z-i.z) || (pools[i.id]||[]).some(p=>basin(i,p,x,z)<1.02))return false;
     }
     return !(cells.get(cellKey(x,z))||[]).some(o=>{
       const dx=x-o[0],dz=z-o[1],b=o[3];
@@ -237,7 +440,7 @@ function buildCoastChart(scenery){
     const reach=chart.reaches?.at(x,z);
     if(reach)return reach.home;
     const island=land(x,z);if(island)return island;
-    const d=deck(x,z);return d?byId.get(d.t<.5?d.b.from:d.b.to):islands[0];
+    const d=deck(x,z)||uplands?.probe(x,z);return d?byId.get(d.t<.5?d.b.from:d.b.to):islands[0];
   }
   function paths(i) {
     const roads=i.trails.map(line=>line.map(p=>world(i,p==="camp"?i.camp:p)));
@@ -458,6 +661,7 @@ function buildCoastChart(scenery){
     waypoints.push(...chapter.waypoints);forges.push(...chapter.forges);
   }
   function clear(a,b){
+    if(b.site?.wild||b.wild)return WildEncounters.clear(chart,atlas,a,b);
     const r=atlas?.at(a)||atlas?.at(b);
     return !r?.clear||r.clear(a.x-r.x,a.z-r.z,b.x-r.x,b.z-r.z);
   }
@@ -467,11 +671,63 @@ function buildCoastChart(scenery){
   const spring={...spawn,radius:2.32};
   const worldEvents=campaign?.worldEvents?.(byId)||[];
   const chart={bySite:new Map(sites.map(s=>[s.id,s])),waypoints,forges,worldEvents,spring,monsterDefense,zones,gates,islands,byId,bridges,piers,bounds,resources,species,sites,scenerySites,harborSite,spawn,warps,obstacles,clearObstacles,addObstacle,
-    radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,walkable,slideWall,district,paths,approach,pools,basin,quarry,clear,npcs,events};
+    radius,outline,norm,height,floor,land,deck,deckHeight,crossing,widthAt,bankProjection,bankHeight,westLanding,walkable,slideWall,district,paths,approach,pools,basin,quarry,clear,npcs,events};
   // A scenery worker gets the finished plan. It has no simulation to index.
-  chart.layout=scenery?.layout||planCoastLayout(chart);
+  const homes=atlas&&globalThis.CoastHomes;
+  chart.layout=scenery?.layout||planCoastLayout(chart,homes,hitsWall,scatterPaths);
+  for(const id of ["port","salt"])for(const p of chart.layout[id]?.landmarks||[]){
+    if(p.key==="saltpan")saltBeds.push({...p,c:Math.cos(p.yaw),s:Math.sin(p.yaw),reach:3.5*p.scale+.23});
+  }
+  chart.saltBeds=saltBeds;
+  chart.saltSurface=saltSurface;
+  // Clumps on the wide shoulders have real footprints. Plan them after
+  // island scatter, so the new groves cannot move existing roads or homes.
+  for(const b of bridges)if(b.banks){
+    const r=coastRandom(263+b.name.charCodeAt(0));
+    const verge=b.verge=[];
+    const entrances=[b.from,b.to].map(id=>coastClearance(chart,byId.get(id)));
+    for(const [lo,hi] of b.banks)for(const side of [-1,1]){
+      const count=Math.ceil((hi-lo)*b.length/(b.pass?19:36));
+      for(let j=0;j<count;j++){
+        const anchor=lo+(hi-lo)*(b.pass?.11+.78*(j+r())/count:.24+.52*(j+r())/count);
+        const trees=b.to!=="plorant"&&r()<.67;
+        for(let k=0;k<3;k++){
+          const t=anchor+(k-1)*(2.3+1.1*r())/b.length;
+          const w=widthAt(b,t)*.5;
+          if(w<(b.pass?7.8:9.2))continue;
+          const p=crossing(b,t),d=w*(.66+.088*r());
+          const x=p.x-side*p.dz*d,z=p.z+side*p.dx*d;
+          if(b.pass&&z<355)continue;
+          const plant=trees?k!==2:k===2&&r()<.45;
+          const key=plant?(b.to==="north-ebisdo"||r()<.39?"pine":"grove"):"crag";
+          const scale=key==="crag"?.53+r()*.42:.68+r()*.62;
+          const radius=(key==="crag"?1.34:.46)*scale;
+          if(entrances.some(roads=>roads.nearRoad(x,z,radius+2)))continue;
+          if(verge.some(v=>Math.hypot(x-v.x,z-v.z)<radius+v.radius+.2))continue;
+          verge.push({key,x,z,y:bankHeight(b,t,x,z,d),yaw:r()*tau,scale,radius,zone:null,detail:false});
+        }
+      }
+    }
+  }
+  const field=scenery?.uplands||atlas&&globalThis.GrandeUplands;
+  if(field)uplands=chart.uplands=makeUplands(chart,field,!scenery);
+  // The outer shelf and the world chart use a common extent. A headland
+  // may reach past the old survey and the shallow-water margin together.
+  for(const {x,z,X,Z} of uplands?.coastBoxes||[]){
+    bounds.minX=Math.min(bounds.minX,x);bounds.maxX=Math.max(bounds.maxX,X);
+    bounds.minZ=Math.min(bounds.minZ,z);bounds.maxZ=Math.max(bounds.maxZ,Z);
+  }
+  // Keep the original random sequence on the banks, then clear low branches
+  // over the new paths. The scenery worker and the collision grid agree.
+  for(const b of bridges)if(b.verge){
+    if(uplands)b.verge=b.verge.filter(p=>uplands.track(p.x,p.z)>p.radius+1.9);
+    if(!scenery)for(const p of b.verge)addObstacle(p.x,p.z,p.radius);
+  }
+  if(uplands&&!scenery)globalThis.GrandeCity?.fitUplands?.(chart);
   if(atlas&&!scenery&&globalThis.GrandeReaches)chart.reaches=GrandeReaches.create(chart);
-  if(atlas&&!scenery&&globalThis.CoastHomes)chart.homes=CoastHomes.create(chart);
+  if(homes&&!scenery)chart.homes=homes.create(chart);
+  // Add optional hunts after all seeded scenery and chapter indices are final.
+  if(atlas&&!scenery)globalThis.WildEncounters?.install(chart,campaign);
   return chart;
 }
 
@@ -494,7 +750,7 @@ function coastSegmentDistance(x,z,a,b) {
   return Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);
 }
 
-function coastClearance(chart,i){
+function coastClearance(chart,i,scatterPaths){
   // Reject distant segments before projecting a point onto the road or deck.
   const segments=path=>path.slice(1).map((b,j)=>{
     const a=path[j];
@@ -505,7 +761,7 @@ function coastClearance(chart,i){
   const corridors=chart.paths(i).flatMap(segments);
   const nearRoad=(x,z,d)=>nearLine(corridors,x,z,d);
   const decks=[...chart.bridges,...chart.piers].filter(b=>b.from===i.id||b.to===i.id)
-    .map(b=>({b,line:segments(b.points)}));
+    .map(b=>({b,line:segments(scatterPaths?.get(b.name)||b.points)}));
   const nearDeck=(x,z,r)=>decks.some(({b,line})=>x>=b.lowX-r&&x<=b.highX+r&&z>=b.lowZ-r&&z<=b.highZ+r&&
     nearLine(line,x,z,b.width*.5+r));
   const pools=(chart.pools[i.id]||[]).map(p=>({p,x:i.x+p[0],z:i.z+p[1],r:Math.hypot(p[2],p[3])}));
@@ -520,13 +776,16 @@ function coastClearance(chart,i){
 
 // Survey in metres only. The chart owns the collision index before the first
 // simulation tick. Both renderers read the same placements without moving it.
-function planCoastLayout(chart){
+function planCoastLayout(chart,homes,hitsWall,scatterPaths){
   const TAU=Math.PI*2,layout={};
   // The original scatter stream began after drawing roads and pond edges.
   // Pin those start states so changing mesh density can never reroll rocks.
   const scatterSeeds={port:globalThis.Grande?2052161839:3491025777,reed:61837766,salt:2303496829,
     sail:3243803416,tide:2190621345,wood:348827480,bell:1370185839,kiln:2525839590,star:2969845469};
-  const landmarkRadius={tideLight:2.95,sailShop:1.79,chartHouse:3.08,beacon:2.55,cottage:2.38,market:1.44,cargo:.82,crane:.92,mill:2.05,belfry:0,kiln:2.05,orrery:2.48,saltpan:2.50,nets:1.58,logpile:1.37,minecart:1.20};
+  const landmarkRadius={tideLight:2.95,sailShop:1.79,chartHouse:3.08,beacon:2.55,cottage:2.38,market:1.44,cargo:.82,crane:.92,mill:2.05,belfry:0,kiln:2.05,orrery:2.48,saltpan:2.50,nets:1.58,logpile:1.37,minecart:1.20,crag:1.12};
+  // Reserve crystal silhouettes at the port for harvest sites. Fit the UV
+  // outcrop to each old clearing so neither collision nor scatter moves.
+  const quarryRock=(x,z,yaw,r)=>["crag",x,z,yaw,r/landmarkRadius.crag];
   // Landmarks in local metres. Secondary details use the same painted library as the hero.
   const dressing={
     port:[["beacon",1.55,44.65,.31,.765,"tideLight"],["cottage",-5,38,.26,.8,"chartHouse"],["cottage",27,40,.14,.78,"chartHouse"],["cottage",-17,45,-.19,.81,"chartHouse"],
@@ -535,7 +794,7 @@ function planCoastLayout(chart){
       ["saltpan",56,25,.3,1.2],["saltpan",62,22,.2,1.1],["crane",40,10,.82,.9],["cargo",43,14,-.6,.9],
       ["nets",2,7,-.55,1.2],["crane",14,-14,-1,.9],["cargo",-7,10,.5,1.05],["market",22,-10,.1,1,"sailShop"],
       ["kiln",-51,-27,.3,1.45],["minecart",-36,-8,.81,1.14],["minecart",-33,-30,-.8,1.2],["crane",-70,-29,-.2,1.2],
-      ["crystal",-53,-31,0,1.8],["crystal",-49,-33,1,1.3],["kiln",-17,-52,.4,.9],["minecart",-28,-52,.4,1],
+      quarryRock(-53,-31,0,.9),quarryRock(-49,-33,1,.65),["kiln",-17,-52,.4,.9],["minecart",-28,-52,.4,1],
       ["belfry",6,-60,0,1.8],["belfry",-6,-48,.08,.82],["belfry",19,-52,.4,.82],["mill",40,-35,.12,1]],
     reed:[["cottage",-9,2,-1.29,.83],["market",10,2,.67,.83],["crane",19,-4,.48,.71],["cargo",-7,5,1,.77],["nets",-12,8,-.41,1.02]],
     salt:[["saltpan",0,3,-.12,1.18],["saltpan",7,3,-.12,1.18],["saltpan",1,9,-.12,1.12],["crane",-1,-7,-.81,.95],["cottage",18,-8,1.83,.93],["cargo",14,4,-.6,.89]],
@@ -566,21 +825,28 @@ function planCoastLayout(chart){
       ["crane",-75,8,.24,1.2],["logpile",-66,7,0,1.47],["minecart",-71,3,.5,1.35],
       ["mill",-48,-31,.16,.86],["market",-28,-23,.54,1.03,"sailShop"],
       ["crane",-133,-63,.11,1.28],["kiln",-123,-67,.22,.98],["minecart",-136,-73,1.05,1.17],
-      ["crystal",-115,-66,-1,1.61],["belfry",-119,-90,.63,1.1],
+      quarryRock(-115,-66,-1,.805),["belfry",-119,-90,.63,1.1],
       ["beacon",150,32,-.21,.98,"tideLight"],["nets",135,22,-.14,1.14],
       ["crane",142,8,1.14,1.19],["cargo",139,12,.7,1.32],["saltpan",127,57,.15,1.7],
       ["cottage",94,61,.19,.93,"chartHouse"],["market",109,42,.28,.9,"sailShop"],
       ["cottage",64,84,1.06,1.13,"chartHouse"],["cottage",41,93,.16,.92,"chartHouse"],
       ["mill",39,42,-.13,1.05],["mill",86,-32,0,1.28],
-      ["beacon",129,-84,.39,.92,"tideLight"],["crane",126,-67,.95,1.1],["crystal",125,-60,.51,1.77],
+      ["beacon",129,-84,.39,.92,"tideLight"],["crane",126,-67,.95,1.1],quarryRock(125,-60,.51,.885),
       ["belfry",34,-108,-.57,1.05],["belfry",-17,-106,.59,.9],
       ["mill",-9,-46,.14,.86],["mill",-23,-51,.54,.73],["cargo",21,-69,.74,1.13]);
   }
   for(const i of chart.islands) {
     if(i.id==="guild"||i.survey)continue;
-    const {nearRoad,nearSite,nearDeck,inBasin}=coastClearance(chart,i);
+    const {nearRoad,nearSite,nearDeck,inBasin}=coastClearance(chart,i,scatterPaths);
     const plan=layout[i.id]={landmarks:[],lamps:[],scatter:[]};
     const buildings=[];
+    const cottages=i.id==="port"&&homes?.harborLots(chart,i);
+    // Surveyed in island metres, including the outer corners, rack and
+    // curved road shoulders. Retain the original clearings for seeded props.
+    const pans=i.id==="salt"?[[-14.5,-1.5,1.56],[-4.5,-2,1.36],[-1.5,13.5,-1.17]]:
+      globalThis.Grande?[[114,50.5,.48],[124,44,.68],[131.5,59.5,.93]]:[[56,25,.3],[62.5,21,.28]];
+    let pan=0;
+    let parcel=0;
     const harbor=chart.harborSite?.sceneryAnchor||chart.harborSite;
     const occupied=(x,z,r)=>buildings.some(p=>(x-p.x)**2+(z-p.z)**2<(r+p.r)**2);
     for(const [key,ox,oz,yaw,scale,model] of dressing[i.id]) {
@@ -593,6 +859,29 @@ function planCoastLayout(chart){
         if(chart.norm(i,xx,zz)<.94&&!nearDeck(xx,zz,r+.4)&&!inBasin(xx,zz,1.82)&&!nearSite(xx,zz,r+1.5)&&!nearRoad(xx,zz,r+.7)&&!occupied(xx,zz,r+.35)){
           x=xx;z=zz;found=true;break;
         }
+      }
+      // Preserve the old seeded clearings for unrelated landmarks and
+      // foliage. The playable street uses surveyed plots and one collider
+      // per real house, with no invisible wall at the old location.
+      if(cottages&&model==="chartHouse"){
+        if(found)buildings.push({x,z,r:r+1});
+        const house=cottages[parcel++];
+        plan.landmarks.push(house);
+        chart.addObstacle(house.x,house.z,house.footprint.d,house.footprint);
+        continue;
+      }
+      if(key==="saltpan"){
+        if(found)buildings.push({x,z,r:r+1});
+        const [u,v,angle]=pans[pan++],c=Math.cos(angle),s=Math.sin(angle);
+        x=i.x+u;z=i.z+v;
+        let sill=chart.height(i,x,z)-.055*scale;
+        if(i.id==="port")for(const a of [-3.02,0,3.02])for(const b of [-1.665,0,1.665]){
+          sill=Math.max(sill,chart.height(i,x+scale*(a*c+b*s),z+scale*(b*c-a*s))-.09*scale);
+        }
+        plan.landmarks.push({key,x,z,yaw:angle,scale,sill});
+        // Only the two posts and suspended wheel rise above step height.
+        chart.addObstacle(x+1.85*s*scale,z+1.85*c*scale,.15*scale,{w:.79*scale,d:.17*scale,pad:.16,c,s});
+        continue;
       }
       if(!found)continue;
       // Reserve the old clearing to keep seeded foliage stable. A low bell
@@ -638,7 +927,10 @@ function planCoastLayout(chart){
     }
     const rng=coastRandom(scatterSeeds[i.id]);
     function place(key,x,z,yaw,scale,detail=false){
+      const pad=(detail?1.3:1.7)*scale;
+      if(cottages&&cottages.some(p=>hitsWall(p.footprint,x-p.x,z-p.z,pad)))return false;
       plan.scatter.push({key,x,z,yaw,scale,detail});
+      return true;
     }
     const count={port:globalThis.Grande?620:220,wood:87,reed:17,salt:8,tide:18,sail:25,bell:13,kiln:14,star:8}[i.id];
     // A terrain survey can predate the combat layout. Reserve each actual
@@ -671,7 +963,7 @@ function planCoastLayout(chart){
         const key=i.id==="salt"||i.id==="star"?"crystal":"crag",s=.65+rng()*1.13;
         const yaw=rng()*TAU,r=.73*s;
         if(!clearings.some(([u,v,d])=>(x-u)**2+(z-v)**2<(r+d)**2)){
-          place(key,x,z,yaw,s);chart.addObstacle(x,z,r);
+          if(place(key,x,z,yaw,s))chart.addObstacle(x,z,r);
         }
         // Keep subsequent seeded prop positions stable when a rock is omitted.
         buildings.push({x,z,r:s});

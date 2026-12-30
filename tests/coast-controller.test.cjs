@@ -264,6 +264,53 @@ test("右键和罗盘上拖压低视角、下拖拉高，斜拖两轴同时变�
   assert.equal(drags.length,4);assert.ok(session.atlas);
 });
 
+test("竖屏从右侧空地起手可转镜头，两指交叉后各自保留控制权",()=>{
+  const {canvas,state,controls,field,session}=inputFixture(),drags=[];
+  controls.view.orbit=(yaw,p,lift)=>drags.push([yaw,lift]);
+  canvas.getBoundingClientRect=()=>({left:10,top:17,width:710,height:1270});
+  const move={pointerType:"touch",pointerId:1,clientX:120,clientY:966};
+  const look={pointerType:"touch",pointerId:2,clientX:398,clientY:496};
+  canvas.fire("pointerdown",move);
+  canvas.fire("pointermove",{...move,clientX:148});
+  assert.ok(state.manual.x>0);
+  canvas.fire("pointerdown",look);
+  canvas.fire("pointermove",{...look,clientX:220,clientY:446});
+  assert.ok(drags[0][0]>0&&drags[0][1]<0&&state.manual.x>0);
+  canvas.fire("pointerup",{...look,clientX:220,clientY:446});
+  assert.ok(canvas.hasPointerCapture(1));
+  canvas.fire("pointerup",move);
+  assert.equal(state.manual.x,0);
+  canvas.fire("pointerdown",{...look,clientY:1088});
+  canvas.fire("pointerup",{...look,clientY:880});
+  assert.equal(drags.length,2);
+  assert.equal(state.manual.z,0);
+  const label={...look,clientY:702,target:{closest:()=>true}};
+  field.fire("pointerdown",label);
+  field.fire("pointermove",{...label,clientX:474});
+  assert.equal(drags.length,3);
+  field.fire("lostpointercapture",label);
+  canvas.fire("pointermove",{...look,clientX:525,clientY:713});
+  assert.ok(canvas.hasPointerCapture(2));
+  assert.equal(drags.length,4,"移动标签交还触控后继续转镜头");
+  canvas.fire("pointercancel",label);
+  assert.ok(!canvas.hasPointerCapture(2));
+  session.atlas=true;
+  canvas.fire("pointerdown",look);
+  canvas.fire("pointerup",{...look,clientX:608});
+  assert.equal(drags.length,4);
+});
+
+test("横屏下半部的摇杆区域保持不变",()=>{
+  const {canvas,state,controls}=inputFixture();
+  canvas.getBoundingClientRect=()=>({left:0,top:0,width:900,height:435});
+  const opt={pointerType:"touch",clientX:505,clientY:330};
+  controls.view.orbit=()=>assert.fail("Unexpected rotation");
+  canvas.fire("pointerdown",opt);
+  canvas.fire("pointermove",{...opt,clientX:539});
+  assert.ok(state.manual.x>0);
+  canvas.fire("pointerup",opt);
+});
+
 test("上拖到元素栏后，右键可直接从栏上回拉，左键不会转镜头",()=>{
   const {field,controls}=inputFixture(),drags=[];
   controls.view.orbit=(yaw,p,lift)=>drags.push([yaw,lift]);
@@ -370,6 +417,8 @@ test("地图拖动结束时释放捕获，忽略罗盘穿透点击并按当前�
   const zone={dataset:{zone:"guild"}};
   by("tags").onclick({target:{closest:()=>zone}});
   assert.equal(atlas.selected,"guild");
+  assert.equal(game.state.localAtlas,true);
+  assert.deepEqual(trips,[]);
   game.inCombat=()=>true;
   atlas.refresh();
   assert.equal(by("depart").disabled,true);
@@ -380,21 +429,69 @@ test("地图拖动结束时释放捕获，忽略罗盘穿透点击并按当前�
   assert.ok(!session.atlas&&canvas.focused);
 });
 
+test("地图跨区只切换图例，拖动信标不触发传送，定位和折跃分别操作",()=>{
+  const nodes={},by=id=>nodes[id]??=surface();
+  const world={byId:new Map([["port",{name:"南港"}],["reed",{name:"苇舟汊"}]]),
+    waypoints:[{home:"port",id:"quay",name:"南港"}]};
+  const ctx={document:{body:surface(),getElementById:by}};
+  load("atlas",ctx);
+  const trips=[],frames=[],state={player:{x:6,z:12},visited:{port:true},beacons:{quay:true}};
+  let unlocked=false;
+  const game={catalogue:{world},state,zone:()=>"port",inCombat:()=>false,
+    canTravel:id=>id==="port"||unlocked,
+    teleport:id=>{trips.push(id);return true;},warpToZone:id=>{trips.push(id);return true;}};
+  const session={current:()=>game,setMode(open,local=true){
+    session.atlas=open;state.localAtlas=local;state.localZone=game.zone();
+    atlas.render(open,local);
+  }};
+  const view={resize(){},zoomChart(d,id,near){frames.push([d,id,near]);return 1;},dragChart:()=>"reed"};
+  const atlas=ctx.createCoastAtlas({session,view});
+  session.setMode(true);
+  const pins=by("beacon-pins"),beacon=surface();
+  beacon.dataset.beacon="quay";beacon.closest=()=>beacon;
+  pins.fire("pointerdown",{target:beacon});
+  pins.fire("pointermove",{target:beacon,clientX:10});
+  assert.equal(state.localZone,"reed");
+  assert.equal(frames.length,1,"拖动越过地区边界不能触发缩放");
+  pins.fire("pointerup",{target:beacon});
+  by("chart-fit").onclick();
+  pins.onclick({target:beacon,detail:1});
+  assert.deepEqual(trips,[],"拖动后合成的信标点击必须忽略");
+  const sail=by("sail"),finger={pointerType:"touch",pointerId:5,button:0,clientX:90,clientY:20};
+  sail.onpointerdown(finger);sail.onpointerup(finger);sail.onclick({detail:1});
+  assert.equal(state.localAtlas,false,"快速轻触切换地图只执行一次");
+  by("chart-places").onclick({target:{closest:()=>({dataset:{region:"reed"}})}});
+  assert.equal(state.localAtlas,true);assert.equal(state.localZone,"reed");
+  assert.deepEqual(frames.at(-1),[0,"reed",true]);
+  assert.equal(by("depart").disabled,true);
+  by("depart").onclick();
+  assert.deepEqual(trips,[]);
+  by("chart-close").onclick({detail:0});
+  assert.equal(state.localZone,"port");
+  assert.deepEqual(state.player,{x:6,z:12});assert.deepEqual(state.visited,{port:true});
+  assert.deepEqual(state.beacons,{quay:true});
+  unlocked=true;session.setMode(true);
+  by("chart-places").onclick({target:{closest:()=>({dataset:{region:"reed"}})}});
+  assert.deepEqual(trips,[]);
+  by("depart").onclick();assert.deepEqual(trips,["reed"]);assert.ok(!session.atlas);
+});
 
-test("首帧预载当前角色和首句立绘，模型下载、地形构建与卡槽挂载并行",async()=>{
+
+function openingFixture({streamed=true}={}){
   const nodes={},by=id=>nodes[id]??=surface();
   const order=[],images=[],marks=[],saved=new Map([["astral-coast-aspect","wide"]]);
-  const platform={location:{search:"?visit=curtain&detail=light"},time:()=>10,
+  const platform={location:{search:"?visit=curtain&detail=light",reload(){order.push("reload");}},time:()=>10,
     store:{getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)}};
   let finishModels;
   const models=new Promise(done=>{finishModels=done;});
   const view={yaw:0,resize(){order.push("resize");},orbit(){order.push("orbit");},
     opening(){order.push("opening");}};
-  const ctx={URLSearchParams,window:{},matchMedia:()=>({matches:true}),
+  const ctx={URLSearchParams,window:{},matchMedia:()=>({matches:true}),console:{error(){}},
     navigator:{hardwareConcurrency:16},performance:{mark:name=>marks.push(name)},
     document:{getElementById:by,body:surface(),createElement:()=>({}),head:{append:node=>images.push(node.href)}},
     Grande:{haart:true,run:"probe",kit:"full"},
-    CoastDelivery:{catalog:{faces:{face:["face.webp"]}},firstFrame(){order.push("painted");}},
+    CoastDelivery:streamed?{catalog:{faces:{face:["face.webp"]}},firstFrame(){order.push("painted");}}:null,
+    CoastPacket(){},
     Prologue:{next:()=>({lines:["…"]}),readLine:()=>({atlas:"face",cell:0})},
     guildModels:()=>({}),prepareScenery(){order.push("scenery");},
     loadCoastLibrary(){order.push("models");return models;},
@@ -403,13 +500,18 @@ test("首帧预载当前角色和首句立绘，模型下载、地形构建与�
   };
   load("opening",ctx);
   const opening=ctx.createCoastOpening(platform);
-  assert.equal(opening.detail,"light");
-  assert.equal(saved.has("astral-coast-detail"),false);
-  assert.equal(by("orientation")["aria-pressed"],"true");
   const game={hero:"haart",state:{player:{}},zone:()=>"north",
     catalogue:{campaign:{},world:{byId:new Map([["north",{name:"北岸"}]])}},
     visitPreview:id=>id==="curtain"};
   const ready=opening.load(game,{updateRegion(){},mountCards(){order.push("cards");}});
+  return {by,opening,ctx,order,images,marks,saved,finishModels,ready};
+}
+
+test("首帧预载当前角色和首句立绘，模型下载、地形构建与卡槽挂载并行",async()=>{
+  const {by,opening,ctx,order,images,marks,saved,finishModels,ready}=openingFixture();
+  assert.equal(opening.detail,"light");
+  assert.equal(saved.has("astral-coast-detail"),false);
+  assert.equal(by("orientation")["aria-pressed"],"true");
   assert.deepEqual(images,["./coast/assets/collection/haart-gear.webp",
     "./coast/assets/collection/haart-skills.webp","./coast/assets/ui/orb-faces.webp",
     "./coast/assets/ui/orb-trail.webp","face.webp"]);
@@ -424,4 +526,198 @@ test("首帧预载当前角色和首句立绘，模型下载、地形构建与�
   assert.deepEqual(order.slice(4),["orbit","opening","minimap","painted","resize"]);
   assert.deepEqual(marks,["grande-assets-ready","grande-first-frame"]);
   assert.equal(saved.get("astral-coast-aspect"),"tall");
+});
+
+test("载入进度在新增下载包、重连时不倒退，首帧完成后换区只显示短提示",async()=>{
+  const {by,opening,ctx,marks,order,finishModels,ready}=openingFixture();
+  const transfer=ctx.CoastDelivery.onTransfer;
+  const value=()=>Number(by("loading-track")["aria-valuenow"]);
+  assert.equal(by("app").inert,true);
+  assert.equal(by("loading-place").textContent,"北岸");
+  transfer(0,0,false);
+  const start=value();
+  transfer(50,100,false);
+  const half=value();
+  assert.ok(half>start);
+  transfer(55,300,false);
+  transfer(0,300,true);
+  assert.equal(value(),half);
+  assert.match(by("loading-step").textContent,/重新连接/);
+  transfer(300,300,false);
+  const downloaded=value();
+  assert.ok(downloaded>half&&downloaded<100);
+  finishModels({});
+  await ready;
+  opening.stopProgress();
+  opening.waiting("正在准备港口…");
+  assert.ok(value()>downloaded&&value()<100);
+  assert.equal(by("loading-step").textContent,"正在准备港口…");
+  assert.equal(by("passage-wait").hidden,true);
+  assert.equal(by("loading").hidden,false);
+  opening.present();
+  assert.equal(by("app").inert,false);
+  assert.equal(value(),100);
+  assert.equal(by("loading-percent").textContent,"100");
+  opening.waiting("正在载入大学院…");
+  assert.equal(by("loading").hidden,true);
+  assert.equal(by("passage-wait").hidden,false);
+  assert.equal(by("passage-wait").textContent,"正在载入大学院…");
+  opening.present();
+  assert.equal(by("passage-wait").hidden,true);
+  assert.deepEqual(marks,["grande-assets-ready","grande-first-frame"]);
+  assert.equal(order.filter(action=>action==="painted").length,1);
+});
+
+test("本地载入只统计首屏模型，失败后的回调不会覆盖重试入口",async()=>{
+  const {ctx,by,opening,order,finishModels,ready}=openingFixture({streamed:false});
+  const report=ctx.CoastPacket.progress;
+  const value=()=>Number(by("loading-percent").textContent);
+  const start=value();
+  report("UnrelatedGLB",100);
+  assert.equal(value(),start);
+  report("CoastGLB",100);
+  const coast=value();
+  report("HarborGLB",100);
+  const harbor=value();
+  report("PlorantHaartLightGLB",50);
+  assert.ok(start<coast&&coast<harbor&&harbor<value());
+  const beforeFailure=value();
+  opening.failed({transferFailed:true});
+  opening.stopProgress();
+  assert.equal(ctx.CoastPacket.progress,null);
+  report("PlorantHaartLightGLB",100);
+  finishModels({});
+  await ready;
+  opening.waiting("即将进入场景");
+  opening.present();
+  assert.equal(value(),beforeFailure);
+  assert.equal(by("loading").hidden,false);
+  assert.equal(by("loading").dataset.phase,"failed");
+  assert.match(by("loading-step").textContent,/网络连接/);
+  assert.equal(by("loading-retry").hidden,false);
+  by("loading-retry").onclick();
+  assert.equal(order.at(-1),"reload");
+});
+
+function journalFixture(){
+  const {session,ordinaryGame:game}=sessionFixture();
+  function element(){
+    return {...surface(),children:[],
+      append(...list){this.children.push(...list);},
+      prepend(...list){this.children.unshift(...list);},
+      replaceChildren(...list){this.children=list;},
+      get lastElementChild(){return this.children.at(-1);}
+    };
+  }
+  const nodes={},by=id=>nodes[id]??=element();
+  const dialog=by("field-book"),body=by("book-body"),footer=element();
+  Object.assign(dialog,{open:false,querySelector:()=>footer,querySelectorAll:()=>[],
+    showModal(){this.open=true;},close(){this.open=false;this.onclose();}});
+  const pages=[];
+  const context={
+    document:{getElementById:by,createElement:element},
+    GrandeInsignia:{material:id=>id,portrait:id=>id},GrandeProgression:{money:{alloy:"星纹锻材",fire:"火晶髓"}},
+    Prologue:{npcs:[],task:()=>game.route,tasks:()=>game.tasks}
+  };
+  const boss={id:"rift",name:"钟楼拟态巨兽",home:"guild"};
+  Object.assign(game.catalogue,{campaign:{title:"尼布斯"},rift:{skills:[{id:"N03",name:"新卡"}]},
+    world:{bySite:new Map([["rift",boss]]),byId:new Map([["port",{name:"南港"}]])}});
+  Object.assign(game.state,{materials:{alloy:2,fire:0},imprints:{N03:true},unlockedSkills:[],mobs:[{site:boss}]});
+  game.route=["关道已通","前往联合工会","rift"];
+  game.canTravel=()=>true;
+  load("field-book",context);
+  const book=context.createCoastFieldBook({session,redraw(){},atlas:{restore:id=>pages.push(id)}});
+  const text=node=>[node.textContent||"",...node.children.map(text)].join("");
+  return {book,by,game,footer,session,pages,text:()=>text(body)};
+}
+
+test("开箱回执读取实际奖励，切到背包不发第二份，关页才释放暂停",()=>{
+  const {book,game,footer,by,text}=journalFixture();
+  book.loot("埠头工具箱",{alloy:1});
+  assert.match(text(),/埠头工具箱星纹锻材\+1/);
+  assert.equal(game.state.running,false);
+  footer.children[0].onclick();
+  assert.match(text(),/星纹锻材×2/);
+  assert.ok(!text().includes("火晶髓"));
+  assert.match(text(),/待共鸣.*新卡/);
+  assert.equal(game.state.running,false);
+  by("book-close").onclick();
+  assert.ok(game.state.running);
+  assert.equal(game.state.materials.alloy,2);
+  game.state.unlockedSkills[0]=true;
+  by("bag-open").onclick();
+  assert.ok(!text().includes("新卡"));
+  by("book-close").onclick();
+});
+
+test("跨章定位只预览目的地区域，不显示尚未接到的最终讨伐目标或直接传送",()=>{
+  const {by,game,session,footer,pages,text}=journalFixture();
+  by("journal-open").onclick();
+  assert.match(text(),/前往联合工会/);
+  assert.ok(!text().includes("钟楼拟态巨兽"));
+  footer.lastElementChild.onclick();
+  assert.ok(game.state.tracking&&session.atlas);
+  assert.deepEqual(pages,["guild"]);
+  assert.equal(game.zone(),"port");
+  assert.equal(game.state.running,false);
+  session.setMode(false);
+  assert.equal(game.state.running,true);
+});
+
+test("本地已死亡的讨伐目标等待刷新，出现后可反复开启与取消定位",()=>{
+  const {by,game,footer,text}=journalFixture();
+  game.zone=()=>"guild";game.route=["歇业盘点","击败钟楼拟态巨兽","rift"];
+  game.state.mobs[0].dead=true;
+  by("journal-open").onclick();
+  assert.match(text(),/等待目标刷新/);
+  assert.equal(footer.lastElementChild.textContent,"返回");
+  footer.lastElementChild.onclick();
+  game.state.mobs[0].dead=false;
+  for(const expected of [true,false]){
+    by("journal-open").onclick();
+    footer.lastElementChild.onclick();
+    assert.equal(game.state.tracking,expected);
+    assert.ok(game.state.running);
+  }
+});
+
+test("左上任务列表切换定位只改变当前路线，进屋保留选择，结项撤销引导",()=>{
+  const {book,by,game,text}=journalFixture(),s=game.state;
+  const list=by("mission-list");
+  game.tasks=[{key:"story",route:game.route},{key:"mill",route:["风车高坡","拾取火晶髓","drop/23"],icon:"inspect"}];
+  assert.equal(book.syncTasks(game).key,"story");
+  assert.equal(list.children.length,2);
+  list.children[1].onclick();
+  assert.equal(book.syncTasks(game).key,"mill");assert.ok(s.tracking);
+  assert.equal(by("main-task")["aria-pressed"],"false");
+  assert.equal(list.children[1]["aria-pressed"],"true");
+  by("journal-open").onclick();
+  assert.match(text(),/前往联合工会.*拾取火晶髓/);
+  by("book-close").onclick();
+  book.syncTasks(game,["南港","归航商舍"]);
+  assert.equal(list.children.length,1);assert.ok(s.tracking);
+  assert.equal(book.syncTasks(game).key,"mill");assert.equal(list.children.length,2);
+  list.children[0].onclick();
+  assert.equal(book.syncTasks(game).key,"story");assert.ok(s.tracking);
+  list.children[1].onclick();book.syncTasks(game);
+  assert.equal(s.trackedTask,"mill");
+  game.tasks.pop();
+  assert.equal(book.syncTasks(game).key,"story");
+  assert.ok(!s.tracking&&!s.trackedTask);assert.equal(list.children.length,1);
+});
+
+test("真实序章同时列主线、区域事件、宝物和风车任务，风车精英死后引向晶髓本身",()=>{
+  const {Prologue,Expedition}=require("./helpers/campaign.cjs")({hero:"knibbs"});
+  const g=Expedition.create(),s=g.state,rows=()=>Array.from(Prologue.tasks(g),t=>[t.key,t.route[2]]);
+  Object.assign(s.story,{hunter:true,shoal:true,skipPractice:true});
+  s.defeated["west-pack"]=1;
+  assert.deepEqual(rows(),[["story","east-pack"],["mill","cliff-mill"]]);
+  s.activeEvent={id:"bay",ev:{home:"port",name:"港口遇袭"},mobs:[{dead:true},{}]};
+  s.drops.push({home:"port",id:14,source:"west-pack",imprint:1});
+  s.defeated["cliff-mill"]=1;
+  s.drops.push({home:"port",id:18,source:"cliff-mill",items:{fire:1}});
+  assert.deepEqual(rows(),[["story","east-pack"],["event/bay","bay"],["drop/14","drop/14"],["mill","drop/18"]]);
+  assert.equal(Prologue.tasks(g)[1].route[1],"击败敌人 1 / 2");
+  s.drops.length=0;s.activeEvent=null;
+  assert.deepEqual(rows(),[["story","east-pack"]]);
 });

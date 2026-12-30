@@ -2,7 +2,7 @@
 
 // A terrace eroded down to the granite scans. In local coordinates the last tread
 // of the tower is at z = 4, the house and shop thresholds are at z = 3 and 2.
-function makeHeadland(T, stage, library) {
+function makeHeadland(T, stage, library, time) {
   const {sin,cos,abs,exp,hypot,min,max}=Math, tau=Math.PI*2;
   let seed=14079;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -61,7 +61,8 @@ function makeHeadland(T, stage, library) {
     `);
   };
   make(land,turf);
-  // Tufts bend as a group in the shore wind. Dark roots, bleached tips and seed heads.
+  // One scalar per vertex keeps the buried roots fixed even on the slope.
+  const flex=[];
   for(let clump=0;clump<2409;clump++){
     const x=rand()*18.7-11,z=rand()*12.64-6.42;
     if(cliff(x,z)>.926||clearing(x,z)<.38+rand()*.33||hypot(x,z)<2.84)continue;
@@ -70,16 +71,53 @@ function makeHeadland(T, stage, library) {
     for(let k=0;k<15;k++){
       const u=tau*rand(),v=tau*rand(),d=.205*rand(),w=.011+rand()*.019;
       const X=x+sin(u)*d,Z=z+d*cos(u),Y=relief(X,Z)-.027;
-      const H=size*(rand()*.86+.54),dx=H*(sin(u)*.56+.46),dz=H*cos(u)*.54;
+      const H=size*(rand()*.86+.54),dx=H*sin(u)*.56,dz=H*cos(u)*.54;
       const a=grasses.v.length/3;
       for(let j=0;j<5;j++){
         const f=Math.floor(j/2)*.5,b=(j%2?1:-1)*(1-f*.72)*w,m=.42+f*.86;
         grasses.v.push(X+dx*f*f+cos(v)*b,Y+H*f,Z+dz*f*f+sin(v)*b);
+        flex.push(H*f*f);
         grasses.color.push(color.r*m,color.g*m,color.b*m);
       }
       grasses.indices.push(a,a+1,a+2,a+2,a+1,a+3,a+2,a+3,a+4);
     }
   }
   const blades=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:1});
-  make(grasses,blades);
+  const leaves=make(grasses,blades);
+  function attach(air){
+    if(!air)return;
+    // The standalone lighthouse has no campaign state. Its existing tide
+    // uniform is the showcase clock, including the reset on a guided tour.
+    const clock=time||{value:0};
+    if(!time)leaves.onBeforeRender=()=>{
+      const ocean=stage.children.find(o=>o.material?.uniforms?.tide);
+      if(ocean){
+        const tide=ocean.material.uniforms.tide;
+        clock.value=tide.value;
+        leaves.onBeforeRender=()=>{clock.value=tide.value;};
+      }
+    };
+    leaves.geometry.setAttribute("bladeFlex",new T.Float32BufferAttribute(flex,1));
+    blades.onBeforeCompile=shader=>{
+      air.bind(shader,clock);
+      shader.vertexShader=air.field+"\nattribute float bladeFlex;\n"+
+        shader.vertexShader.replace("#include <begin_vertex>",`
+          #include <begin_vertex>
+          if(bladeFlex>0. && luFront.z>0.){
+            vec3 shoreWorld=(modelMatrix*vec4(position,1.)).xyz;
+            float bend=.92*hillWind(shoreWorld.xz).x*bladeFlex;
+            vec2 drift=luWindAxis*(.64*bend);
+            vec3 lean=vec3(drift.x,-.16*bend,drift.y)*length(modelMatrix[1].xyz);
+            transformed+=vec3(
+              dot(modelMatrix[0].xyz,lean)/max(dot(modelMatrix[0].xyz,modelMatrix[0].xyz),.001),
+              dot(modelMatrix[1].xyz,lean)/max(dot(modelMatrix[1].xyz,modelMatrix[1].xyz),.001),
+              dot(modelMatrix[2].xyz,lean)/max(dot(modelMatrix[2].xyz,modelMatrix[2].xyz),.001));
+          }
+        `);
+    };
+    blades.needsUpdate=true;
+  }
+  if(globalThis.LusgateWind)attach(globalThis.LusgateWind);
+  else globalThis.CoastPlatform?.browser?.assets?.script?.("./coast/lusgate/wind.js?v=lu14")
+    .then(()=>attach(globalThis.LusgateWind),()=>{}); // Static blades if the offline packet is absent.
 }

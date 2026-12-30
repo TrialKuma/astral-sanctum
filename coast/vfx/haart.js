@@ -6,15 +6,15 @@ function makeHaartArt(api){
   const {floor,mist,glow,solid,shine,models,frame,groundAt,thread,strip,streak,sprite,
     light,flare,spray,decal,bounce,add,sub,mul,blend,cross,unit,radial,up,
     heading,rng,smooth,out,sat,fade}=api;
-  const {PI,sin,cos,min,max,hypot,sqrt,atan2}=Math,turn=PI*2;
+  const {PI,sin,cos,min,max,abs,hypot,sqrt,atan2}=Math,turn=PI*2;
   const brass=0xffc458,ivory=0xfff6d5,lapis=0x67dffe,silk=0xe591ff,
     honey=0xffae36,mint=0x72ffd3,amethyst=0xcd85ff;
-  const palette={1:silk,3:honey,4:mint,7:amethyst};
+  const palette={1:silk,3:brass,4:0xf2c96b,5:mint,6:0xf7d488,7:amethyst};
   const tint=i=>palette[i];
   const at=(e,h=.15)=>groundAt([e.x,0,e.z],h);
   const polar=(p,a,r,h=0)=>add(add(p,radial(a),r),up,h);
   const edge=(p,r,a,h=.16)=>groundAt(add(p,radial(a),r),h);
-  const grimoire=(e,h=1.42)=>e.origin||e.hand||add(at(e,h),heading(e),.7);
+  const castingOrigin=(e,h=1.42)=>e.origin||e.hand||add(at(e,h),heading(e),.7);
   const rise=(t,d)=>smooth(t/d);
   const arch=u=>max(0,sin(PI*u));
   function pointOfLight(p,c,a,r,t){
@@ -73,7 +73,7 @@ function makeHaartArt(api){
   function stitch(e){
     const t=e.t,D=max(.001,e.duration),k=sat(t/D),a=fade(t,D,D+(e.linked?.14:.105));
     if(!a)return;
-    const from=grimoire(e),to=groundAt([e.X,0,e.Z],e.y??1);
+    const from=castingOrigin(e),to=groundAt([e.X,0,e.Z],e.y??1);
     const axis=unit(sub(to,from)),n=unit(cross(frame.eye,axis));
     const lead=blend(from,to,k),side=(e.side||1)*out(k*4);
     const tail=blend(from,lead,smooth((t-D)/.12));
@@ -118,8 +118,8 @@ function makeHaartArt(api){
     }
   }
 
-  // H01. The three shuttles start at different book poses. Open a loop
-  // behind each travelling nib, pull it taut, then release it from the book.
+  // H01. The three shuttles start at successive wrist poses. Open a loop
+  // behind each travelling nib, pull it taut, then release it from the fingers.
   function mindThread(e){
     const t=e.t-e.launchDelay;
     if(t<0)return;
@@ -127,8 +127,8 @@ function makeHaartArt(api){
     if(!a)return;
     const j=e.index||0,dir=heading(e),f=unit(cross(frame.eye,dir));
     const center=((e.sk.hits||3)-1)*.5,lane=(j-center)/max(1,center);
-    const from=grimoire(e),to=groundAt(add(at(e),dir,e.range),1.08);
-    // A moving book can be metres off the cast line at release. Ease only
+    const from=castingOrigin(e),to=groundAt(add(at(e),dir,e.range),1.08);
+    // A moving hand can be metres off the cast line at release. Ease only
     // the launch offset away, then track the same distance as the hit sweep.
     const base=[e.x,from[1],e.z],offset=sub(from,base);
     const join=min(e.range,max(2.52,hypot(...offset)*1.62));
@@ -147,7 +147,7 @@ function makeHaartArt(api){
     stroke(train,.211,silk,.91*pulse,t,14);
     thread(shine,14,fringe,u=>.041*arch(u),brass,.88*pulse);
     // Use the actual chord behind the nib. Extrapolating its tangent can
-    // throw a wing behind the book on the first few frames of a short loop.
+    // throw a wing behind the hand on the first few frames of a short loop.
     const nib=sub(tip,path(max(0,1-1.17/max(.001,e.range*k))));
     quill(tip,unit(nib),min(1.17,hypot(...nib)),silk,pulse,t);
     pointOfLight(tip,silk,pulse,.48,t*4);
@@ -176,84 +176,59 @@ function makeHaartArt(api){
     pointOfLight(path(.5),brass,.67*a,.41,t*5);
   }
 
-  // The large minerals instance the same detailed relief. Camera-facing
-  // fragments catch a few last flashes of the matching mineral texture.
-  function chips(p,t,count,r,night){
-    if(t<0||t>.55)return;
-    for(let j=0;j<count;j++){
-      const k=(t-.06*rng(j+6))/(.27+.21*rng(j+7));
-      if(k<0||k>=1)continue;
-      const v=j*2.4+1.1,w=(.063+.107*rng(j+4))*fade(k,.55,1);
-      const q=polar(p,v,r*(.25+.77*rng(j))*out(k),(.3+rng(j+5))*4*k*(1-k));
-      sprite(solid,q,w*.64,w*1.49,v+k*4,ivory,fade(k,.71,1),30,t,night?1:0);
-      if(j%3===0)pointOfLight(q,night?amethyst:honey,fade(k,.27,.84),w*1.8,v);
-    }
-  }
-  // H02. Open a fan of amber leaves before impact, then drive its lip out
-  // to the configured knockback radius. Leave a gap in front of the caster.
+  // H02 Cognitive Barrier: translucent gold-cyan geometric wave rings & floating rune facets (no mineral rocks).
   function curtain(e){
     const t=e.t,hit=e.sk.delay||0,p=at(e),r=e.radius;
     const age=t-hit,wind=smooth(t/max(.01,hit)),a=fade(age,.18,e.life-hit);
     const far=atan2(-frame.eye[2],-frame.eye[0]);
-    const burst=fade(age,.018,.29)*wind;
-    const w=r*(.15+.85*wind*wind);
+    const burst=fade(age,.018,.32)*wind;
+    const w=r*(.16+.84*wind*wind);
     if(burst>.01){
-      decal(floor,p,w*1.04,0,0xb5691f,.53*burst,24,t,burst);
-      for(let j=0;j<7;j++){
-        const v=far+turn*j/7;
-        const fringe=u=>edge(p,w*(.996-.112*(1-u)**2),v+u*.904,.19+.19*arch(u)*burst);
-        strip(mist,14,7,t,u=>{
-          const q=fringe(u),dir=radial(v+u*.904);
-          return [add(q,dir,-w*.28),q,0xf7962b,0,0xffba48,burst*arch(u)];
-        });
-        stroke(fringe,.17,honey,burst,t,14);
+      sigil(p,w*.92,t*1.4,.72*burst);
+      decal(glow,p,w*1.08,t*.5,brass,.46*burst,6,t,.08);
+      wake(p,w,brass,burst,t);
+      wake(p,w*.68,lapis,.78*burst,-t*1.3);
+      for(let j=0;j<6;j++){
+        const v=far+turn*j/6+t*.6;
+        const chord=u=>blend(edge(p,w*.96,v,.24),edge(p,w*.96,v+turn/6,.24),u);
+        thread(shine,10,chord,.046,j%2?brass:lapis,.86*burst);
+        pointOfLight(edge(p,w*.96,v,.24),brass,.82*burst,.44,v);
       }
-      bounce(add(p,up,1.24),honey,6.3*burst);
-      if(age>=0)spray(p,16,age,.38,r*.83,.84,honey);
+      bounce(add(p,up,1.24),brass,7.2*burst);
+      if(age>=0)spray(p,18,age,.38,r*.85,.92,brass);
     }
-    for(let j=-1;j<=1;j++){
-      const lift=out((age+.107-.041*Math.abs(j))/.211);
-      const h=(2.49-.54*Math.abs(j))*lift*a;
+    if(a<=.01)return;
+    for(let j=0;j<6;j++){
+      const lift=out((age+.11-.02*abs(j-2.5))/.2);
+      const h=1.85*lift*a;
       if(h<.03)continue;
-      const start=far+j*1.23-.632,extent=1.264;
-      const base=u=>edge(p,.92+.54*lift,start+u*extent,.06);
+      const start=far+(j-2.5)*.68-.26,extent=.52;
+      const base=u=>edge(p,1.18+.36*lift,start+u*extent,.18);
       const crest=u=>{
-        const peak=1-.57*Math.abs(2*u-1)**.72;
-        return polar(base(u),start+u*extent,h*(.24+.15*peak),peak*h);
+        const peak=1-.42*abs(2*u-1);
+        return polar(base(u),start+u*extent,.08,peak*h);
       };
-      strip(solid,20,31,t,u=>[crest(u),base(u),ivory,.79*a]);
-      thread(shine,20,crest,.042,brass,.86*a);
-      thread(shine,20,u=>blend(crest(u),base(u),.17),.024,ivory,.66*a);
-    }
-    // Preserve the mineral's aspect ratio as the buttresses rise and sink.
-    for(let j=-2;j<=2;j++){
-      const v=far+j*.77,local=age+.105-.022*Math.abs(j),lift=out(local/.204);
-      const h=(2.31-.31*Math.abs(j))*lift;
-      if(h<.035||a<.016)continue;
-      const q=edge(p,.79+.74*lift,v,0),z=add(q,up,-h*(.14+.85*(1-a)));
-      const angle=PI*.5-v,pitch=.32+.12*Math.abs(j),release=fade(age,0,.24)*lift;
-      models?.put("mineral",z,h*1.35,h,h*1.21,angle,pitch,0,t,release*.67);
-      const peak=polar(z,v,h*sin(pitch),h*cos(pitch));
-      pointOfLight(peak,honey,.84*release,.62,.08*j);
-      chips(q,local-.104,5,1.2,false);
+      strip(mist,12,7,t+j,u=>[crest(u),base(u),lapis,.38*a,brass,.18*a]);
+      thread(shine,12,crest,.045,brass,.9*a);
+      thread(shine,12,base,.032,lapis,.74*a);
+      pointOfLight(crest(.5),ivory,.72*a,.32,start);
     }
   }
-  // The big shield belongs to the cast location. These small facets follow
-  // the bearer during the remaining protection, including a roll.
+  // Floating golden cognitive geometry facets orbiting Haart during the barrier.
   function guarding(p,t){
-    const a=smooth(p.barrierTime/.34),q=at(p,.13);
-    for(let i=0;i<3;i++){
-      const v=i*turn/3+t*.94;
-      const base=u=>polar(q,v+u*1.35,1.04,.15+.09*arch(u));
-      const crest=u=>polar(base(u),v+u*1.35,.11,.18+.48*arch(u)**2);
-      strip(solid,12,31,t,u=>[crest(u),base(u),ivory,.58*a*arch(u)]);
-      thread(shine,12,crest,.045,honey,u=>a*arch(u));
-      pointOfLight(crest(.5),brass,.69*a,.27,v);
+    const a=smooth(p.barrierTime/.34),q=at(p,.16);
+    sigil(q,1.18,t*.8,.42*a);
+    for(let i=0;i<4;i++){
+      const v=i*turn/4+t*1.15;
+      const base=u=>polar(q,v+u*.92,1.06,.24+.08*arch(u));
+      const crest=u=>polar(base(u),v+u*.92,.06,.26+.38*arch(u));
+      strip(mist,10,7,t+i,u=>[crest(u),base(u),brass,.42*a*arch(u),lapis,.12*a]);
+      thread(shine,10,crest,.042,brass,u=>a*arch(u));
+      pointOfLight(crest(.5),ivory,.68*a,.26,v);
     }
   }
 
-  // H03. Independent bent pages fold along their spines, follow the
-  // tangential current, roll, then tumble into the eye and disappear.
+  // H03 Puppet Decree: overhead golden marionette cross-bar, descending control strings & fluttering tome pages.
   function page(p,velocity,w,roll,t,a){
     const axis=unit(velocity),normal=unit(cross(frame.eye,axis)),binormal=cross(axis,normal);
     const across=add(mul(normal,cos(roll)),binormal,sin(roll)),lift=cross(axis,across);
@@ -271,123 +246,219 @@ function makeHaartArt(api){
     const a=rise(t+.041,min(.115,D*.3))*fade(t,D-min(.067,D*.12),D);
     const w=r*(.68+.32*out(t/.17))*(1-.71*close);
     if(!a)return;
-    decal(floor,p,w*1.06,.92,0x014334,.46*a,29,t,pulse,8);
-    // A low intake and a higher crest, with both tapering into the eye.
-    // Give the front lip a shallow pitch to keep the enemy visible inside.
+    decal(floor,p,w*1.04,t*.45,0x492269,.48*a,29,t,pulse,8);
+    sigil(p,w*.84,-t*.7,.56*a);
+    // Overhead golden puppet control cross-bar & vertical marionette threads.
+    const crossH=2.95*(1-.45*close),topCenter=add(p,up,crossH),crossSpan=w*.72;
+    const yaw=t*.85;
+    for(let bar=0;bar<2;bar++){
+      const th=yaw+bar*PI*.5;
+      const aEnd=polar(p,th,crossSpan,crossH),bEnd=polar(p,th+PI,crossSpan,crossH);
+      const beam=u=>add(blend(aEnd,bEnd,u),up,.08*arch(u));
+      stroke(beam,.135,brass,.92*a,t,14);
+      for(const tipPt of [aEnd,bEnd]){
+        pointOfLight(tipPt,brass,.84*a,.42,th);
+        const dropPt=edge(p,w*.56,atan2(tipPt[2]-p[2],tipPt[0]-p[0])-.35*sin(t*3+bar),.22);
+        const stringPath=u=>add(blend(tipPt,dropPt,u),radial(th+PI*.5),.14*sin(PI*u*2+t*7));
+        thread(glow,14,stringPath,.095,silk,.45*a);
+        thread(shine,14,stringPath,.032,ivory,.88*a);
+      }
+    }
+    pointOfLight(topCenter,ivory,.88*a,.62,yaw);
+    // Swirling golden-violet command silk spirals & tome pages (no green wind/leaves).
     for(let j=0;j<2;j++){
       const start=PI*j-3.13*t;
       const angle=u=>start+5.09*u;
       const path=u=>{
-        const v=angle(u),r=w*(.116+.85*u);
+        const v=angle(u),rad=w*(.12+.85*u);
         const depth=cos(v)*frame.eye[0]+sin(v)*frame.eye[2];
-        const h=.21+(1-.8*close)*(.85+.46*j-.69*depth+.22*pulse)*arch(u);
-        return polar(p,v,r,h);
+        const h=.21+(1-.8*close)*(.75+.38*j-.55*depth+.22*pulse)*arch(u);
+        return polar(p,v,rad,h);
       };
-      strip(mist,38,7,t+j,u=>{
+      strip(mist,34,7,t+j,u=>{
         const q=path(u),d=radial(angle(u)),f=arch(u);
-        return [add(add(q,up,-.27),d,-.63),add(add(q,up,.34),d,.32),
-          0x13463f,.71*a*f,mint,.58*a*f];
+        return [add(add(q,up,-.22),d,-.52),add(add(q,up,.28),d,.28),
+          0x3c185c,.64*a*f,brass,.52*a*f];
       });
-      stroke(path,.31+.093*pulse,mint,a,t+j,42);
-      const crest=u=>add(add(path(u),up,.44*arch(u)),radial(angle(u)),.18+.22*arch(u));
-      thread(shine,36,crest,u=>.058*arch(u),j?mint:ivory,.73*a);
-      const root=u=>edge(p,w*(.27+.73*u),start-.45+u*3.2,.17);
-      stroke(root,.124,mint,.72*a,t,22);
+      stroke(path,.26+.08*pulse,j?silk:brass,a,t+j,38);
+      const crest=u=>add(add(path(u),up,.38*arch(u)),radial(angle(u)),.16+.18*arch(u));
+      thread(shine,32,crest,u=>.048*arch(u),ivory,.78*a);
     }
-    for(let j=0;j<10;j++){
+    for(let j=0;j<9;j++){
       const k=(t*(.68+.31*rng(j+5))+j*.618)%1;
       const v=j*2.4-turn*(k*.88+t*.31),d=w*(1-.91*k);
-      const h=.34+(1.16+1.24*rng(j+8))*arch(k)*(1-close);
+      const h=.34+(1.16+1.14*rng(j+8))*arch(k)*(1-close);
       const q=polar(p,v,d,h),dir=add(radial(v-PI*.5),up,.51*cos(PI*k)+.17*sin(v));
-      const scale=(.34+.24*rng(j+12)+(j%3===0?.11:0))*arch(k)**.36*(1-close);
+      const scale=(.34+.22*rng(j+12))*arch(k)**.36*(1-close);
       const opacity=a*min(1,arch(k)*2.7);
       page(q,dir,scale,j*2.4+4.17*t,t,opacity);
-      if(j%3===0){
-        const tail=u=>polar(p,v+u*.78,d+.42*u,h-.31*u*cos(PI*k));
-        thread(shine,9,tail,u=>.039*(1-u),ivory,u=>opacity*(1-u));
-      }
     }
-    pointOfLight(add(p,up,.34),mint,a*(.42+.41*pulse+.54*close),.72+close*.47,t*1.8);
-    bounce(add(p,up,.75),mint,(4+6*pulse+9*close)*a);
+    pointOfLight(add(p,up,.36),brass,a*(.48+.41*pulse+.5*close),.76+close*.44,t*1.8);
+    bounce(add(p,up,.95),brass,(5+6*pulse+8*close)*a);
   }
 
-  // H04. A single dim astrolabe connects the staggered drops. The bright
-  // stars are the moving ones, leaving the enemy's own warnings legible.
+  // H04 Mind Drain: sweeping fan arc + cyan-gold mental light streams siphoned back into Haart's tome.
+  function mindDrain(e){
+    const t=e.t,delay=e.sk?.delay||.14,k=sat(t/e.life),a=fade(k,.28,1);
+    if(a<=.005)return;
+    const p=at(e,.22),caster=frame.player?at(frame.player,1.18):add(p,up,1.18);
+    const f=heading(e),sideVec=[-f[2],0,f[0]],r=e.sk?.range||9;
+    const half=(e.sk?.angle||115)*PI/360;
+    const sweepProgress=out(sat(t/max(.08,delay+.12)));
+    for(let row=0;row<2;row++){
+      const rad=r*(.22+.78*sweepProgress)*(row?.76:1);
+      const arcPath=u=>{
+        const th=(2*u-1)*half;
+        const dir=add(mul(f,cos(th)),sideVec,sin(th));
+        return groundAt(add(p,dir,rad),.32+.28*row+.35*arch(u));
+      };
+      stroke(arcPath,row?.14:.22,row?brass:mint,a*(row?.78:.94),t,28);
+    }
+    const list=e.targets||[];
+    if(t>=delay*.65){
+      const drainT=sat((t-delay*.65)/max(.15,e.life-delay*.65));
+      for(let j=0;j<list.length&&j<8;j++){
+        const m=list[j];
+        const from=at(m,.92*min(1.6,m.site?.size||1));
+        const chord=sub(caster,from),perp=unit(cross(up,chord));
+        const siphon=u=>{
+          const v=sat(u*out(drainT*1.6));
+          return add(add(blend(from,caster,v),up,1.35*arch(v)),perp,(j%2?1:-1)*.42*arch(v));
+        };
+        thread(glow,18,siphon,u=>.19*arch(u),mint,.68*a);
+        thread(shine,18,siphon,u=>.054*arch(u),ivory,.94*a);
+        const orbPos=siphon(drainT);
+        pointOfLight(orbPos,j%2?mint:brass,.92*a,.48,t*5+j);
+      }
+      wake(at(frame.player||e,.18),1.35*out(drainT),mint,.78*a,t);
+      pointOfLight(caster,mint,.88*a,.68,t*4);
+      bounce(caster,mint,6.5*a);
+    }
+  }
+
+  // H05 Pathway Strangle: taut criss-crossing gold-violet silk web constriction & shock burst.
+  function pathwayStrangle(e,landed){
+    const p=at(e,.18),r=e.radius||e.sk?.radius||5.5,t=e.t;
+    if(!landed){
+      const k=sat(t/max(.01,e.life)),a=rise(k,.25);
+      sigil(p,r*(1-.18*k),-t*2,.58*a);
+      wake(p,r*(1-.22*k),brass,.74*a,t);
+      for(let j=0;j<5;j++){
+        const th=j*turn/5+k*.4;
+        const chord=u=>blend(edge(p,r,th,.25),edge(p,r,th+PI*.8,.25),u);
+        thread(shine,10,chord,.038,j%2?brass:silk,.78*a);
+      }
+      return;
+    }
+    const k=sat(t/e.life),a=fade(k,.16,.92),snap=out(k*2.4);
+    if(a<=.005)return;
+    sigil(p,r*(.35+.65*snap),t*1.8,.78*a);
+    wake(p,r*snap,brass,.92*a,t);
+    wake(p,r*.72*snap,silk,.76*a,-t);
+    decal(glow,p,r*1.06,0,amethyst,.44*a,6,t,.08);
+    // Criss-crossing mental garrote wires slicing across the field.
+    for(let j=0;j<8;j++){
+      const th=j*turn/8+.22;
+      const from=edge(p,r*.98,th,.28+.18*(j%2)),to=edge(p,r*.98,th+PI*.75,.28+.18*((j+1)%2));
+      const wire=u=>add(blend(from,to,u),up,.24*arch(u)*(1-.5*k));
+      stroke(wire,.165,j%2?brass:silk,a,t,14);
+      pointOfLight(wire(.5),ivory,.75*a,.42,th);
+    }
+    const list=e.targets||[];
+    for(let j=0;j<list.length&&j<8;j++){
+      const m=list[j],mp=at(m,.88*min(1.6,m.site?.size||1));
+      const next=list[(j+1)%list.length],np=at(next,.88*min(1.6,next.site?.size||1));
+      if(m!==next){
+        const linkCut=u=>add(blend(mp,np,u),up,.18*arch(u));
+        thread(glow,12,linkCut,.18,brass,.72*a);
+        thread(shine,12,linkCut,.058,ivory,.96*a);
+      }
+      pointOfLight(mp,brass,.9*a,.65,t*6+j);
+    }
+    pointOfLight(add(p,up,.62),ivory,fade(k,.02,.45),1.65,t*3);
+    bounce(add(p,up,.85),brass,14*a);
+    spray(p,24,t,e.life*.85,r*.92,1.45,brass);
+  }
+
+  // H06 Forbidden Chapter · Consciousness Overwrite: overhead twin-ring golden Mind Astrolabe & vertical overwrite beams (no falling purple minerals).
   function orbit(p,r,t,a){
     if(a<=.005)return;
-    const theta=t*.64;
-    decal(floor,p,r*1.05,-theta,ivory,.46*a,28,t,0,8);
-    const ring=u=>{
-      const phi=turn*u,x=cos(phi)*r*.86,z=sin(phi)*r*.62;
-      return add(p,[x*cos(theta)-z*sin(theta),.31+.26*sin(phi),x*sin(theta)+z*cos(theta)]);
-    };
-    for(const phase of [0,.5]){
-      const arc=u=>ring(phase+t*.45-.27*(1-u));
-      thread(shine,22,arc,u=>.047*sqrt(u),brass,u=>u*a*.84);
-      pointOfLight(arc(1),brass,.84*a,.44,theta);
+    const theta=t*.72,skyCenter=add(p,up,4.45);
+    decal(floor,p,r*1.04,-theta,ivory,.48*a,28,t,0,8);
+    // Giant suspended twin-ring golden Mind Astrolabe in the sky.
+    const outerRing=u=>polar(skyCenter,turn*u+theta,r*.96,.08*sin(turn*u*2));
+    const innerRing=u=>polar(skyCenter,turn*u-theta*1.4,r*.58,-.06*cos(turn*u*2));
+    thread(glow,44,outerRing,.16,brass,.52*a);
+    thread(shine,44,outerRing,.052,ivory,.92*a);
+    thread(glow,36,innerRing,.13,lapis,.48*a);
+    thread(shine,36,innerRing,.042,brass,.88*a);
+    for(let k=0;k<6;k++){
+      const ang=theta+k*turn/6;
+      const spoke=u=>blend(polar(skyCenter,ang,r*.22,0),polar(skyCenter,ang,r*.96,0),u);
+      thread(shine,8,spoke,.034,k%2?brass:lapis,.78*a);
+      pointOfLight(polar(skyCenter,ang,r*.96,0),brass,.76*a,.38,ang);
     }
-    frame.darkness=max(frame.darkness,.08*a);
+    pointOfLight(skyCenter,ivory,.86*a,.82,theta);
+    frame.darkness=max(frame.darkness,.14*a);
   }
-  // Project each falling tip along its own axis. At t = delay it coincides
-  // with the impact origin of the blast, including the last, central drop.
   function drop(e,landed){
+    if(e.i===6)return pathwayStrangle(e,landed);
     const t=landed?e.t:e.t-(e.delay||0);
     if(t<0)return;
-    const j=e.index||0,delay=e.sk.delay??.36,interval=e.sk.interval??.19;
+    const j=e.index||0,delay=e.sk.delay??.22,interval=e.sk.interval??.13;
     const final=j===(e.sk.hits||6)-1;
-    const q=at(e,.1),r=e.sk.radius;
+    const q=at(e,.12),r=e.sk.radius;
     const center=groundAt([landed?e.centerX:e.X,0,landed?e.centerZ:e.Z],.15);
     if(!landed&&!j)orbit(center,r,t,rise(t,min(.15,delay||.15)));
     if(landed&&(t<interval||final)){
       orbit(center,r,delay+j*interval+t,final?fade(t,.038,e.life*.78):1);
     }
-    const h=final?3.19:2.32,angle=.69+.23*sin(j*1.8),pitch=final?.17:.36;
-    const axis=[-sin(angle)*sin(pitch),cos(pitch),-cos(angle)*sin(pitch)];
+    const skyOrigin=add(q,up,4.45);
     const k=landed?1:sat(t/max(.001,delay)),u=landed?sat(t/(final?.54:.38)):0;
-    const d=landed?-h*(.39*out(t/.103)+.8*smooth(u)):7.2*(1-k*k);
-    const tip=add(q,axis,d),end=add(tip,axis,h);
-    // A flash value above two identifies the amethyst surface in this pool.
-    if(u<1){
-      models?.put("mineral",end,h*1.74,h,h*1.5,angle,-pitch,PI,t,2+(landed?fade(t,0,.14):k*.29));
-    }
     if(!landed){
-      const a=rise(k,.24),side=unit(cross(axis,frame.eye)),wide=final?1.24:.91;
-      const trail=v=>add(tip,axis,(h+3.42)*v);
-      thread(mist,10,trail,v=>(.71+.62*v)*wide,0x531397,v=>.78*(1-v)*a,7,t*2);
-      thread(glow,10,trail,1.01*wide,amethyst,v=>.48*(1-v)*a);
+      const a=rise(k,.22),wide=final?1.28:.92;
+      const head=blend(skyOrigin,q,k*k);
+      const beam=v=>blend(skyOrigin,head,v);
+      thread(glow,12,beam,v=>(.58-.24*v)*wide,j%2?lapis:amethyst,.56*a);
+      thread(shine,12,beam,v=>(.12-.04*v)*wide,ivory,.94*a);
       for(const sign of [-1,1]){
-        const strand=v=>add(trail(v),side,sign*wide*(.51*arch(v)+.18*sin(PI*v*2)));
-        stroke(strand,(sign>0?.24:.131)*wide,sign>0?amethyst:0xedb6ff,.87*a,t,18);
+        const helix=v=>{
+          const ph=v*8-t*18+sign*PI*.5;
+          return add(beam(v),radial(ph),wide*.34*arch(v));
+        };
+        stroke(helix,.12*wide,sign>0?brass:silk,.86*a,t,16);
       }
-      const streaking=v=>add(trail(v*.76),side,wide*.81*arch(v)*cos(5*v-4*t));
-      thread(shine,20,streaking,v=>.053*arch(v),brass,.95*a);
-      pointOfLight(tip,amethyst,a,.87*wide,t*.64);
-      // A single accented mark contracts to the next impact point.
-      pointOfLight(add(q,up,.18),amethyst,.92*a,.38+.44*k,0);
+      pointOfLight(head,j%2?lapis:amethyst,a,.78*wide,t*3);
+      sigil(q,(.92-.48*k)*wide,t*2,.74*a);
       bounce(q,amethyst,k*k*6);
       return;
     }
     const shock=fade(t,.016,final?.46:.31);
     if(shock){
-      const w=(final?r:e.radius)*out(t/(final?.38:.23));
-      const v=j*2.4,force=final?1.28:.84;
+      const force=final?1.32:.86,w=(final?r:e.radius)*out(t/(final?.36:.22));
+      const beamFade=fade(t,.01,.18);
+      if(beamFade>.01){
+        const pillar=v=>blend(skyOrigin,q,v);
+        thread(glow,10,pillar,.72*force,final?brass:amethyst,.62*beamFade);
+        thread(shine,10,pillar,.16*force,ivory,.96*beamFade);
+      }
+      sigil(q,w*.92,j*1.1+t*1.5,.76*shock);
       for(let i=0;i<(final?6:4);i++){
-        const angle=v+i*(final?turn/6:PI*.5);
-        const edgeAt=u=>edge(q,w*(.82+.17*u),angle+(final?.98:1.42)*u,.12+.26*arch(u)*shock);
-        stroke(edgeAt,.23*force,amethyst,shock,t,14);
+        const angle=j*2.4+i*(final?turn/6:PI*.5);
+        const edgeAt=v=>edge(q,w*(.78+.22*v),angle+(final?.98:1.35)*v,.14+.24*arch(v)*shock);
+        stroke(edgeAt,.21*force,i%2?brass:amethyst,shock,t,14);
       }
-      const rise=min(1,out(t/.11)),count=final?11:6;
+      const riseAmt=min(1,out(t/.11)),count=final?10:6;
       for(let i=0;i<count;i++){
-        const angle=v+i*turn/count,dist=force*(.42+.91*rng(i+6));
-        const peak=polar(q,angle,dist*rise,(.78+1.35*rng(i+15))*force*rise*(1-u));
-        const tail=polar(q,angle,dist*rise*u,.083);
-        quill(peak,unit(sub(peak,tail)),hypot(...sub(peak,tail))*.84,i%3?amethyst:brass,shock,t);
+        const angle=j*1.7+i*turn/count,dist=force*(.44+.88*rng(i+6));
+        const peak=polar(q,angle,dist*riseAmt,(.75+1.25*rng(i+15))*force*riseAmt*(1-u));
+        const tail=polar(q,angle,dist*riseAmt*u,.09);
+        quill(peak,unit(sub(peak,tail)),hypot(...sub(peak,tail))*.84,i%2?brass:lapis,shock,t);
       }
-      pointOfLight(add(q,up,.43),amethyst,shock,final?1.94:1.09,.25);
-      bounce(add(q,up,1.01),amethyst,shock*(final?16:9));
+      pointOfLight(add(q,up,.45),final?brass:amethyst,shock,final?1.98:1.12,.25);
+      bounce(add(q,up,1.02),final?brass:amethyst,shock*(final?16:9));
     }
-    chips(q,t,final?17:8,final?2.26:1.72,true);
-    spray(q,final?18:7,t,.42,final?2.87:1.91,1.53,0xf5bafe);
+    spray(q,final?20:8,t,.42,final?2.85:1.85,1.48,final?brass:0xf5bafe);
   }
 
   function contact(e){
@@ -426,7 +497,7 @@ function makeHaartArt(api){
     const p=at(e),age=fade(e.t,.19,.92);
     decal(floor,p,min(e.radius,1.82),e.x,tint(e.i),.48*age,24,e.t,age,4);
   }
-  // Follow the book only through the casting pose. Once the field opens,
+  // Follow the hand only through the casting pose. Once the field opens,
   // its centre is an independent world-space point.
   function dispatch(cue,i,k){
     const from=cue.gatherPoint||cue.origin;
@@ -479,17 +550,35 @@ function makeHaartArt(api){
       }
     }
   }
+  function puppetMark(m,t){
+    const s=min(1.7,m.site?.size||1),a=min(1,(m.puppetUntil-t)*2.5);
+    const crown=at(m,2.15*s),body=at(m,.95*s),span=.46*s,yaw=t*1.9;
+    for(let k=0;k<2;k++){
+      const th=yaw+k*PI*.5;
+      const p1=polar(crown,th,span,0),p2=polar(crown,th+PI,span,0);
+      thread(shine,6,u=>blend(p1,p2,u),.036,brass,.92*a);
+      for(const end of [p1,p2]){
+        const str=u=>blend(end,polar(body,th+(end===p1?0:PI),span*.55,0),u);
+        thread(shine,6,str,.022,ivory,.78*a);
+      }
+    }
+    pointOfLight(crown,brass,.82*a,.34*s,yaw);
+  }
   function field(s){
     const p=s.player,g=p?.gesture,cue=g?.cue;
     if(cue&&!s.aim&&g.spell!=null){
       const t=s.time-g.at,d=cue.sk?.delay||.15;
       if(t>=0&&t<d){
         gather(cue.gatherPoint||cue.origin||g.hand,t,t/d,tint(g.spell));
-        if(g.spell===4||g.spell===7)dispatch(cue,g.spell,t/d);
+        if(g.spell===4||g.spell===6||g.spell===7)dispatch(cue,g.spell,t/d);
       }
     }
     if(p?.barrierTime>0)guarding(p,s.time);
-    for(const m of s.mobs||[])if(!m.dead&&m.rooted>0)clasp(m,s.time);
+    for(const m of s.mobs||[]){
+      if(m.dead)continue;
+      if(m.rooted>0)clasp(m,s.time);
+      if(m.puppetUntil>s.time&&!m.site?.resource)puppetMark(m,s.time);
+    }
     mindLinks(s);
   }
   function draw(e){
@@ -506,6 +595,7 @@ function makeHaartArt(api){
         if(!e.sk)return false;
         curtain(e);return true;
       case "vortex":vortex(e);return true;
+      case "fan":mindDrain(e);return true;
       case "meteor":drop(e,false);return true;
       case "blast":drop(e,true);return true;
       case "residue":trace(e);return true;
@@ -531,8 +621,8 @@ makeHaartArt.fragment=`
     float q=atan(p.y,p.x+.00001)-r*5.84+3.13*t;
     vec3 n=texture2D(flowMap,vec2(cos(q),sin(q))*r).rgb;
     float swirl=.5+.5*cos(2.*q+2.8*n.g+1.1*n.r);
-    c.rgb=mix(vec3(.011,.084,.081),vec3(.06,.49,.36),n.b*swirl*r);
-    c.rgb+=vec3(.62,1.,.77)*pow(swirl,4.)*n.r*(.46+.33*w)*smoothstep(.1,.29,r);
+    c.rgb=mix(vec3(.09,.035,.16),vec3(.46,.24,.58),n.b*swirl*r);
+    c.rgb+=vec3(1.,.85,.48)*pow(swirl,4.)*n.r*(.52+.35*w)*smoothstep(.1,.29,r);
     c.a*=1.-smoothstep(.67,1.,r+.23*(n.b-.5));
 
   }else if(mode==30){

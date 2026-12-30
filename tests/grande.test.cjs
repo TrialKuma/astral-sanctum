@@ -68,7 +68,8 @@ test("每轮投放、前庭预算、首领系数和可达性",()=>{
   assert.deepEqual(budget(guild),[122,1930,26]);
   assert.equal(port.filter(s=>s.resource).length,46);
   assert.equal(guild.filter(s=>s.resource).length,122);
-  assert.deepEqual(budget(port.filter(s=>/^harvest-[0-5]$|^dock-/.test(s.id)),false),[6,40,0]);
+  // Two small red crystals and the dock hunt. The other 10 HP now lie farther inland.
+  assert.deepEqual(budget(port.filter(s=>/^harvest-[0-5]$|^dock-/.test(s.id)),false),[6,30,0]);
   for(const m of [...port,...guild,...Prologue.npcs,...Prologue.zones]){
     assert.ok(c.walkable(m.x,m.z),m.id);
     if(!m.home)continue;
@@ -238,8 +239,8 @@ test("同一钟蟹的裸装与推荐配装实战（空袋、默认 60% 产珠、
     assert.equal(s.deaths,dodge?0:1);
     assert.equal(m.dead,rich&&dodge);
     if(!rich){assert.equal(breaks,0);assert.ok(m.hp>m.maxHp*.8);continue;}
-    assert.equal(breaks,dodge?5:3);
-    if(dodge)assert.ok(s.time>=45&&s.time<=75,s.time);
+    assert.equal(breaks,dodge?4:3);
+    if(dodge)assert.ok(s.time>=36&&s.time<=75,s.time);
   }
 });
 
@@ -431,22 +432,22 @@ test("深渊领域仅在展开时命中一次，后来进圈的敌人只受减�
   const {g,s,p,targets:[near,late]}=exercise("ric","R01",[[0,-2],[11,-2]]);
   const i=s.deck[0],sk=g.activeSkill(i);
   const base=g.cardInfo(i);
-  assert.deepEqual([base.totalDamage,base.totalBreakPower,base.hits],[50,60,1]);
+  assert.deepEqual([base.totalDamage,base.totalBreakPower,base.hits],[55,65,1]);
   assert.ok(g.begin(i)&&g.cast(near.x,near.z));
   advance(g,.2);
   const hp=near.hp;
   assert.equal(1e6-hp,g.preview(sk,{defense:g.stats().enemyDefense}).damage);
-  assert.equal(near.red,60);
+  assert.equal(near.red,65);
   late.x=p.x+2;
   advance(g,5.5);
   assert.ok(p.domain&&near.slow>0&&late.slow>0);
-  assert.deepEqual([near.hp,near.red,late.hp,late.red],[hp,60,1e6,0]);
+  assert.deepEqual([near.hp,near.red,late.hp,late.red],[hp,65,1e6,0]);
   advance(g,.4);
   assert.equal(p.domain,null);assert.equal(s.fields.length,0);
   assert.equal(near.hp,hp);assert.equal(near.slow,0);
 });
 
-test("雷克同系领域实战染红减半，寒渊佩剑随附魔切换元素和飘字",()=>{
+test("雷克同系领域实战染红减半，正向领域佩剑随光属性附魔切换元素和飘字",()=>{
   const {g,s,p,cast,Rift,sk,targets:[m]}=exercise("ric","R01",[[0,-2]]);
   m.site.element="dark";
   const neutral=g.preview(sk);
@@ -454,23 +455,24 @@ test("雷克同系领域实战染红减半，寒渊佩剑随附魔切换元素�
   assert.equal(resistant.poise,neutral.poise/2);
   assert.equal(resistant.raw,neutral.raw/2);
   const preview=g.upgradePreview(Rift.index("R01"));
-  assert.deepEqual([preview.hits,preview.current.attack,preview.next.attack],[1,50,55]);
+  assert.deepEqual([preview.hits,preview.current.attack,preview.next.attack],[1,55,60.5]);
   cast();advance(g,.15);
   assert.equal(m.red,resistant.poise);
   assert.match(s.effects.find(e=>e.kind==="number"&&e.weight).text,/抵抗/);
-  m.site.element="fire";
-  m.z=p.z-1; // 寒爆把目标震退 1.3 米，落点仍在佩剑射程内。
+  m.site.element="dark";
+  m.z=p.z-1;
   assert.ok(g.equip(3,0));assert.ok(g.begin(3)&&g.cast(p.x,p.z));
   g.gm.setFlag("stopBasic",false);advance(g,.6);
-  const icy=s.effects.find(e=>e.kind==="number"&&e.skill===-1);
-  assert.equal(icy.color,Rift.colors.ice);assert.match(icy.text,/克制/);
+  const holy=s.effects.find(e=>e.kind==="number"&&e.skill===-1);
+  assert.equal(holy.color,Rift.colors.light);assert.match(holy.text,/克制/);
   advance(g,6);assert.equal(g.stats().weapon.elements,undefined);
 });
-test("岩铠和寒渊均在 4.2 m 内震退染色，障壁刷新、扣血、到期，佩剑独享加速",()=>{
+test("直感戒备和领域投影·正均在圈内震退染色，障壁刷新、扣血、到期，普攻各自加速",()=>{
   for(const [hero,id] of [["knibbs","N03"],["ric","R02"]]){
-    const {g,s,p,sk,targets:[near,far],cast,Rift:r}=exercise(hero,id,[[0,-2],[0,-4.21]]);
+    const rad=hero==="ric"?4.5:4.2;
+    const {g,s,p,sk,targets:[near,far],cast,Rift:r}=exercise(hero,id,[[0,-2],[0,-(rad+.01)]]);
     const expected=r.summary(g.stats(),sk,{defense:.5}),speed=g.stats().attackInterval;
-    assert.equal(sk.radius,4.2);assert.equal(sk.duration,6);
+    assert.equal(sk.radius,rad);assert.equal(sk.duration,6);
     const before=near.z;
     cast();
     assert.equal(p.barrierTime,6);assert.equal("shield" in p,false);
@@ -479,11 +481,11 @@ test("岩铠和寒渊均在 4.2 m 内震退染色，障壁刷新、扣血、到�
     assert.ok(near.z<before);assert.ok(1e6-near.hp>0);
     assert.equal(1e6-near.hp,expected.total);assert.ok(Math.abs(near.red-expected.poise)<1e-6);
     assert.equal(far.hp,1e6);
+    assert.ok(g.stats().attackInterval<speed);
     if(hero==="ric"){
-      assert.ok(g.stats().attackInterval<speed);
       assert.equal(g.switchWeapon("spear"),false);assert.equal(g.state.weapon,"blade");
       g.switchWeapon("blade");
-    }else assert.equal(g.stats().attackInterval,speed);
+    }
     function receive(){
       const hp=p.hp;
       p.inv=0;
@@ -503,7 +505,7 @@ test("岩铠和寒渊均在 4.2 m 内震退染色，障壁刷新、扣血、到�
 test("三道赤符各自贯穿整线，定身从最后一发重新计时，牵引和冲锋不能移走目标",()=>{
   const {g,p,cast,targets:[a,b,c],sk,Rift}=exercise("ric","R03",[[0,-3],[.99,-11.9],[1.01,-3]]);
   const total=Rift.summary(g.stats(),sk,{defense:.5});
-  assert.equal(total.n,3);assert.equal(sk.slow,1.5);
+  assert.equal(total.n,3);assert.equal(sk.slow,1.6);
   const z=a.z;
   a.dash={ux:0,uz:-1,left:1};
   cast();advance(g,.15);assert.equal(a.hp,1e6);
@@ -514,21 +516,26 @@ test("三道赤符各自贯穿整线，定身从最后一发重新计时，牵�
     assert.equal(1e6-m.hp,total.total);
     assert.ok(Math.abs(m.red-total.poise)<1e-6);
   }
-  assert.equal(c.hp,1e6);assert.ok(a.rooted>1.2&&a.rooted<1.3);
+  assert.equal(c.hp,1e6);assert.ok(a.rooted>1.3&&a.rooted<1.42);
   g.equip(6,0);strike(g,6,{x:p.x,z:p.z-5});
-  advance(g,1.1);assert.equal(a.z,z);
+  advance(g,1.2);assert.equal(a.z,z);
   advance(g,.45);assert.equal(a.rooted,0);assert.ok(a.z<z);
 });
 
-test("单发确认仅对已击溃目标加算击溃倍率，13 m × 1.5 m 直线不引发旧灼烧",()=>{
-  const {g,s,sk,Rift,targets:[a,b,c,d],cast}=exercise("knibbs","N06",[[0,-3],[.74,-12.95],[.76,-3],[0,-13.1]]);
+test("单发确认无视部分防御并对击溃或弱者标记目标加算处决倍率，13 m × 1.6 m 直线不引发旧灼烧",()=>{
+  const {g,s,sk,Rift,targets:[a,b,c,d],cast}=exercise("knibbs","N06",[[0,-3],[.79,-12.95],[.81,-3],[0,-13.1]]);
   b.broken=4;
   const plain=Rift.resolveDamage(g.stats(),sk,{defense:.5}),burst=Rift.resolveDamage(g.stats(),sk,{broken:true});
-  assert.equal(sk.description,"造成火属性范围伤害且击溃时伤害提升。");
+  assert.match(sk.description,/无视部分防御.*弱者标记/);
   assert.equal(sk.brokenBonus,100);
+  assert.equal(sk.stars,2);
+  assert.equal(plain.defenseFactor,.75);
   assert.equal(plain.breakFactor,1);assert.equal(plain.punishFactor,1);
   assert.equal(burst.breakFactor,3);assert.equal(burst.punishFactor,1);
   assert.equal(burst.raw,plain.panel*3);
+  const marked=Rift.resolveDamage(g.stats(),sk,{defense:.5,weakMarked:true});
+  assert.equal(marked.breakFactor,2);
+  assert.equal(marked.markFactor,1.2);
   assert.equal(Rift.resolveDamage(g.stats(),{...sk,brokenBonus:50},{broken:true}).breakFactor,2.5);
   assert.equal(Rift.resolveDamage({...g.stats(),breakMult:2.4},sk,{broken:true}).breakFactor,3.4);
   assert.ok(sk.breakPower<Rift.skills[2].breakPower);
@@ -557,16 +564,16 @@ test("扇射逐发计伤并等到最后一发，诡弹的暴击率仅加在本�
   }
 });
 
-test("终结技按角色分流，鸣枪六击与 0.35 秒后自身 8 m 坍缩",()=>{
+test("终结技按角色分流，源证弹两段凝滞内爆与 0.35 秒后自身 8 m 深渊崩碎",()=>{
   const n=exercise("knibbs","N07",[[0,-10]]);
   n.cast();
-  const one=n.Rift.resolveDamage(n.g.stats(),n.sk,{defense:.5}).damage;
-  let frame=0;
-  for(let j=1;j<=6;j++){
-    const impact=Math.ceil((.34+(j-1)*.19)*60);
-    advance(n.g,(impact-frame)/60);frame=impact;
-    assert.equal(1e6-n.targets[0].hp,one*j);
-  }
+  const anchorDmg=n.Rift.resolveDamage(n.g.stats(),n.sk,{defense:.5,power:.25}).damage;
+  const implosionDmg=n.Rift.resolveDamage(n.g.stats(),n.sk,{defense:.5,power:1.75,weakMarked:true}).damage;
+  advance(n.g,.24);
+  assert.equal(1e6-n.targets[0].hp,anchorDmg);
+  assert.ok(n.targets[0].rooted>1&&n.targets[0].weakMarkUntil>n.s.time);
+  advance(n.g,.42);
+  assert.equal(1e6-n.targets[0].hp,anchorDmg+implosionDmg);
   assert.equal(n.s.fields.length,0);
   const r=exercise("ric","R06",[[0,7.99],[0,-8.01],[0,-2]]);
   const [a,b,c]=r.targets;
@@ -586,8 +593,8 @@ test("v0.7 配置只迁移已改参数，旧单发改为全中，多余白盾参
     old[salvo].baseDamage=90;old[salvo].breakPower=h.ric?60:58;
     if(!h.ric)Object.assign(old.N06,{range:11,type:"blunt",breakPower:78,baseDamage:180,delay:.45,burnPower:.09});
     const imported=JSON.stringify({version:1,skills:old}),next=cfg.decode(imported);
-    assert.equal(next[guard].duration,6);assert.equal(next[guard].baseDamage,30);
-    assert.equal(next[guard].radius,4.2);assert.equal(next[guard].push,2.1);
+    assert.equal(next[guard].duration,6);assert.equal(next[guard].baseDamage,h.ric?40:35);
+    assert.equal(next[guard].radius,h.ric?4.5:4.2);assert.equal(next[guard].push,2.1);
     assert.equal(next[salvo].baseDamage,90/shots);
     assert.equal(next[salvo].breakPower,cfg.defaults()[salvo].breakPower);
     if(!h.ric){

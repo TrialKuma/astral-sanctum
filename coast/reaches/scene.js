@@ -6,6 +6,7 @@ function createReachScene(T,scene,library,redraw){
   const survey=Coast.reaches,light=library.detail==="light",tier=light?"light":"full";
   const platform=CoastPlatform.browser,{assets}=platform;
   const {abs,hypot,min,max}=Math;
+  const wind=globalThis.CoastFieldWind?.create(T),time=wind?.time??{value:0};
   const slots=survey.plots.map(site=>({site,retry:0,used:0}));
   const load=k=>assets.script("./coast/assets/reaches/"+k+".js?v="+(k==="plorant"?6:slots.some(s=>s.site.id===k)?4:["distant","marble"].includes(k)?2:1),{timeout:30000});
   // A decimated outer skin of the actual buildings. No interiors or
@@ -89,6 +90,11 @@ function createReachScene(T,scene,library,redraw){
     function join(rows,actions){
       rows._rail=rows._rail.filter(([x,y,z])=>campus?
         !(abs(z+23.2)<.05&&abs(x+106)<2):!(abs(z-end)<.05&&abs(x)<3.5));
+      if(site.id==="tide"){
+        // Small samples on the two existing stone counters, clear of the pier.
+        rows._shell.push([10.35,.59,19.96,-.16,.31,.31,.31,""]);
+        rows._cargo.push([-10.15,.59,19.97,.06,.44,.44,.44,""]);
+      }
       if(campus){
         actions.Heart.splice(3,3,0,71,-2);
         for(const a of [...rows._pad,...rows._post]){
@@ -133,6 +139,17 @@ function createReachScene(T,scene,library,redraw){
       const count=key==="arbor"?9:16;
       const o=new T.InstancedMesh(tree.geometry,tree.material,count);o.name="鹿冠巡林庭 · 树冠";
       o.userData.borrowed=true;
+      // The field owns the variants of these borrowed city scans. Keep
+      // its material and depth pass together across plot evictions.
+      if(wind)wind.tree(o,.9);
+      else if(globalThis.LusgateWind){
+        o.material=tree.material.clone();
+        o.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
+        for(const m of [o.material,o.customDepthMaterial]){
+          m.customProgramCacheKey=()=>"reach-grove";
+          m.onBeforeCompile=s=>globalThis.LusgateWind.foliage(s,time,true);
+        }
+      }
       for(let i=0;i<count;i++){
         const a=i*2.399+(key==="arbor" ? .43 : 0),r=count===9?4.65:8.75;
         const size=11+3*(1+Math.sin(i*4));
@@ -148,11 +165,15 @@ function createReachScene(T,scene,library,redraw){
     slot.group.removeFromParent();
     slot.group.traverse(o=>{
       if(o.isInstancedMesh)free(o);
-      if(!o.isMesh||o.userData.borrowed)return;
+      if(o.userData.borrowed){
+        if(!wind&&o.customDepthMaterial){free(o.material);free(o.customDepthMaterial);}
+        return;
+      }
+      if(!o.isMesh&&!o.isPoints)return;
       free(o.geometry);free(o.material);free(o.customDepthMaterial);
     });
     if(slot.hall.academy)for(const tex of Object.values(slot.hall.academy))free(tex);
-    slot.hall=slot.group=slot.slice=slot.probe=null;
+    slot.hall=slot.group=slot.slice=slot.probe=slot.motes=null;
   }
   async function build(slot){
     const {site}=slot;
@@ -163,10 +184,11 @@ function createReachScene(T,scene,library,redraw){
     group.position.set(site.x,site.base,site.z);group.rotation.y=site.rot;
     group.name=site.name;group.updateMatrixWorld();
     const hall=await makeReach(T,group,site.plan,light,{packet:data,maps:{...maps,...extra},kit,academy,...fitToLand(site)});
-    if(site.campus)slot.slice=reachSection(T,group);
+    if(site.campus)slot.slice=reachSection(T,group,time);
     slot.inverse=group.matrixWorld.clone().invert();
     slot.group=group;slot.hall=hall;
     if(site.id==="wood")grove(slot);
+    slot.motes=reachMotes(T,group,site.plan,time,light);
     slot.shut=site.plan.doors.map(()=>0);
     group.visible=false;scene.add(group);redraw();
   }
@@ -197,6 +219,7 @@ function createReachScene(T,scene,library,redraw){
   const eye={position:new T.Vector3(),matrixWorldInverse:new T.Matrix4()},foot=new T.Vector3();
   function update(s,camera,atlas,shoulder,dt,panorama){
     serial++;
+    time.value=s.time;
     const p=s.player,r=s.reach;
     let closest,score=Infinity;
     if(atlas||shoulder>.12||panorama>.17)loadDistant();
@@ -206,7 +229,7 @@ function createReachScene(T,scene,library,redraw){
       const full=group&&!atlas&&(on||distance<(site.campus?115:67));
       if(slot.far){
         const far=slot.far;
-        far.visible=atlas?(!s.localAtlas||s.localZone===site.id):!full&&
+        far.visible=atlas?(!s.localAtlas||s.localZone===site.home.id):!full&&
           distance<190&&(!site.campus||distance>38);
         if(far.visible){
           // Keep the map plan close to ground level so the pinnacles
@@ -221,6 +244,11 @@ function createReachScene(T,scene,library,redraw){
       if(!group)continue;
       group.visible=full;
       if(!group.visible)continue;
+      if(slot.motes){
+        slot.motes.visible=!r?.inside;
+        if(slot.motes.visible)slot.motes.advect();
+        slot.motes.material.uniforms.visibility.value=min(1,max(0,(67-distance)/22));
+      }
       slot.used=serial;
       eye.position.copy(camera.position).applyMatrix4(slot.inverse);
       eye.matrixWorldInverse.multiplyMatrices(camera.matrixWorldInverse,group.matrixWorld);
@@ -247,16 +275,97 @@ function createReachScene(T,scene,library,redraw){
   return {update,preload,waiting,frame};
 }
 
+// Use the exhibition's snow and warm airborne seeds on the same six
+// outdoor plots. Crystal markers, transit effects and tide channels have
+// their own motion and do not use this material.
+function reachMotes(T,group,P,time,light){
+  const wind=globalThis.LusgateWind,id=P.meta.id,snow=id==="north-ebisdo";
+  if(!wind||!snow&&!["wood","bell","star","reed","kiln"].includes(id))return;
+  let seed=1637;
+  const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const pos=[],flight=[],count=snow?(light?820:1800):(light?160:330);
+  for(let i=0;i<count;i++){
+    const x=(rnd()-.5)*(snow?150:2*P.F+32),z=(rnd()-.5)*(snow?144:2*P.D+37);
+    // Leave room for an entire flight in a sustained gust, even at an
+    // open door. The roof remains clear when looking in from above.
+    if(Math.abs(x)<P.F+5.5&&Math.abs(z)<P.D+5.5)continue;
+    pos.push(x,0,z);flight.push(rnd()*6.28,rnd(),snow?81:41,snow?0:1.21);
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+  geometry.setAttribute("flight",new T.Float32BufferAttribute(flight,4));
+  const mat=new T.ShaderMaterial({
+    uniforms:{visibility:{value:1},ink:{value:new T.Color(snow?0x9deaff:0xffbe56)}},
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    vertexShader:`uniform float meadowTime;
+      attribute vec4 flight;
+      varying float glow;
+      void main(){
+        bool snow=flight.w==0.;
+        float q=fract(flight.y+meadowTime*(snow?-.23:.21));
+        vec4 v=modelViewMatrix*vec4(position+vec3(0.,q*flight.z,0.),1.);
+        gl_Position=projectionMatrix*v;
+        gl_PointSize=clamp((snow?48.:112.)/max(.1,-v.z),1.2,10.);
+        glow=sin(q*3.141592)*(1.-smoothstep(42.,82.,-v.z));
+      }`,
+    fragmentShader:`uniform vec3 ink;uniform float visibility;varying float glow;
+      void main(){float r=length(gl_PointCoord-.5);
+        gl_FragColor=vec4(ink,.78*visibility*glow*(1.-smoothstep(0.,.49,r)));}`
+  });
+  mat.uniforms.meadowTime=time;
+  const points=new T.Points(geometry,mat);
+  points.name=snow?"海岸飘雪":"庭外飞絮";points.frustumCulled=false;
+  // Integrate velocity. Applying an instantaneous offset would pull
+  // particles back upwind as a gust fades. Reset only at zero opacity.
+  const vertices=geometry.attributes.position.setUsage(T.DynamicDrawUsage);
+  const a=vertices.array,air={},rate=snow?-.23:.21;
+  let last=time.value;
+  points.advect=()=>{
+    const t=time.value,dt=t-last;
+    if(dt>=0&&dt<1/30)return;
+    const e=group.matrixWorld.elements;
+    // Halls use a rigid yaw + translation. Sample in world coordinates,
+    // then rotate the displacement back onto the two local axes.
+    for(let i=0,j=0;i<a.length;i+=3,j+=4){
+      const start=geometry.attributes.flight.array[j+1];
+      if(dt<0||dt>.25||Math.floor(start+rate*t)!==Math.floor(start+rate*last)){
+        a[i]=pos[i];a[i+2]=pos[i+2];continue;
+      }
+      const x=a[i],z=a[i+2];
+      wind.air(e[12]+e[0]*x+e[8]*z,e[14]+e[2]*x+e[10]*z,t,.92,air);
+      const d=air.strength*dt*1.19;
+      a[i]+=(air.x*e[0]+air.z*e[2])*d;
+      a[i+2]+=(air.x*e[8]+air.z*e[10])*d;
+    }
+    vertices.needsUpdate=true;
+    last=t;
+  };
+  group.add(points);return points;
+}
+
 // The market is playable far below the academy. Mask its upper structure
 // only while looking down into the market from above the floating island.
 // No part of a room or furniture is sliced when visiting the academy.
-function reachSection(T,group){
+function reachSection(T,group,time){
   const ceiling={value:1e4};
-  function patch(m){
+  const wind=globalThis.LusgateWind;
+  function patch(m,tree=false){
     const base=m.onBeforeCompile,tag=m.customProgramCacheKey();
-    m.customProgramCacheKey=()=>"reach-market:"+tag;
+    m.customProgramCacheKey=()=>(tree?"reach-market-tree:":"reach-market:")+tag;
     m.onBeforeCompile=shader=>{
       base.call(m,shader);
+      // The two pieces of the academy tree are in metres, unlike the
+      // unit city scans. Bend them identically before computing the cut.
+      if(tree&&wind&&time){
+        wind.bind(shader,time,.16);
+        shader.vertexShader="attribute float treeShelter;\n"+wind.field+shader.vertexShader.replace("#include <begin_vertex>",`
+          #include <begin_vertex>
+          mat4 treeFrame=modelMatrix*instanceMatrix;
+          float bend=(1.-treeShelter)*smoothstep(1.5,6.55,position.y)*hillWind(treeFrame[3].xz).x;
+          vec2 shift=luWindAxis*(.88*.031*position.y*bend);
+          transformed.xz+=vec2(dot(treeFrame[0].xz,shift),dot(treeFrame[2].xz,shift));
+        `);
+      }
       shader.uniforms.academyCeiling=ceiling;
       shader.vertexShader="varying float academyY;\n"+
         shader.vertexShader.replace("#include <project_vertex>",`
@@ -276,19 +385,23 @@ function reachSection(T,group){
   }
   const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
   patch(depth);
-  let foliageDepth;
+  const treeDepth=new Map();
   const seen=new Set();
   group.traverse(o=>{
     if(!o.isMesh)return;
+    const tree=o.name==="_tree"&&o.isInstancedMesh&&
+      (o.material.name==="arborLeaf"||o.material.name==="arborWood");
     if(o.castShadow){
-      if(o.material.name==="arborLeaf"&&!foliageDepth){
-        foliageDepth=depth.clone();
-        foliageDepth.map=o.material.map;foliageDepth.alphaTest=o.material.alphaTest;
-        patch(foliageDepth);
+      if(tree&&!treeDepth.has(o.material)){
+        const shadow=depth.clone();
+        if(o.material.alphaTest){
+          shadow.map=o.material.map;shadow.alphaTest=o.material.alphaTest;
+        }
+        patch(shadow,true);treeDepth.set(o.material,shadow);
       }
-      o.customDepthMaterial=o.material.name==="arborLeaf"?foliageDepth:depth;
+      o.customDepthMaterial=tree?treeDepth.get(o.material):depth;
     }
-    if(!seen.has(o.material)){patch(o.material);seen.add(o.material);}
+    if(!seen.has(o.material)){patch(o.material,tree);seen.add(o.material);}
   });
   return (foot,eye,on,shoulder)=>{
     ceiling.value=!on&&foot.y< -24&&eye.y> -9&&shoulder<.92?group.position.y+foot.y+23:1e4;

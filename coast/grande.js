@@ -86,8 +86,8 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false,platform=globalThis.
     const target=heroLink(id,trial);
     if(target)location.assign(target);
   }
-  const palette=haart?["dark","earth","wind"]:ric?["dark","ice","fire"]:["fire","wind","earth"];
-  const order=haart?[1,3,4,7]:ric?[4,3,1,5,6,7]:[0,2,3,5,4,6,7];
+  const palette=haart?["dark","light","wind"]:ric?["dark","light","fire"]:["fire","wind","earth"];
+  const order=haart?[1,3,4,5,6,7]:ric?[4,3,1,5,6,7]:[0,2,3,5,4,6,7];
   const cardId=i=>(haart?"H0":ric?"R0":"N0")+(order.indexOf(i)+1);
   const storage=prefix+hero+"-",preferences=CoastTables.prefs(storage,platform?.store);
   const weapons={};
@@ -312,7 +312,7 @@ function makeCampaign(fromURL,runId,loadout,rehearsal=false,platform=globalThis.
     const rows=source.GrandeData.monsters;
     CoastTables.checkMonsters(rows,sites);
     for(const s of sites){
-      if(s.resource){daily(s);continue;}
+      if(s.resource||s.wild){daily(s);continue;}
       const {name,ring,hp,poise,power,heavyMult,element,interval,formation,count,windup,heavyCd,warning,breakWindow}=rows[s.monsterId||s.id];
       Object.assign(s,{name,hp,poise,power,heavyMult,element,interval,formation,count,windup,heavyCd,warning,breakWindow});
       if(s.regionSite)s.ringLabel=ring;else s.ring=ring;

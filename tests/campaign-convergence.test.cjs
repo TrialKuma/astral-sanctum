@@ -175,7 +175,7 @@ test("同行角色在野外交战中接力，保留现场与同色珠，异色�
   Object.assign(mob,{hp:47,red:16,st:22,aggressive:true});
   const shot={x:mob.x,z:mob.z,source:mob,life:2};
   g.state.shots.push(shot);
-  const before=["fire","dark","ice","prism","dark"];
+  const before=["fire","dark","light","prism","dark"];
   g.state.orbs=before.slice();g.state.prismSources=["break"];
   g.state.dangerUntil=g.state.time+4;
   const priorPosition=[p.x,p.z];
@@ -202,9 +202,9 @@ test("同行角色在野外交战中接力，保留现场与同色珠，异色�
 
   assert.equal(g.switchHeroCheck("haart").ok,false);
   assert.equal(g.requestSwitchHero("haart",{freePlay:true}).ok,true);
-  assert.deepEqual([...g.state.orbs],["dark","earth","wind","prism","earth"]);
+  assert.deepEqual([...g.state.orbs],["light","dark","wind","prism","dark"]);
   assert.ok(g.requestSwitchHero("ric").ok);
-  assert.deepEqual([...g.state.orbs],["dark","ice","fire","prism","ice"]);
+  assert.deepEqual([...g.state.orbs],["light","dark","fire","prism","dark"]);
   g.state.recoverUntil=3;
   assert.equal(g.requestSwitchHero("haart").ok,false);
 });
@@ -221,8 +221,8 @@ test("风刃按身体边界命中，切人后的飞行段仍按发射时等级�
   m.site={...m.site,element:"earth",size:1};
   const i=w.Rift.index("N02"),skill=g.activeSkill(i),line={x:p.x,z:p.z,ux:1,uz:0};
   const inArea=(along,side)=>w.Rift.contains(skill,line,{x:p.x+along,z:p.z+side,site:m.site});
-  assert.ok(inArea(11.4,0)&&inArea(7,2.09));
-  assert.ok(!inArea(11.51,0)&&!inArea(11.4,2)&&!inArea(7,2.11));
+  assert.ok(inArea(11.4,0)&&inArea(7,1.79));
+  assert.ok(!inArea(11.51,0)&&!inArea(11.4,1.7)&&!inArea(7,1.81));
   for(const color of skill.cost)g.gm.addOrb(color);
   g.gm.grantMaterials();
   const preview=g.upgradePreview(i);

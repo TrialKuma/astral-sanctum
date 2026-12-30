@@ -1,5 +1,128 @@
 "use strict";
 
+// The unwalkable part of the terrain may drop several storeys into the
+// water. Keep its first row up at the sill, so interpolating across a corner
+// cannot tear a notch into the adjacent playable pavement.
+function uplandBed(level,hill,d){
+  if(!hill)return level;
+  const under=hill.y-.09;
+  const lip=level-.35-1.3*Math.max(0,d-1);
+  return Math.min(level,hill.b?under:Math.max(under,lip));
+}
+
+// The headland's two-metre triangles end at a half-weight cut. The
+// last metre of the old bank can straddle that cut with only one corner
+// inside the new survey. Test the same three edges used by surface().
+function nativeCoastBed(uplands,id,X,z,d,level){
+  const hill=uplands.probe(X,z,true);
+  const bed=uplandBed(level,hill,d);
+  if(hill?.b||!uplands.coastBoxes?.length||d>8)return bed;
+  if(d<.65)return Math.max(bed,level-.09);
+  let y=bed;
+  for(const dir of [-.5,.5]){
+    const a=uplands.probe(X+dir,z),b=uplands.probe(X,z+dir),c=uplands.probe(X+dir,z+dir);
+    for(const hit of [a,b,c])if(hit?.b.coast&&hit.b.to===id)y=Math.min(y,hit.y-.1);
+  }
+  return y;
+}
+
+// The two old trade roads meet the field well inside the near bank. Carry
+// their actual surveyed widths into the adjacent field, so the planted
+// shoulder and the worn track taper out independently around the turn.
+function guildApproaches(chart,r){
+  if(!chart?.uplands)return;
+  const {min,max,sin}=Math;
+  const gates=chart.bridges.filter(b=>b.banks&&!b.pass&&(b.from===r.id||b.to===r.id));
+  const road=CoastArt.color("#CAAA77");
+  function ease(u){const f=min(1,max(0,u));return f*f*(3-2*f);}
+  return (x,z,a,w,y)=>{
+    const X=r.x+x,b=gates.find(g=>X>=g.lowX-10&&X<=g.highX+10&&z>=g.lowZ-10&&z<=g.highZ+10);
+    if(!b)return w;
+    const {t,d}=chart.bankProjection(b,X,z);
+    const along=b.length*(b.from===r.id?t:1-t),half=chart.widthAt(b,t)*.5;
+    const tip=1-ease((along-.7)/8.3),edge=d-half;
+    const span=10+2*sin(.37*x+.23*z)-tip*5;
+    if(edge>span)return w;
+    const cover=1-ease(edge/span),weight=w+cover*(1-w);
+    if(!weight)return 0;
+    const field=chart.uplands.sample(X,z,b,t,y);
+    const wear=tip*(1-ease((edge-.15)/3.6));
+    for(let j=0;j<4;j++){
+      const track=j===3?min(1.605,d/(half*1.36)):road[j];
+      const ink=field[j]+wear*(track-field[j]);
+      a[j]+=(ink-a[j])*cover/weight;
+    }
+    return weight;
+  };
+}
+
+// The same survey colours and world-space strokes continue onto the
+// native tiles. Only the narrow apron where a slope actually lands fades
+// to soil. The rest of a district keeps its original paving.
+function makeUplandVerge(T,uplands,r,bed,landing){
+  if(!bed?.groundShader||!uplands?.sample)return;
+  const {min,max,sin,hypot,round}=Math;
+  const inboard=r.id==="guild"?83:17;
+  function paint(g){
+    const p=g.attributes.position,ink=new Uint8Array(p.count*4),amount=new Uint8Array(p.count);
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),z=p.getZ(i),q=hypot(x/r.rx,z/r.rz);
+      const d=(q-.993)*min(r.rx,r.rz);
+      if(d< -inboard||d>10)continue;
+      const X=x+r.x,Z=z+r.z;
+      if(!uplands.near(X,Z,19))continue;
+      // Project inboard vertices to the foot of the adjoining slope. The
+      // survey only extends a few metres beneath the pavement.
+      const k=.993/q;
+      let hit=d>=-17&&(uplands.probe(X,Z)||uplands.probe(r.x+k*x,r.z+k*z));
+      if(!hit&&d>=-17&&uplands.coastBoxes?.length){
+        // A one-metre triangle just under the old rim can be entirely
+        // buried. Fetch the pigment from the first dry row outside it.
+        const f=(.993+1.5/min(r.rx,r.rz))/q;
+        const coast=uplands.probe(r.x+f*x,r.z+f*z);
+        if(coast?.b.coast&&coast.b.to===r.id)hit=coast;
+      }
+      const field=hit&&(hit.b.from===r.id||hit.b.to===r.id);
+      if(!field&&!landing)continue;
+      const a=field?uplands.sample(X,Z,hit.b,hit.t,p.getY(i)):[0,0,0,0];
+      const f=field?max(0,min(1,1+(d+1.5)/(12+2.6*sin(X*.19-Z*.13)))):0;
+      let w=f*f*(3-2*f);
+      if(landing&&d<0)w=landing(x,z,a,w,p.getY(i));
+      if(!w)continue;
+      ink[i*4]=round(255*a[0]);ink[i*4+1]=round(255*a[1]);ink[i*4+2]=round(255*a[2]);
+      ink[i*4+3]=round(102*a[3]);amount[i]=round(255*w);
+    }
+    g.setAttribute("hillInk",new T.BufferAttribute(ink,4,true));
+    g.setAttribute("hillCover",new T.BufferAttribute(amount,1,true));
+  }
+  function shade(s){
+    s.uniforms.ridgeDirt={value:bed.map};
+    s.uniforms.ridgeGrit={value:bed.trackStone};
+    const state="varying vec4 hillPoint, hillTone;\n";
+    s.vertexShader=state+"attribute vec4 hillInk; attribute float hillCover;\n"+s.vertexShader
+      .replace("#include <begin_vertex>",`
+        #include <begin_vertex>
+        hillPoint=vec4(position+vec3(${r.x.toFixed(2)},0.,${r.z.toFixed(2)}),hillCover);
+        hillTone=hillInk*hillCover;
+      `);
+    s.fragmentShader=bed.groundShader+state+"uniform sampler2D ridgeDirt, ridgeGrit;\n"+s.fragmentShader
+      .replace("#include <alphamap_fragment>",`
+        #include <alphamap_fragment>
+        vec3 hillDX=dFdx(hillPoint.xyz),hillDZ=dFdy(hillPoint.xyz);
+        if(hillPoint.w>.001){
+          vec4 tone=hillTone/hillPoint.w,hillDetail;
+          vec2 laneUV=vec2(tone.w*2.5,dot(hillPoint.xz,vec2(.71,.68)));
+          vec3 soil=uplandSoil(ridgeDirt,ridgeGrit,hillPoint.xyz,tone.rgb,laneUV,hillDX,hillDZ,hillDetail);
+          float weight=hillPoint.w;
+          weight=clamp(weight+weight*(1.-weight)*(hillDetail.x+hillDetail.y)*2.7,0.,1.);
+          ${r.id==="guild"?"weight*=1.-.91*cartWear*smoothstep(.62,1.19,laneUV.x);":""}
+          diffuseColor.rgb=mix(diffuseColor.rgb,soil,weight);
+        }
+      `);
+  }
+  return {paint,shade};
+}
+
 // The street survey, model foundations and terrain share guild-local metres.
 // Small repeatable relief maps supply the detail; the two surveys only encode
 // colours and land use. Walking never requires repainting a district.
@@ -164,6 +287,13 @@ function makeGuildLand(T,world,plan,api){
   // Crop rows are evaluated at metre scale, independent of the map resolution.
   function countryPlan(){
     const c=survey(low?1152:1664,ruralSpan),outer=plan.roads.filter(a=>a.kind==="field"||a.kind==="trade");
+    if(globalThis.GrandeWorld?.get("lusgate")){
+      // The inn opens onto a fork between the mill track and the pass.
+      outer.push({width:3.6,path:[[-158,240.5],[-156,248],[-158,256],[-164,259.8]]},
+        {width:3.3,path:[[-158,256],[-153,258],[-149,258.5]]});
+      const road=Array.from({length:63},(_,j)=>246+2*j).map(z=>[GrandeWorld.passAt(z).x,z]);
+      outer.push({width:3.5,path:road});
+    }
     c.fillStyle="#000000";c.fillRect(-ruralSpan/2,-ruralSpan/2,ruralSpan,ruralSpan);
     // Canopy shade and roots use the same survey as collisions. Stamp once
     // into the empty green channel before placing the fields and the roads.
@@ -278,6 +408,7 @@ function makeGuildLand(T,world,plan,api){
   const overview={value:0};
   const textures={cityInk:townPlan(),countyInk:countryPlan(),stoneRelief:flagstones(),
     groundFleck:flecks(),guildInlay:mosaics()};
+  const ridgeShader=api.causeway?.ridgeShader;
   const material=new T.MeshStandardMaterial({roughness:.9,metalness:.012});
   material.onBeforeCompile=shader=>{
     for(const key in textures)shader.uniforms[key]={value:textures[key]};
@@ -299,6 +430,7 @@ function makeGuildLand(T,world,plan,api){
       vec4 mica=texture2D(groundFleck,p*.31);
       vec2 relief=vec2(0.);
       vec3 limestone=vec3(0.),soil=vec3(0.);
+      float cartWear=0.;
       if(districts.a>.002){
         vec2 q=p+.025*(grain.xy-.5)+.04*(dust.xy-.5);
         vec4 slabs=texture2D(stoneRelief,q*.113);
@@ -330,7 +462,10 @@ function makeGuildLand(T,world,plan,api){
         float tracks=useOfLand.g*smoothstep(.46,.758,useOfLand.r);
         float roots=useOfLand.g*(1.-smoothstep(.0,.25,useOfLand.r+useOfLand.b*4.));
         float reach=length(p/vec2(450.,375.));
-        wear*=1.-smoothstep(.847,.939,reach+.06*(dust.z-.5));
+        // Keep the mill road worn until the mountain surface takes over.
+        float fork=1.-smoothstep(1.,1.21,length((p-vec2(-152.,319.))/vec2(35.,58.)));
+        wear*=1.-smoothstep(.847,.939,reach+.06*(dust.z-.5))*(1.-fork);
+        cartWear=wear*(1.-fork);
         float meadow=.58*broad.g+.29*dust.r+.13*grain.x;
         vec4 region=texture2D(groundFleck,p*.000091+.37);
         float stands=smoothstep(.28,.72,.65*region.g+.35*broad.r+.14*grain.x-.07);
@@ -371,6 +506,30 @@ function makeGuildLand(T,world,plan,api){
       #include <normal_fragment_maps>
       normal=normalize(normal+mat3(viewMatrix)*vec3(relief.x,0.,relief.y));
     `);
+    if(ridgeShader){
+      let ridgePrelude="";
+      if(!verge){
+        shader.uniforms.ridgeDirt={value:api.causeway.map};
+        shader.uniforms.ridgeGrit={value:api.causeway.trackStone};
+        ridgePrelude=ridgeShader+"uniform sampler2D ridgeDirt, ridgeGrit; ";
+      }
+      shader.vertexShader="attribute float apronWeight; varying float shoulderWeight;\n"+shader.vertexShader
+        .replace("#include <begin_vertex>","#include <begin_vertex>\n shoulderWeight=apronWeight;");
+      shader.fragmentShader=ridgePrelude+"varying float shoulderWeight;\n"+shader.fragmentShader
+        .replace("#include <color_fragment>",`
+          #include <color_fragment>
+          vec2 gateX=dFdx(p),gateZ=dFdy(p);
+          if(shoulderWeight>.001){
+            vec2 worldXZ=p+vec2(${Grande.guildX.toFixed(1)},0.);
+            vec3 shoulder=ridgeSample(ridgeDirt,ridgeGrit,worldXZ,gateX,gateZ);
+            float w=shoulderWeight;
+            w=clamp(w+w*(1.-w)*(grain.r+dust.g-1.)*1.3,0.,1.);
+            diffuseColor.rgb=mix(diffuseColor.rgb,shoulder,w);
+            relief*=1.-w*.66;
+          }
+        `);
+    }
+    verge?.shade(shader);
     api.room?.clip(shader);
   };
 
@@ -461,9 +620,31 @@ function makeGuildLand(T,world,plan,api){
   const college=globalThis.GrandeWorld?.get("plorant");
   const north=globalThis.GrandeWorld?.get("north-ebisdo");
   const chartData=typeof Coast!=="undefined"?Coast:null;
+  const uplands=chartData?.uplands;
+  const district=chartData?.byId?.get("guild");
+  const verge=makeUplandVerge(T,uplands,district,api.causeway,guildApproaches(chartData,district));
   const port=chartData?.byId?.get("port");
-  const pass=college&&chartData?.bridges?.find(b=>b.to===college.id);
+  const pass=college&&chartData?.bridges?.find(b=>b.from==="guild"&&b.to===college.id);
+  const saddle=chartData?.bridges?.find(b=>b.pass);
   function blend(t){const f=max(0,min(1,t));return f*f*(3-2*f);}
+  // The map uses an 8 m grid over the metre survey. Lower every corner of
+  // a map triangle that could otherwise bridge a narrow, walkable gully.
+  function mapBed(X,z,level,step){
+    // The map spans eight metres per triangle. Sinking its first coastal
+    // corner to the seabed opens a blue seam under the two-metre headland.
+    // Match that first triangle to the actual top before lowering the rest.
+    const hit=uplands.probe(X,z);
+    if(hit?.b.coast&&hit.b.to==="guild"){
+      const d=(Math.hypot((X-Grande.guildX)/plan.rx,z/plan.rz)-.993)*min(plan.rx,plan.rz);
+      if(d>=0&&d<step*1.5)return hit.y-.48;
+    }
+    for(let i=-step;i<=step;i+=2)for(let j=-step;j<=step;j+=2){
+      const q=uplands.probe(X+i,z+j);
+      if(q&&!q.b.coast&&Math.hypot((X+i-Grande.guildX)/plan.rx,(z+j)/plan.rz)>=.993)
+        level=min(level,q.y-.32);
+    }
+    return level;
+  }
   function surface(x0,z0,cols,rows,step,atlas=false){
     const g=new T.BufferGeometry(),width=cols+1,total=width*(rows+1);
     // Cover coarse atlas triangles whose corners lie outside the rail.
@@ -471,6 +652,7 @@ function makeGuildLand(T,world,plan,api){
     const pos=new Float32Array(total*3),normal=new Float32Array(total*3);
     const idx=new Uint16Array(cols*rows*6),stride=width+2;
     const y=new Float32Array((rows+3)*stride);
+    const weights=ridgeShader?new Uint8Array(total):null;
     for(let j=-1,k=0;j<=rows+1;j++)for(let i=-1;i<=cols+1;i++,k++)
     {
       const x=x0+step*i,z=z0+step*j;
@@ -498,16 +680,42 @@ function makeGuildLand(T,world,plan,api){
         const bay=blend((x-403)/(46+6*sin(z*.06)+3*cos(z*.22)))*blend((z-edge)/26);
         level-=(level+5)*max(bay,blend((1.13-d)/.075));
       }
-      // The western road crosses a side slope. Cut only the high bank
-      // under the stone deck, interpolating its surveyed grade at each post.
+      // Carry the South Ebisdo inlet under the checkpoint. Stay outside
+      // the playable ellipse so the shoreline still agrees with walking.
+      if(port&&x>380&&abs(z-135)<57){
+        const q=Math.hypot(x/plan.rx,z/plan.rz);
+        const bank=blend((q-.995)/(.035+.006*sin(z*.13)+.003*cos(z*.37)));
+        level-=(level+5)*bank*blend((57-abs(z-135))/26);
+      }
+      // Recess the side slope under the new ridge as well as the bridge.
       if(pass&&x+Grande.guildX>pass.lowX-apron&&x+Grande.guildX<pass.highX+apron&&z>pass.lowZ-apron&&z<pass.highZ+apron){
-        const u=x+Grande.guildX-pass.a[0],v=z-pass.a[1],dx=pass.b[0]-pass.a[0],dz=pass.b[1]-pass.a[1];
-        const t=max(0,min(1,(u*dx+v*dz)/(dx*dx+dz*dz)));
-        const shoulder=Math.hypot(u-dx*t,v-dz*t)-pass.width*.5;
-        level-=max(0,level-chartData.deckHeight(pass,t)+.18+.03*apron)*blend((2.1+apron-shoulder)/1.8);
+        const X=x+Grande.guildX,{t,d}=chartData.bankProjection(pass,X,z);
+        const shoulder=d-chartData.widthAt(pass,t)*.5;
+        const grade=chartData.bankHeight(pass,t,X,z,d);
+        level=chartData.westLanding(X,z,level+.016,{t,d})-.016;
+        level-=max(0,level-grade+.18+.03*apron)*blend((.52+apron-shoulder)/1.36);
+        const cut=blend((Math.hypot(x/plan.rx,z/plan.rz)-.993)/.018);
+        const ravine=blend((17-d+1.5*sin(x*.37))/10)*blend((.68-t)/.13);
+        level-=max(0,level-grade+8)*cut*ravine;
+      }
+      // The inner shoulders meet the field at its existing elevation.
+      // Outside the valley, lower the old ridge beneath the graded pass.
+      if(saddle&&x+Grande.guildX>saddle.lowX-apron-48&&x+Grande.guildX<saddle.highX+apron+48&&z>302&&z<534){
+        const X=x+Grande.guildX,{t,d}=chartData.bankProjection(saddle,X,z);
+        const shoulder=d-chartData.widthAt(saddle,t)*.5;
+        if(weights&&i>=0&&i<=cols&&j>=0&&j<=rows){
+          const feather=blend((34-shoulder+3*sin(.29*X+.13*z))/18);
+          const strip=blend((z-329)/17)*(1-blend((z-456)/34));
+          weights[j*width+i]=Math.round(255*strip*feather);
+        }
+        const grade=chartData.bankHeight(saddle,t,X,z,d);
+        const cut=blend((Math.hypot(x/plan.rx,z/plan.rz)-.992)/.028);
+        const useField=1-blend((z-333)/16);
+        level+=(grade-.016-level)*useField*blend((.8-shoulder)/.92);
+        level-=max(0,level-grade+.11+cut*(1.2+apron*.48))*blend((1.5+apron+cut*8-shoulder)/(1.5+cut*7))*(1-useField);
       }
       // Let the outer headlands dip below the tide before the mesh ends.
-      if(atlas&&college&&(abs(z)>330||x< -846)){
+      if(atlas&&!uplands&&college&&(abs(z)>330||x< -846)){
         const gap=max(0,abs(z)-330);
         const turn=max(0,x-414+gap*.53),west=max(0,-x-846);
         const front=Math.hypot(turn*1.8+west*2,gap);
@@ -522,6 +730,15 @@ function makeGuildLand(T,world,plan,api){
         const rim=488+19*sin(z*.036+.6)+8*cos(z*.079)+4*sin(z*.16)+61*Math.exp(-reach*reach);
         const fade=max(0,min(1,(x-rim+23)/30));
         level-=(level+5)*fade*fade*(3-2*fade);
+      }
+      if(uplands){
+        const X=x+Grande.guildX,q=Math.hypot(x/plan.rx,z/plan.rz);
+        if(q>=.993){
+          const span=min(plan.rx,plan.rz);
+          level-=max(0,level+5)*guildForeshore(uplands,X,z,Grande.guildX,q,span,plan.rx,plan.rz);
+          level=nativeCoastBed(uplands,"guild",X,z,(q-.993)*span,level);
+        }
+        if(atlas&&q>.962&&uplands.near(X,z,step))level=mapBed(X,z,level,step);
       }
       y[k]=level;
     }
@@ -539,6 +756,8 @@ function makeGuildLand(T,world,plan,api){
     }
     g.setAttribute("position",new T.BufferAttribute(pos,3));
     g.setAttribute("normal",new T.BufferAttribute(normal,3));
+    if(weights)g.setAttribute("apronWeight",new T.BufferAttribute(weights,1,true));
+    verge?.paint(g);
     g.setIndex(new T.BufferAttribute(idx,1));g.computeBoundingSphere();
     const mesh=new T.Mesh(g,material);
     mesh.receiveShadow=true;mesh.matrixAutoUpdate=false;
@@ -549,12 +768,21 @@ function makeGuildLand(T,world,plan,api){
   function horizon(){
     const g=new T.PlaneGeometry(3600,2220,40,40),p=g.attributes.position;
     const color=new Uint8Array(p.count*4).fill(255);
+    // The tinted sheet is above the terrain. Keep its entire interpolation
+    // cell clear over the new capes, including the oblique map projection.
+    const boxes=uplands?.coastBoxes,reach={...chartData?.bounds};
+    for(const b of boxes||[]){
+      reach.minX=min(reach.minX,b.x);reach.maxX=max(reach.maxX,b.X);
+      reach.minZ=min(reach.minZ,b.z);reach.maxZ=max(reach.maxZ,b.Z);
+    }
     for(let i=0;i<p.count;i++){
       const x=p.getX(i),z=-p.getY(i);
       const fold=32*sin(.012*x+z*.007)+24*cos(x*.022-z*.013);
       const rx=max(0,-x-748,x-1150)*2.35;
       const rim=Math.hypot(rx,z)+fold;
-      const a=max(0,min(1,(rim-445)/355));
+      const X=x+Grande.guildX;
+      const apron=max(reach.minX-X,X-reach.maxX,reach.minZ-z,z-reach.maxZ);
+      const a=max(0,min(1,boxes?.length?(apron-122+fold*.28)/188:(rim-445)/355));
       color[4*i+3]=Math.round(255*a*a*(3-2*a));
     }
     g.setAttribute("color",new T.BufferAttribute(color,4,true));
@@ -564,24 +792,43 @@ function makeGuildLand(T,world,plan,api){
     return haze;
   }
   const tiles=new Map(),span=36,close=new T.Group();
+  const slopeView=new T.Box3();
+  const treeView=api.treeView={extra:0,inFrame:null};
   let chart,previous;
   root.add(close);
-  return (x,z,halfX,halfZ,atlas,time)=>{
+  return (x,z,halfX,halfZ,atlas,time,inFrame)=>{
     close.visible=!atlas;overview.value=atlas?1:0;
     if(atlas&&!chart){
       // Leave room east of the caravan approach for the other chapter.
       chart=surface(-1168,-928,220,232,8,true);root.add(chart);
+      chart.userData.guildOverview=true;
       if(college)chart.add(horizon());
     }
     if(chart)chart.visible=atlas;
     if(atlas)return;
     const a=floor((x-halfX-9)/span),b=min(15,floor((x+halfX+9)/span));
     const c=floor((z-halfZ-12)/span),d=floor((z+halfZ+12)/span);
+    // A low orbit from a headland can see the floor of the valley well
+    // beyond the footprint at the traveller's elevation. Follow those
+    // rays as the camera turns without streaming a whole ring of terrain.
+    const edge=Math.hypot(x/plan.rx,z/plan.rz);
+    const coast=inFrame&&edge>.7&&uplands?.coastBoxes?.length;
+    const high=coast?(uplands.at(x+Grande.guildX,z)?.y??plan.height(x,z)):0;
+    const extra=high>3?min(6,ceil(6*high/span)):0;
+    treeView.extra=extra*span;treeView.inFrame=inFrame;
     const key=a+128*b+16384*c+2097152*d;
-    if(key===previous)return;
-    previous=key;
+    if(!extra&&key===previous)return;
+    previous=extra?undefined:key;
     for(const mesh of tiles.values())mesh.visible=false;
-    for(let i=a;i<=b;i++)for(let j=c;j<=d;j++){
+    for(let i=a-extra;i<=min(15,b+extra);i++)for(let j=c-extra;j<=d+extra;j++){
+      if(i<a||i>b||j<c||j>d){
+        const u=i*span,v=j*span;
+        slopeView.min.set(u,-1.5,v);
+        slopeView.max.set(u+span,high+2,v+span);
+        if(!inFrame(slopeView))continue;
+        const cx=max(0,abs(u+span*.5)-span*.5),cz=max(0,abs(v+span*.5)-span*.5);
+        if((Math.hypot(cx/plan.rx,cz/plan.rz)-.993)*min(plan.rx,plan.rz)>=106)continue;
+      }
       const id=i*256+j;
       let mesh=tiles.get(id);
       if(!mesh){

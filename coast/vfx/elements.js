@@ -635,12 +635,14 @@ const ElementVFX=(()=>{
         if(e.kind==="element-flight"){
           if(e.i===1&&style.ric)style.charm(e);
           else if(e.sk?.id==="N01")style.compression(e);
+          else if(e.sk?.id==="N02")style.piercingRound(e);
           else if(e.sk?.id==="N06")style.heavyShot(e);
           else if(e.i===0)emberFlight(e);
           else if(e.i===1)iceFlight(e);
           else windFlight(e);
         }else if(e.kind==="element-hit"){
           if(e.i===1&&style.ric)style.seal(e);
+          else if(e.sk?.id==="N02")style.piercingImpact(e);
           else if(e.sk?.id==="N06")style.heavyImpact(e);
           else if(e.i===0)eruption(e);
           else if(e.i===1)pierce(e);
@@ -672,6 +674,9 @@ const ElementVFX=(()=>{
           },()=>{});
         }
       },
+      // Install only the standby body's material hook. Keep the in-flight
+      // spells, weapon effects and shared animation clock on the active hero.
+      prepareRunner(actor){weave?.bind(actor,actor.name.toLowerCase());},
       bind(actor){
         const id=globalThis.Grande?.hero;
         if(!styles.has(id))styles.set(id,makeCombatArt(art));

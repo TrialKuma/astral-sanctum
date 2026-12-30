@@ -1,27 +1,45 @@
 "use strict";
 
-// South harbour cottages. Local metres, front at +Z. Furniture measurements
-// include the turned feet and projecting trim. The walking deck is y=0.22.
-globalThis.HarborHomesLayout=[
-  {name:"渔火人家",blocks:[
-    [-2.322,-.486,1.31,2.69,.0063,1.42],
-    [0,-1.627,2.26,.716,0,2.06],
-    [2.368,-.319,2.515,1.108,-1.570796,1.654],
-    [2.22,1.316,.54,.54,0,.652],
-    [-2.581,1.328,.67,.67,0,.563],
-    [-2.29,1.738,1.205,.262,.026,1.25]
-  ],lights:[
-    [0,.81,-1.11,0xff9854,1.56,3.34],
-    [2.03,2.08,.467,0xffc987,1.12,3.18]
-  ]},
-  {name:"归航商舍",blocks:[
-    [2.322,-.486,1.31,2.69,-.0063,1.42],
-    [0,-1.641,2.318,.667,0,2.044],
-    [-2.368,-.319,2.464,1.05,1.570796,1.723],
-    [-2.22,1.316,.54,.54,0,.652],
-    [2.356,1.411,1.097,.869,-.077,1.264]
-  ],lights:[
-    [.66,2.514,-1.246,0xffc16b,1.43,3.26],
-    [-1.978,2.061,.608,0xffd297,1.03,3.09]
-  ]}
-];
+// South harbour cottages use one body scale, from the paving to the eaves.
+// Each furniture mesh has its own floor-centred pivot in game units.
+globalThis.HarborHomesLayout=floor=>[0,1].map(variant=>{
+  const side=variant?1:-1; // bed and workbench side
+  const fittings={},blocks=[],lights=[];
+  function place(part,x,z,w,d,h){
+    fittings["Room"+variant+"_"+part]=[x,z];
+    if(h)blocks.push([x,z,w,d,0,h]);
+  }
+  function lamp(x,y,z,tone,power,r){
+    lights.push([x,floor+y,z,tone,power,r]);
+  }
+  // Under the two side windows leave .26 for the curtains and sills.
+  // The bed still has 2.68 between posts for a 2.46 standing figure.
+  place("Berth",side*3.20,-1.19,1.40,2.98,1.14);
+  const desk=-side*3.455,tableZ=variant?-1.63:-1.55;
+  place("Table",desk,tableZ,.89,1.86,variant?1.45:1.56);
+  place("Stool",-side*2.67,tableZ+.17,.57,.58,.66);
+  // Keep the central rug and aisle free to reach every station. The
+  // two diners face each other across the table by the front window.
+  place("Rug",0,-.21);
+  const dining=-side*3.13;
+  place("Dining",dining,1.43,1.46,1,1.55);
+  place("SeatA",dining,.55,.60,.60,.64);
+  place("SeatB",dining,2.31,.60,.60,.64);
+  lamp(dining+.47,1.29,1.19,0xffc277,.91,2.52);
+  // Tall storage stays on the solid wall between windows. The front
+  // half of the other side wall is reserved for the family's trade.
+  if(variant){
+    place("North_Cabinet",-.08,-2.45,1.95,.72,2.88);
+    place("Cargo",1.74,-2.29,.93,.72,1.08);
+    place("East_Stores",3.56,1.56,.88,2.08,2.53);
+    lamp(.52,2.22,-2.39,0xffc16b,1.16,2.57);
+    lamp(1.45,.87,-2.32,0xffd297,.86,2.39);
+  }else{
+    place("North_Mantel",.09,-2.47,1.85,.73,2.70);
+    place("Creel",-1.67,-2.29,.97,.70,1.02);
+    place("West_Netbench",-3.56,1.56,.88,2.08,2.25);
+    lamp(.09,.52,-2.01,0xff9854,1.34,2.65);
+    lamp(desk-.21,1.53,tableZ+.52,0xffc987,.94,2.53);
+  }
+  return {name:variant?"归航商舍":"渔火人家",fittings,blocks,lights};
+});

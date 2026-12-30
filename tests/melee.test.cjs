@@ -6,9 +6,11 @@ const {join}=require("node:path");
 const vm=require("node:vm");
 
 // Exercise the field GLB and production skeleton mixer, without a browser,
-// texture decoder, save file or GPU. Only the texture bindings are skipped.
+// texture decoder, save file or GPU. Only image decoding is stubbed.
 function rehearsal(){
   const ctx=vm.createContext({console,TextDecoder,TextEncoder,performance,AbortController,URL,
+    Blob,Request,Headers,fetch,AbortSignal,ArrayBuffer,Uint8Array,DataView,setTimeout,clearTimeout,
+    createImageBitmap:async()=>({width:4,height:4,close(){}}),
     document:{createElement:()=>({}),head:{append:asset=>asset.onload()}}});
   ctx.window=ctx.self=ctx;
   for(const file of ["vendor/three.file.min","vendor/gltf.file","coast/assets/knibbs-field.glb",
@@ -18,16 +20,7 @@ function rehearsal(){
   }
   const {T,load,fauna,create,defaults}=vm.runInContext(
     "({T:RiftFileThree,load:loadKnibbs,fauna:TideFauna.create(RiftFileThree),create:Expedition.create,defaults:CoastTuning.defaults})",ctx);
-  const rig=load(data=>{
-    const bytes=Buffer.from(data,"base64"),n=bytes.readUInt32LE(12);
-    const gltf=JSON.parse(bytes.toString("utf8",20,20+n));
-    for(const m of gltf.materials)delete m.pbrMetallicRoughness.baseColorTexture;
-    const json=JSON.stringify(gltf);
-    assert.ok(Buffer.byteLength(json)<=n);
-    bytes.fill(32,20,20+n);bytes.write(json,20);
-    const array=vm.runInContext("new Uint8Array("+bytes.length+")",ctx);
-    array.set(bytes);return array;
-  },true);
+  const rig=load(data=>new Uint8Array(Buffer.from(data,"base64")),true);
   function setup(id="blade",z=2.38){
     const game=create({trialProfile:{...defaults(),critChance:0,superChance:0,orbChance:0}});
     const s=game.state,p=s.player;

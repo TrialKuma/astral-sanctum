@@ -34,7 +34,7 @@
 }
 #play-hud #cancel-cast b{font-size:18px}
 #skillbar button{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
-#skill-peek{position:absolute;right:max(var(--edge),4cqw);bottom:55%;width:min(296px,92cqw);
+#skill-peek{position:absolute;width:min(296px,92cqw);max-height:calc(100cqh - 12px);overflow:auto;
  padding:12px 15px;border:1px solid #b19c6e;border-radius:8px;background:#0b202bf7;color:#f3eee0;z-index:12;
  box-shadow:0 5px 14px #03121f66;pointer-events:none;font:500 14px/1.55 system-ui,sans-serif;text-align:left}
 #skill-peek header,#skill-peek footer,#skill-peek header>span{display:flex;align-items:center;gap:6px}
@@ -181,7 +181,7 @@ body.court-scope #play-hud::before{
   #play-hud #cancel-cast{width:42px;font-size:8px}
 }
 @container sea (max-height:540px) and (min-width:500px){
-  #skill-peek{right:auto;left:max(var(--edge),3cqw);bottom:16%;width:min(288px,40cqw)}
+  #skill-peek{width:min(288px,44cqw)}
 }
 /* Keep the interaction within reach without obscuring a skill or the turn area. */
 @container sea (orientation:portrait) and (height <= 760px){

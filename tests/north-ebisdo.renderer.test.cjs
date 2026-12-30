@@ -174,7 +174,24 @@ test("The north scene uses the actual Three and GLTF loaders and the market stop
       o.updateMatrix();assert.ok(o.matrix.elements.every(Number.isFinite),m.site.id);
     }
     for(const q of r.waypoints)draw(q.x,q.z,1.82);
+    // From the gallery a patch can be outside the old orbit rectangle
+    // while still appearing in front of the water. Keep both passes.
+    const sea=scene.getObjectByName("栈桥下的深海潮汐");
+    const sheet=scene.getObjectByName("通天水幕 · 异常交界缺口");
+    const shore=scene.getObjectByName("雨蚀岩床");
+    const horizon=sea.material.uniforms.horizon;
+    assert.equal(horizon,sheet.material.uniforms.horizon);
+    assert.equal(horizon.value.w,0);
+    const far=camera.far;
+    camera.far=129;
+    view.update({game,s,p,t:2,dt:1/30,focus,camera,atlas:false,inView:()=>false,galleryView:()=>true});
+    assert.equal(shore.visible,true);
+    assert.equal(horizon.value.w,117);
+    camera.far=far;
+    draw(...r.camp,2.1);
+    assert.equal(horizon.value.w,0);
     draw(0,0,12.66,true);
+    assert.equal(horizon.value.w,0);
     let active=0;
     scene.traverse(o=>{
       if(!o.isMesh)return;

@@ -70,7 +70,7 @@ function createCoastRewards({
       state.dangerUntil=state.time;
     }
     state.shots=state.shots.filter(q=>q.source?q.source!==m:q.from!==m.site.id);
-    fx("release",m.x,m.z,{radius:m.site.size,color:Coast.resources[s.loot]?.color||"#ffdf89",life:.68});
+    fx("release",m.x,m.z,{radius:m.site.size,color:Coast.resources[s.loot]?.color||"#ffdf89",life:.68,kindHit:m.site.kind});
     if(group.some(b=>!b.dead)){
       m.awaitClear=true;
       return;

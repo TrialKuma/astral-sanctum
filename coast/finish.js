@@ -35,7 +35,60 @@ const CoastFinish=(()=>{
     mask.userData.coords=new T.Vector3(cx,cz,span);
     return mask;
   }
-  function surfaces(T,materials,landscape,water,foam,time){
+  // Inland water has a visible bed. Reuse the terrain's flow field for
+  // crossed wind ripples and reflect a sky gradient, without a camera pass.
+  function pondWater(T,ink,time,strength){
+    const pond=new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false});
+    pond.onBeforeCompile=s=>{
+      Object.assign(s.uniforms,{poolFlow:{value:ink},poolTime:time,poolStrength:strength});
+      const links="varying vec3 poolPos; varying vec2 poolDepth;\n";
+      s.vertexShader=links+s.vertexShader.replace("#include <begin_vertex>",`
+        #include <begin_vertex>
+        poolPos=position;poolDepth=uv;`);
+      s.fragmentShader=links+`
+        uniform sampler2D poolFlow;
+        uniform float poolTime,poolStrength;
+      `+s.fragmentShader.replace("#include <color_fragment>",`
+        vec2 p=poolPos.xz;
+        float t=poolTime,amount=poolStrength;
+        vec4 bank=texture2D(poolFlow,p*.062);
+        vec2 path=mat2(.78,-.626,.626,.78)*p;
+        vec4 a=texture2D(poolFlow,p*vec2(.17,.42)+vec2(.012,-.057)*t);
+        vec4 b=texture2D(poolFlow,path*vec2(.49,.23)+.12*a.rg+vec2(-.048,.021)*t);
+        vec2 wind=sin(vec2(dot(p,vec2(2.3,11.4)),dot(path,vec2(14.3,-3.2)))
+            +vec2(1.65,-1.97)*t+8.*vec2(a.b,b.g)+bank.rg*9.);
+        vec2 slope=(a.rg+b.br-1.)*.145+wind*.03;
+        vec3 normalPond=normalize(vec3(slope.x*amount,1.,slope.y*amount));
+        vec3 eye=normalize(cameraPosition-poolPos);
+        vec3 bounce=reflect(-eye,normalPond);
+        float fresnel=pow(1.-clamp(dot(eye,normalPond),0.,1.),3.);
+        vec3 sky=mix(vec3(.76,.76,.66),vec3(.19,.42,.66),smoothstep(.03,.82,bounce.y));
+        float clouds=texture2D(poolFlow,bounce.xz*.67/(.35+max(.0,bounce.y))+.0018*t).g;
+        sky=mix(sky,vec3(.83,.82,.76),.38*smoothstep(.46,.76,clouds));
+        float depth=max(.0,poolDepth.x);
+        float eddy=depth+(.076*(bank.r-.5)+.042*(b.g-.5)+.014*wind.y)*amount;
+        float wet=smoothstep(.0,.082,eddy)*smoothstep(.0,.025,depth);
+        float distanceIn=1.-smoothstep(.26,1.07,poolDepth.y+.23*(bank.g-.5));
+        float column=smoothstep(.025,.57,depth);
+        float deep=column*(.34+.66*distanceIn);
+        vec3 shallows=mix(vec3(.074,.398,.336),vec3(.48,.224,.18),step(vColor.b,vColor.r));
+        vec3 body=mix(shallows,vColor.rgb,deep)*(.91+.19*bank.b);
+        float reflectance=(.045+.58*fresnel)*amount;
+        vec3 pool=mix(body,sky,reflectance);
+        float sun=pow(max(0.,dot(bounce,normalize(vec3(-78.,83.,21.)))),240.);
+        float peaks=.4*wind.x+.25*wind.y+1.12*(a.g-.5)+.73*(b.r-.5);
+        float shine=smoothstep(.71,1.1,peaks)*smoothstep(.45,.72,b.b+.19*bank.b);
+        float sheen=(a.g+b.b-1.)*.031+.007*(wind.x+wind.y);
+        float edge=(1.-smoothstep(.007,.043,abs(eddy-.068)))*smoothstep(.32,.66,a.b);
+        float caustic=(1.-smoothstep(.01,.095,abs(a.b+b.g-1.)))*column*(1.-deep);
+        pool+=(vec3(.42,.85,.96)*(sheen+.041*caustic)+vec3(1.,.97,.84)*(.34*sun+(.095+.08*fresnel)*shine+.26*edge))*amount;
+        float opacity=mix(.235,.825,column)+.12*distanceIn+.08*fresnel;
+        diffuseColor=vec4(pool,wet*min(.965,opacity)*(1.-smoothstep(1.12,1.18,poolDepth.y)));`);
+    };
+    return pond;
+  }
+
+  function surfaces(T,materials,landscape,water,foam,time,strength){
     const field=globalThis.CoastDelivery?.catalog?.fields?.flow;
     const ink=new T.TextureLoader().load(field?.first||
       (typeof ElementFields==="undefined"?"./coast/vfx/flow.png":ElementFields.flow));
@@ -48,10 +101,11 @@ const CoastFinish=(()=>{
       m.onBeforeCompile=function(shader,...args){
         base.call(this,shader,...args);
         shader.uniforms.soil={value:ink};shader.uniforms.occlude={value:ao};shader.uniforms.soilCoverage={value:ao.userData.coords};
-        shader.vertexShader="varying vec3 worldSoil;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-          "#include <begin_vertex>\nworldSoil=(modelMatrix*vec4(position,1.)).xyz;");
         const clay=index%2;
-        shader.fragmentShader="varying vec3 worldSoil; uniform sampler2D soil,occlude; uniform vec3 soilCoverage;\n"+shader.fragmentShader
+        const bank=clay?"":"varying float bankMask;\n";
+        shader.vertexShader=bank+(clay?"":"attribute float poolBank;\n")+"varying vec3 worldSoil;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+          "#include <begin_vertex>\nworldSoil=(modelMatrix*vec4(position,1.)).xyz;"+(clay?"":"bankMask=poolBank;"));
+        shader.fragmentShader=bank+"varying vec3 worldSoil; uniform sampler2D soil,occlude; uniform vec3 soilCoverage;\n"+shader.fragmentShader
           .replace("#include <roughnessmap_fragment>",`
             #include <roughnessmap_fragment>
             vec2 q=worldSoil.xz;
@@ -64,6 +118,16 @@ const CoastFinish=(()=>{
             vec3 meadowInk=mix(vec3(.61,.90,.97),vec3(1.19,1.09,.79),smoothstep(.34,.71,value));
             vec3 path=mix(vec3(.87,.82,.82),vec3(1.08,1.06,1.01),smoothstep(.26,.75,value));
             diffuseColor.rgb*=${clay?"path":"meadowInk"}*(1.+detail*${clay?".265":".184"});
+            ${clay?"":`
+            if(bankMask>.001){
+              float level=worldSoil.y+.24*(weave.r-.5)+.14*(sand.b-.5);
+              float bank=bankMask*(1.-smoothstep(.81,1.19,level));
+              vec3 gravel=mix(vec3(.24,.175,.098),vec3(.57,.445,.264),smoothstep(.23,.79,value));
+              gravel*=.77+.38*sand.g+.22*detail;
+              float damp=1.-smoothstep(.78,.96,level);
+              diffuseColor.rgb=mix(diffuseColor.rgb,gravel*mix(1.,.76,damp),bank);
+              roughnessFactor=mix(roughnessFactor,.64,bank*damp);
+            }`}
             diffuseColor.rgb*=mix(vec3(.26,.37,.44),vec3(1.),contact);
             float mica=smoothstep(.77,.89,sand.b)*smoothstep(.43,.71,weave.a);
             diffuseColor.rgb+=vec3(.105,.087,.052)*mica;
@@ -104,16 +168,27 @@ const CoastFinish=(()=>{
         diffuseColor.a=.07+.73*smoothstep(.32,.822,foam.r*.48+foam.a*.52);
         #include <opaque_fragment>`);
     };
+    return pondWater(T,ink,time,strength);
   }
 
   // A handful of bent, two-tone leaves, seed spikes and scalloped flower
   // heads, shared by whole patches. The stem stays pinned in wind.
-  function sprig(T,variant){
+  function sprig(T,variant,clippings){
     const rand=CoastArt.rng(734+variant*37);
     const points=[],colors=[],index=[];
     function vertex(p,c,k=1){
       points.push(...p);colors.push(c.r*k,c.g*k,c.b*k);
       return points.length/3-1;
+    }
+    // Keep one actual roadside leaf and one ripe stem, folds and shading
+    // included, for the harbour gusts. Don't consume another random draw.
+    function clip(start,first){
+      const g=new T.BufferGeometry();
+      g.setAttribute("position",new T.Float32BufferAttribute(points.slice(start*3),3));
+      g.setAttribute("color",new T.Float32BufferAttribute(colors.slice(start*3),3));
+      g.setIndex(index.slice(first).map(i=>i-start));
+      g.center();g.computeVertexNormals();g.computeBoundingSphere();
+      clippings.push(g);
     }
     const herb=new T.Color(variant===1?0xa6c16b:0xc7ca76),dark=new T.Color(0x4b8469);
     const head=new T.Color(variant===1?0xffeabb:0xffd99e);
@@ -134,10 +209,11 @@ const CoastFinish=(()=>{
         if(k)index.push(prev,left,left+1,prev,left+1,prev+1);
         prev=left;
       }
+      if(variant===1&&!j)clip(0,0);
     }
     if(variant>0)for(let j=0;j<(variant===1?6:8);j++){
       const a=j*2.4,d=.16+.37*rand(),x=d*cos(a),z=d*sin(a),h=.49+rand()*.32;
-      const start=vertex([x-.013,-.04,z],dark,.4);
+      const first=index.length,start=vertex([x-.013,-.04,z],dark,.4);
       vertex([x+.014,-.04,z],herb,.43);
       vertex([x+.134,h,z-.04],herb,.9);
       vertex([x+.111,h,z-.04],herb,.86);
@@ -152,6 +228,7 @@ const CoastFinish=(()=>{
         vertex([X+o*cos(b+.67),Y+.031,Z+o*sin(b+.67)],head,1.27);
         index.push(c,c+1,c+2,c,c+2,c+3);
       }
+      if(variant===2&&!j)clip(start,first);
     }
     const g=new T.BufferGeometry();
     g.setAttribute("position",new T.Float32BufferAttribute(points,3));
@@ -161,7 +238,7 @@ const CoastFinish=(()=>{
     g.setAttribute("normal",new T.BufferAttribute(normals,3));
     g.setIndex(index);g.computeBoundingSphere();return g;
   }
-  function flora(T,scene,landscape,time){
+  function flora(T,scene,landscape,time,fieldWind){
     const slots=[[],[],[]],rand=CoastArt.rng(51397);
     const hues={port:[0xe5bb77,0xd7d88e,0x97b581],wood:[0x86ca9a,0xb1d490,0x6ba491],
       tide:[0x81cdab,0xb7cfb1,0x71b496],salt:[0xe8a586,0xdebfa1,0xee9393],
@@ -173,7 +250,7 @@ const CoastFinish=(()=>{
       if(y<.82)return;
       const ink=new T.Color(hues[i.id][(rand()*3)|0]).lerp(new T.Color(0xffffff),.61);
       const angle=rand()*TAU;
-      if(i.id==="port"&&CoastArt.onPaving(x,z,.23))return;
+      if(i.id==="port"&&CoastArt.onPaving(x,z,.82*size))return;
       slots[kind].push({x,y,z,size:size*.84,angle,ink});
     }
     for(const i of Coast.islands){
@@ -203,7 +280,7 @@ const CoastFinish=(()=>{
       }
     }
     const mat=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
-    mat.onBeforeCompile=s=>{
+    const breeze=fieldWind?.sprig||(s=>{
       s.uniforms.grassClock=time;
       s.vertexShader="uniform float grassClock;\n"+s.vertexShader.replace("#include <begin_vertex>",`
         #include <begin_vertex>
@@ -212,13 +289,17 @@ const CoastFinish=(()=>{
         transformed.x+=position.y*position.y*(gust*.164+.084*sin(4.*grassClock+foot.x));
         transformed.z+=position.y*position.y*.089*sin(foot.y*1.2+grassClock*2.);
       `);
+    });
+    mat.customProgramCacheKey=()=>fieldWind?"field-sprig":"coast-sprig";
+    mat.onBeforeCompile=s=>{
+      breeze(s);
       s.fragmentShader=s.fragmentShader.replace("#include <opaque_fragment>",`
         outgoingLight=mix(outgoingLight,diffuseColor.rgb*.98,.58);
         #include <opaque_fragment>`);
     };
-    const dummy=new T.Object3D();
+    const dummy=new T.Object3D(),clippings=[];
     const patches=slots.map((plants,j)=>{
-      const g=sprig(T,j),batch=new T.InstancedMesh(g,mat,plants.length);
+      const g=sprig(T,j,clippings),batch=new T.InstancedMesh(g,mat,plants.length);
       batch.receiveShadow=true;batch.frustumCulled=false;
       batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
       scene.add(batch);
@@ -229,7 +310,7 @@ const CoastFinish=(()=>{
       return {plants,batch};
     });
     let lastX=Infinity,lastZ=Infinity,lastRange=0;
-    return (focus,atlas,rx,rz)=>{
+    function update(focus,atlas,rx,rz){
       for(const b of patches)b.batch.visible=!atlas;
       if(atlas||hypot(focus.x-lastX,focus.z-lastZ)<4&&Math.abs(rx-lastRange)<4)return;
       lastX=focus.x;lastZ=focus.z;lastRange=rx;
@@ -246,7 +327,9 @@ const CoastFinish=(()=>{
           }
         }
       }
-    };
+    }
+    update.clippings=clippings;
+    return update;
   }
   function contacts(T,scene,project){
     const geom=new T.PlaneGeometry(2,2).rotateX(-PI/2);

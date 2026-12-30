@@ -42,7 +42,8 @@ function createCoastGuide({session,view,hud,redraw}){
     if(game===session.current()&&game.state.running)game.resolveLesson(lesson,pass);
     redraw(true);
   }
-  function hold(game,lesson,button){
+  function hold(game,advice,button){
+    const {lesson}=advice;
     const events=new AbortController();
     active={game,button,lesson,events,release:session.pause()};
     if(!place()){
@@ -57,6 +58,7 @@ function createCoastGuide({session,view,hud,redraw}){
     button.setAttribute("aria-describedby","lesson-name lesson-effect");
     overlay.dataset.phase=lesson.phase;
     overlay.hidden=false;
+    game.guideShown(advice);
     button.focus({preventScroll:true});
     const on=(type,f)=>window.addEventListener(type,f,{capture:true,signal:events.signal});
     // session.pause() has already cleared the stick, any captured pointer
@@ -83,20 +85,22 @@ function createCoastGuide({session,view,hud,redraw}){
   function update(advice,busy){
     const game=session.current(),s=game.state;
     if(!session.ordinary||session.atlas||session.gmOpen||!s.running||s.aim||busy){
+      game.guideShown?.(null);
       caption(null);return;
     }
     caption(advice);
     const lesson=advice?.lesson;
-    if(!lesson)return;
+    if(!lesson){game.guideShown?.(advice);return;}
     const {target:m,i}=lesson;
     const point=view.screenPoint(m.x,view.ground(m.x,m.z)+1,m.z);
     // Let the bead reach its socket and the ice crest enter the viewport.
     if(s.effects.some(e=>e.kind==="bead"&&e.slot>=0&&e.t<e.life-.02))return;
     const margin=Math.min(75,.22*stage.clientWidth);
-    if(point.x<margin||point.y<66||point.x>stage.clientWidth-margin||point.y>stage.clientHeight-28)return;
+    if(point.behind||!Number.isFinite(point.x+point.y)||
+       point.x<margin||point.y<66||point.x>stage.clientWidth-margin||point.y>stage.clientHeight-28)return;
     hud.renderDeck();
     const button=bar.querySelector('[data-skill="'+i+'"]');
-    if(button&&!button.hidden&&game.canCast(i))hold(game,lesson,button);
+    if(button&&!button.hidden&&game.canCast(i))hold(game,advice,button);
   }
   return {update,place,get paused(){return !!active;},
     get resized(){return !!active&&(stage.clientWidth!==Math.round(active.w)||stage.clientHeight!==Math.round(active.h));}

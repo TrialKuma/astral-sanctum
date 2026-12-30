@@ -40,8 +40,9 @@
     opening.stopProgress();
   }
   const {view,shore,minimap}=scene;
-  const story=CoastStoryView.connect(ordinaryGame,view,clearInput,session.pause,platform);
   const atlas=createCoastAtlas({session,view});
+  const book=createCoastFieldBook({session,redraw,atlas});
+  const story=CoastStoryView.connect(ordinaryGame,view,clearInput,session.pause,platform,book);
   const party=createCoastPartyControls({session,view,
     canSwitch:()=>!hud.fallen&&!story.active&&panels.canSwitch(),
     heroChanged(){
@@ -51,11 +52,12 @@
       redraw(true);
     }
   });
-  const panels=createCoastPanels({session,view,opening,party,atlas,hud,music,sound,clearInput,redraw});
+  const panels=createCoastPanels({session,view,opening,party,atlas,hud,music,sound,clearInput,redraw,book});
   const input=createCoastInput({view,session,story,panels,chartZoom:atlas.zoom,
     orbPips:hud.orbPips,updateActions:hud.updateActions,get fallen(){return hud.fallen;}
   });
   const guide=createCoastGuide({session,view,hud,redraw});
+  const wayposts=createWaypostHUD(view);
   session.bindPage(window);
   session.start(panels.editor.open);
   if(panels.editor.isOpen||session.gmOpen)opening.hide();
@@ -105,13 +107,14 @@
         if(!session.atlas)input.syncAim();
         opening.present();
       }
-      story.update(!hud.fallen&&session.ordinary&&!session.atlas&&!session.gmOpen,
-        input.occupied||party.switching||hud.occupied(now));
+      const field=!hud.fallen&&!session.atlas&&!session.gmOpen;
+      story.update(field&&session.ordinary,input.occupied||party.switching||hud.occupied(now),field?game:null);
       if(!session.atlas&&(!session.gmOpen||gmRedraw)){
         const bend=shore.field(game,story.advice);
         if(!story.active)minimap.draw(game,now,bend);
         sound.listen(s.effects,p,s.running?1:0);
       }
+      wayposts(field&&!story.active?game:null);
       gmRedraw=false;
       if(!session.atlas&&now>uiAt){
         party.render();

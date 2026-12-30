@@ -74,6 +74,12 @@ function createCoastAttacks({
       hits.push(...line.sort((a,b)=>a.depth-b.depth).slice(0,w.pierceCount-1).map(entry=>entry.b));
     }
     const y=m?(centers[m.site.isBoss?m.site.type:m.site.kind]||1)*m.site.size:a.height;
+    let chaosMult=1;
+    if(m&&!m.site.resource&&campaign?.ric&&p.chaosTime>0&&p.chaosAtkReady){
+      chaosMult=1.45;
+      p.chaosAtkReady=false;
+      if(!p.chaosGuardReady)p.chaosTime=0;
+    }
     if(campaign?.hero==="knibbs"&&weapon==="wand"){
       const reach=hits.reduce((d,b)=>Math.max(d,(b.x-p.x)*ux+(b.z-p.z)*uz),a.distance);
       const e=fx("pulse",p.x,p.z,{weapon,path:"hitscan",miss:!m,X:p.x+reach*ux,Z:p.z+reach*uz,ux,uz,y,side,
@@ -82,8 +88,8 @@ function createCoastAttacks({
       state.shake=Math.max(state.shake,.084);
       if(!m)return;
       const source={kind:"pulse",x:p.x,z:p.z,side};
-      basicHit(m,w,y,null,source,sheet);
-      for(let i=1;i<hits.length;i++)hit(hits[i],w,{source,sheet});
+      basicHit(m,w,y,null,source,sheet,chaosMult);
+      for(let i=1;i<hits.length;i++)hit(hits[i],w,{source,sheet,power:chaosMult});
       return;
     }
     if(w.boltSpeed){
@@ -98,7 +104,7 @@ function createCoastAttacks({
       if(trick){e.path="trick";e.trick=trick.view;}
       else if(straight)e.path="straight";
       if(m)state.bolts.push({kind:"pulse",x:p.x,z:p.z,at:state.time,duration,side,y,
-        target:m,event:e,sheet,through:hits.slice(1),trick,straight});
+        target:m,event:e,sheet,through:hits.slice(1),trick,straight,chaosMult});
       p.pulse=a.pulse=e;
       return;
     }else{
@@ -108,11 +114,11 @@ function createCoastAttacks({
       state.shake=Math.max(state.shake,weapon==="spear"?.145:.091);
     }
     // One roll per connected attack, even when a spear pierces several targets.
-    basicHit(m,w,y,a,null,sheet);
-    for(let i=1;i<hits.length;i++)hit(hits[i],w,{swing:a,sheet});
+    basicHit(m,w,y,a,null,sheet,chaosMult);
+    for(let i=1;i<hits.length;i++)hit(hits[i],w,{swing:a,sheet,power:chaosMult});
   }
-  function basicHit(victim,w,y,swing,source=null,sheet=null){
-    hit(victim,w,{swing,source,sheet,power:1+(source?.trick?.bonus||0)});
+  function basicHit(victim,w,y,swing,source=null,sheet=null,chaosMult=1){
+    hit(victim,w,{swing,source,sheet,power:(1+(source?.trick?.bonus||0))*chaosMult});
     const chance=sheet.orbChance;
     const bead=gainOrb(chance>0&&guideOrb?.(victim)?1:chance);
     if(bead){
@@ -149,7 +155,7 @@ function createCoastAttacks({
       for(const {m} of crossed.sort((a,b)=>a.u-b.u)){
         if(through.length>=w.pierceCount-1)break;
         through.push(m);
-        hit(m,w,{source:q,sheet,power:1+.15*j});
+        hit(m,w,{source:q,sheet,power:(1+.15*j)*(q.chaosMult||1)});
       }
       tip={x,z};
     }
@@ -158,7 +164,7 @@ function createCoastAttacks({
   function stars(){
     if(!state.bolts.length)return;
     state.bolts=state.bolts.filter(q=>{
-      const {event:e,target:m,sheet,through,trick,at,duration}=q;
+      const {event:e,target:m,sheet,through,trick,at,duration,chaosMult=1}=q;
       if(!available(m)){
         e.life=state.time-at;
         return false;
@@ -174,8 +180,8 @@ function createCoastAttacks({
       e.impactAt=state.time;
       // Resolve knockback from the shot, even if the caster has rolled behind the target.
       if(sheet.weapon.hitStop)state.hitstop=sheet.weapon.hitStop/1000;
-      basicHit(m,sheet.weapon,q.y,null,q,sheet);
-      if(!trick)for(const b of through)if(available(b))hit(b,sheet.weapon,{source:q,sheet});
+      basicHit(m,sheet.weapon,q.y,null,q,sheet,chaosMult);
+      if(!trick)for(const b of through)if(available(b))hit(b,sheet.weapon,{source:q,sheet,power:chaosMult});
       return false;
     });
   }

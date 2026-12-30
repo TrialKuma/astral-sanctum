@@ -3,7 +3,48 @@
 // with the original coast. The grove, grass and leaf litter use vertex colour.
 const AutumnCoast=(()=>{
   const {cos,sin,PI,sqrt}=Math, tau=2*PI;
+  // Both meshes use the same world-space brush, tint and lighting on
+  // the overlap. The port mesh can cross its survey by several metres.
+  function westernBank(s,meadow=false){
+    // Follow the native port outline on the western apron. Evaluate the
+    // same angular interpolation as chart.radius once per bank vertex.
+    const port=typeof Coast!=="undefined"&&Coast.byId?.get?.("port");
+    const state="varying vec2 portJoin;\n";
+    const bank=port?.shore?`
+      if(position.x< -300.&&position.z>125.&&position.z<295.){
+        vec2 q=(position.xz-vec2(${port.x.toFixed(3)},${port.z.toFixed(3)}))/vec2(${port.rx.toFixed(3)},${port.rz.toFixed(3)});
+        float a=atan(q.y,q.x);
+        const int n=${port.shore.length};
+        const float radii[n]=float[n](${port.shore.map(r=>r.toFixed(5)).join(",")});
+        float u=fract(a/6.28318531+1.)*float(n);
+        int k=int(u)%n;
+        float r=mix(radii[k],radii[(k+1)%n],smoothstep(0.,1.,fract(u)));
+        r+=.025*sin(7.*a+${port.seed.toFixed(1)})+.017*sin(13.*a+${port.seed.toFixed(1)});
+        portJoin.x=(length(q)-r)*200.;
+        portJoin.y=smoothstep(130.,151.,position.z)*(1.-smoothstep(258.,280.,position.z))
+          *(1.-smoothstep(-325.,-302.,position.x))*smoothstep(-.28,.28,position.y);
+      }
+    `:"";
+    s.vertexShader=state+s.vertexShader.replace("#include <begin_vertex>",
+      "#include <begin_vertex>\n portJoin=vec2(100.,0.);"+bank);
+    s.fragmentShader=state+`
+      float portCover(float brush){
+        return portJoin.y*(1.-smoothstep(3.,15.,abs(portJoin.x)+4.*(brush-.5)));
+      }
+      vec3 portGrass(float br,float large,float dust){
+        float mixGrass=smoothstep(.31,.79,large*.75+br*.2+dust*.05);
+        vec3 green=mix(vec3(.026,.152,.137),vec3(.54,.44,.156),mixGrass);
+        return mix(green,vec3(.36,.361,.155),.28)*(.74+.32*br+.18*dust);
+      }
+    `+s.fragmentShader.replace("#include <normal_fragment_maps>",
+      // CoastFinish adds the port's own tint and micro-relief during
+      // roughness and normal mapping. Blend after both of those passes.
+      "#include <normal_fragment_maps>\n"+(meadow?
+        "if(portBlend>0.)diffuseColor.rgb=mix(diffuseColor.rgb,portGrass(br,large,dust),portBlend);\n":"")+
+      "if(portBlend>0.)normal=normalize(mix(normal,viewMatrix[1].xyz,portBlend));");
+  }
   function paint(T,grass,trail){
+    trail.westernBank=westernBank;
     // Broad broken strokes, with a second scale of dry-brush marks in the same
     // single-channel value map. Repeat the edges so the tile does not show.
     const canvas=document.createElement("canvas"),size=512;
@@ -28,6 +69,7 @@ const AutumnCoast=(()=>{
       mat.map=brush;
       mat.customProgramCacheKey=()=>mat===grass?"autumn-meadow":"autumn-road";
       mat.onBeforeCompile=s=>{
+        if(mat===grass)westernBank(s,true);
         // Vertex colour still carries shore, rock, meadow and road edges.
         s.fragmentShader=s.fragmentShader.replace("#include <color_fragment>",mat===grass?`
           float br=diffuseColor.r;
@@ -37,7 +79,8 @@ const AutumnCoast=(()=>{
           vec3 grassTint=mix(vec3(.026,.152,.137),vec3(.54,.44,.156),wash);
           vec3 moss=mix(grassTint, vColor.rgb*vec3(1.15,.99,1.1),.28);
           diffuseColor.rgb=mix(moss,vec3(.51,.33,.174),smoothstep(.78,1.45,vColor.r/max(.01,vColor.g))*.68)
-            *(.74+.32*br+.18*dust);`:`
+            *(.74+.32*br+.18*dust);
+          float portBlend=portCover(br);`:`
           vec3 worn=vColor.rgb*vec3(1.04,1.01,1.09);
           diffuseColor.rgb=worn*(.69+diffuseColor.r*.55);
         `);
@@ -149,7 +192,7 @@ const AutumnCoast=(()=>{
       if(role==="Pane"){m.emissive.set("#dc8e48");m.emissiveIntensity=.76;}
     }
   }
-  function plant(T,scene,landscape,surfaceAt){
+  function plant(T,scene,landscape,surfaceAt,fieldWind){
     const r=CoastArt.rng(2721),tiles=new Map();
     const tile=(x,z)=>{
       const a=Math.floor(x/14),b=Math.floor(z/14),index=a*1024+b;
@@ -174,14 +217,17 @@ const AutumnCoast=(()=>{
       }
     }
     const undergrowth=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
+    fieldWind?.blades(undergrowth);
     function buildTile(t){
       const {vertex,face,build}=geometry(T);
+      t.seeds=[];
       for(const patch of t.patches){
         const rand=CoastArt.rng(patch.seed),p=patch.tree;
         if(p){
           for(let j=0;j<leaves;j++){
-            const t=tau*rand(),d=(.4+rand()*3.1)*p.scale;
-            const x=p.x+d*cos(t)+.82,z=p.z+d*sin(t),y=surfaceAt(x,z)+.048;
+            const angle=tau*rand(),d=(.4+rand()*3.1)*p.scale;
+            const x=p.x+d*cos(angle)+.82,z=p.z+d*sin(angle),y=surfaceAt(x,z)+.048;
+            if(j%36===0)t.seeds.push({x,z,kind:0});
             const a=rand()*tau,u=.075+rand()*.12,dx=cos(a)*u,dz=sin(a)*u,col=litter[Math.floor(rand()*litter.length)];
             const first=vertex(x-dx,y,z-dz,up,col,.66);
             vertex(x+dz*.53,y+.023,z-dx*.53,up,col,.89);
@@ -192,14 +238,18 @@ const AutumnCoast=(()=>{
           continue;
         }
         const {x,z,h,col}=patch;
+        const start=t.seeds.length;
         for(let j=0;j<blades;j++){
           const X=x+(rand()-.5)*2.16,Z=z+rand()-.5;
           const height=h*(rand()*.77+.54),bend=(.14+.55*rand())*height,w=.023+rand()*.037;
-          if(CoastArt.onPaving(X,Z,.08))continue;
+          if(CoastArt.onPaving(X,Z,w+bend))continue;
+          if(t.seeds.length===start)t.seeds.push({x:X,z:Z,kind:1});
           const Y=Coast.height(port,X,Z)-.035;
           const i=vertex(X-w*.62,Y,Z,up,col,.29);
           vertex(X+w*.62,Y,Z+.01,up,col,.42);
-          vertex(X+bend,Y+height,Z-.03,up,col,1.28);
+          // Carry the blade's lean and height in the unused UVs. Both feet
+          // and the fallen leaves sharing this batch retain neutral (.5,.5).
+          vertex(X+bend,Y+height,Z-.03,up,col,1.28,.5+bend,.5+height);
           face(i,i+1,i+2);
         }
       }
@@ -207,34 +257,138 @@ const AutumnCoast=(()=>{
       t.mesh=new T.Mesh(build(),undergrowth);t.mesh.receiveShadow=true;
       scene.add(t.mesh);
     }
-    // A few drifting leaves provide motion at rest. The air is clear of the
-    // warm orange combat markers at ground level.
-    const leaf=new T.PlaneGeometry(.093,.16),surface=new T.MeshBasicMaterial({color:"#ffe185",side:T.DoubleSide});
-    const wind=new T.InstancedMesh(leaf,surface,64),o=new T.Object3D();
-    wind.frustumCulled=false;scene.add(wind);
-    const flight=Array.from({length:wind.count},(_,i)=>{
-      wind.setColorAt(i,new T.Color(i%3?"#ffe1b2":"#f49963"));
-      return {x:r(),z:r(),y:r(),speed:.7+r()*.5,phase:r()*tau};
-    });
-    return (time,atlas,focus,inView)=>{
+    const drift=drifting(T,scene,tiles,port,surfaceAt);
+    return (time,atlas,focus,inView,nearby,indoors,player=focus,clippings)=>{
       for(const t of tiles.values()){
         const visible=!atlas&&inView(t.x,t.z);
         if(visible&&!t.mesh)buildTile(t);
-        if(t.mesh)t.mesh.visible=visible;
+        if(t.mesh)t.mesh.visible=visible&&(!nearby||nearby(t.x,t.z,focus));
       }
-      wind.visible=!atlas && Coast.norm(port,focus.x,focus.z)<1.04;
-      if(!wind.visible)return;
-      const wrap=(v,w)=>v-w*Math.floor(v/w+.5);
-      flight.forEach((f,j)=>{
-        const a=time*f.speed+f.phase,progress=(f.y+time*.107*f.speed)%1;
-        const x=focus.x+wrap(f.x*41+time*1.16+.38*sin(a*2)-focus.x,41);
-        const z=focus.z+wrap(f.z*35+time*.23+cos(a)-focus.z,35);
-        o.position.set(x,Coast.height(port,x,z)+6.4*(1-progress),z);
-        o.rotation.set(a*2.2,sin(a*1.5),a);
-        o.scale.setScalar(Math.min(1,progress*8,(1-progress)*7));
-        o.updateMatrix();wind.setMatrixAt(j,o.matrix);
-      });
-      wind.instanceMatrix.needsUpdate=true;
+      drift(time,atlas||indoors,player,clippings);
+    };
+  }
+  // One local gust at a time. The leaves and ripe seed heads share the
+  // original roadside geometry and one instance batch.
+  function drifting(T,scene,tiles,port,surfaceAt){
+    const random=CoastArt.rng(38723),air={},o=new T.Object3D();
+    const surface=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
+    const wind=new T.InstancedMesh(undefined,surface,5);
+    wind.name="长明渡 · 贴地风穗";
+    wind.visible=false;wind.frustumCulled=false;wind.receiveShadow=true;
+    wind.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(wind);
+    const flight=Array.from({length:wind.count},(_,j)=>{
+      wind.setColorAt(j,new T.Color().setRGB(.82+.34*random(),.58+.23*random(),.32+.23*random()));
+      return {};
+    });
+    const yard=Coast.reaches?.byId.get("port");
+    function ground(x,z,launch){
+      if(Coast.norm(port,x,z)>.98||Coast.deck(x,z)||!Coast.walkable(x,z)||
+        Coast.homes?.room(x,z)||CoastArt.onPaving(x,z,.17))return;
+      if(yard){
+        const q=yard.local(x,z);
+        if(Math.abs(q.x)<yard.plan.F+.2&&Math.abs(q.z)<yard.plan.D+.2)return;
+      }
+      const h=Coast.height(port,x,z),y=surfaceAt(x,z);
+      if(h>.8&&y>.8&&y>=h-.2&&y<=h+(launch?.078:.24))return y;
+    }
+    // A thin kerb can run diagonally between the root and the turning
+    // tips. Probe only low tips, within reach of the .235 m stonework.
+    const tip=new T.Vector3();
+    function clearKerb(floor){
+      const points=wind.geometry.attributes.position;
+      let raise=0;
+      for(let i=0;i<points.count;i++){
+        tip.fromBufferAttribute(points,i).applyMatrix4(o.matrix);
+        if(tip.y+raise<floor+.31)
+          raise=Math.max(raise,surfaceAt(tip.x,tip.z)+.009-tip.y);
+      }
+      o.matrix.elements[13]+=raise;
+      return raise;
+    }
+    // Search only nearby, already built grass tiles, at most five times
+    // per second. No position is relative to the camera or wrapped on a cut.
+    function source(p,time,weather){
+      const a=Math.floor(p.x/14),b=Math.floor(p.z/14);
+      let best=.43,seed;
+      for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++){
+        const t=tiles.get(i*1024+j);
+        if(!t?.mesh?.visible)continue;
+        for(const s of t.seeds){
+          const d=(s.x-p.x)**2+(s.z-p.z)**2;
+          if(d>14*14||d<2.25)continue;
+          weather.air(s.x,s.z,time,1,air);
+          const score=air.strength-.0015*d;
+          if(score<=best||ground(s.x,s.z,true)===undefined||
+            ground(s.x+.83*air.x,s.z+.83*air.z)===undefined)continue;
+          best=score;seed=s;
+        }
+      }
+      return seed;
+    }
+    let last,x,z,amount,next=0,active=false;
+    function release(seed,time,clippings){
+      wind.geometry=clippings[seed.kind&&random()>.46?1:0];
+      amount=3+Math.floor(random()*3);
+      for(let i=0;i<amount;i++){
+        const f=flight[i],a=random()*tau,d=i?.28*random():0;
+        f.x=seed.x+d*cos(a);f.z=seed.z+d*sin(a);
+        f.age=-i*(.045+random()*.045);f.life=1.04+.65*random();
+        f.speed=1.98+random()*1.66;f.spin=(random()>.5?1:-1)*(5+random()*5);
+        f.roll=a;f.size=(.23+random()*.15)/wind.geometry.boundingSphere.radius*.5;
+        f.peak=.32+.88*random();f.started=false;
+      }
+      next=time+2.05+random()*1.45;active=true;
+    }
+    return (time,hidden,p,clippings)=>{
+      const weather=globalThis.LusgateWind;
+      if(hidden||!weather?.air||!clippings||Coast.norm(port,p.x,p.z)>1.03){
+        wind.visible=active=false;last=undefined;return;
+      }
+      const elapsed=time-last;
+      if(!(elapsed>=0&&elapsed<=.25)||(p.x-x)**2+(p.z-z)**2>25){
+        wind.visible=active=false;next=time;
+      }
+      x=p.x;z=p.z;last=time;
+      if(!elapsed||elapsed<0||elapsed>.25)return;
+      if(!active&&time>=next){
+        next=time+.2;
+        const seed=source(p,time,weather);
+        if(seed)release(seed,time,clippings);
+      }
+      if(!active)return;
+      active=false;
+      let count=0;
+      for(let i=0;i<amount;i++){
+        const f=flight[i];
+        if(f.age>=f.life)continue;
+        weather.air(f.x,f.z,time,1,air);
+        if(!f.started){
+          f.age+=elapsed;
+          if(air.strength<.28){f.age=f.life;continue;}
+          if(f.age<0){active=true;continue;}
+          f.started=true;f.age=0;
+          f.lift=f.peak*air.strength;f.yaw=Math.atan2(air.x,air.z);
+        }else{
+          f.age+=elapsed*(air.strength<.12?2.7:1);
+          if(f.age>=f.life)continue;
+          const step=elapsed*f.speed*air.strength;
+          f.x+=step*air.x;f.z+=step*air.z;
+        }
+        const floor=ground(f.x,f.z,!f.age);
+        if(floor===undefined){f.age=f.life;continue;}
+        const u=f.age/f.life,arc=sin(PI*u);
+        const scale=f.size*Math.min(1,.1+u*6,(1-u)*6);
+        const r=wind.geometry.boundingSphere.radius*scale,rise=f.lift*arc;
+        const riseFrom=Coast.height(port,f.x,f.z);
+        o.position.set(f.x,.012+Math.max(riseFrom+rise,floor+r),f.z);
+        o.rotation.set(PI*.5+f.spin*u,f.yaw+.41*sin(7*u+f.roll),f.roll+u*f.spin*.65,"YXZ");
+        o.scale.setScalar(scale);o.updateMatrix();
+        if(rise<.32+r&&clearKerb(riseFrom)>.032&&u===0){f.age=f.life;continue;}
+        wind.setMatrixAt(count++,o.matrix);active=true;
+      }
+      wind.visible=count>0;
+      wind.count=count;
+      if(count)wind.instanceMatrix.needsUpdate=true;
     };
   }
   return {dress,paint,plant};

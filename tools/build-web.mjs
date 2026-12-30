@@ -1,7 +1,6 @@
 // Static web export. The original page and classic-script assets remain usable
 // from disk. Only the deployed game entry opts into the hashed network assets.
 import {createHash} from "node:crypto";
-import {execFileSync} from "node:child_process";
 import {existsSync, readFileSync, writeFileSync, mkdirSync, cpSync, readdirSync, rmSync, lstatSync} from "node:fs";
 import {join, dirname, relative, sep} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -9,30 +8,21 @@ import {gzipSync} from "node:zlib";
 import sharp from "sharp";
 import {transformSync} from "esbuild";
 import {firstMesh,splitHide} from "./web-mesh.mjs";
+import {checkAssets,models,pages,pageAssets,revision,webAssets} from "./web-assets.mjs";
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
 const out=join(root,"web-dist");
 const marker=join(out,".generated-site");
 const signature="astral-sanctum web export\n";
-// Match a clean Netlify checkout even if there are unpublished models and
-// test pages alongside the game in the local working tree.
-const tracked=existsSync(join(root,".git"))?new Set(execFileSync("git",["ls-files","-z"],{
-  cwd:root,encoding:"utf8"
-}).split("\0")):null;
-// Standalone pages run classic scripts directly. Include their declared runtime
-// modules in local builds even before staging, but never scan untracked art.
-const pages=readdirSync(root).filter(f=>f.endsWith(".html")&&f!=="index.html"&&(!tracked||tracked.has(f)));
-// These GM resources are requested on demand, including in local builds before staging.
-const standalone=new Set(["coast/config/table-sheet.js","coast/table-grid.js","coast/table-grid.css"]);
-for(const page of pages){
-  const source=readFileSync(join(root,page),"utf8");
-  for(const [,file] of source.matchAll(/<script\b[^>]*?\bsrc=["']\.\/(coast\/(?:core\/|controllers\/)?[\w-]+\.js)(?:\?[^"']*)?["']/g)){
-    standalone.add(file);
-  }
-}
+const entries=["index.html",...pages];
+checkAssets(root,entries);
+const templates=new Map(entries.map(page=>[page,readFileSync(join(root,page),"utf8")]));
+const files=webAssets(root,templates);
+checkAssets(root,[...files,"coast/loading.css","coast/assets/loading/grande.woff2",
+  ...["wide","tall"].flatMap(size=>["avif","webp"].map(ext=>"coast/assets/loading/harbor-"+size+"."+ext))]);
 function shipped(file){
-  if(tracked)return tracked.has(file)||file==="coast/delivery.js"||standalone.has(file);
-  return !file.includes("/concepts/")||/\/north-ebisdo\/concepts\/(broker|envoy)\.webp$/.test(file);
+  if(/^coast\/(?:wild-(?:encounters|fauna|cast|ore)|assets\/wild\/[\w.-]+)\.js$/.test(file))return true;
+  return files.has(file);
 }
 if(existsSync(out)){
   if(lstatSync(out).isSymbolicLink()||!existsSync(marker)||!lstatSync(marker).isFile()||
@@ -41,22 +31,31 @@ if(existsSync(out)){
 }
 mkdirSync(join(out,"packs"),{recursive:true});
 writeFileSync(marker,signature);
-for(const dir of ["vendor","coast","demo-rift","demo-sanctum","tables"]){
+for(const dir of ["vendor","coast","demo-rift","demo-sanctum"]){
   cpSync(join(root,dir),join(out,dir),{recursive:true,filter:f=>{
     const file=relative(root,f).split(sep).join("/");
     const stat=lstatSync(f);
-    return !stat.isSymbolicLink()&&!file.split("/").some(p=>p.startsWith("."))&&(stat.isDirectory()||shipped(file));
+    if(stat.isSymbolicLink()||file.split("/").some(p=>p.startsWith(".")))return false;
+    if(stat.isDirectory())return file==="coast/assets/wild"||[...files].some(path=>path.startsWith(file+"/"));
+    if(!stat.isFile()||!shipped(file))return false;
+    files.add(file);
+    return true;
   }});
 }
+checkAssets(out,files);
+const revisions={};
+const fingerprint=file=>revisions[file]??=revision(readFileSync(join(out,file)));
 for(const page of pages){
-  const source=readFileSync(join(root,page),"utf8");
-  for(const [,file] of source.matchAll(/<(?:script\b[^>]*?\bsrc|link\b[^>]*?\bhref)=["']\.\/([^?"']+)(?:\?[^"']*)?["']/g)){
-    if(!existsSync(join(out,file)))throw Error(page+" needs missing web asset "+file);
-  }
-  cpSync(join(root,page),join(out,page));
+  const html=pageAssets(page,templates.get(page),fingerprint);
+  writeFileSync(join(out,page),html);
 }
-const catalog={models:{},music:{},hides:{},hideBounds:{}};
-const read=file=>readFileSync(join(root,file),"utf8");
+// Lazy classic scripts live outside the immutable bundles. Version them from
+// the actual copied bytes, including unstaged terrain, actor and chart data.
+for(const file of files)if(file.endsWith(".js")&&file.startsWith("coast/"))fingerprint(file);
+const catalog={models:{},music:{},hides:{},hideBounds:{},revisions};
+// A long local export may overlap edits. Pack the same bytes as the copied
+// originals so a later save cannot mix game versions within this release.
+const read=file=>readFileSync(join(files.has(file)?out:root,file),"utf8");
 function emit(id,ext,bytes){
   const digest=createHash("sha256").update(bytes).digest("hex").slice(0,20);
   const file="packs/"+id.replaceAll("/","-")+"."+digest+"."+ext;
@@ -68,18 +67,18 @@ function emit(id,ext,bytes){
 catalog.hud={};
 catalog.dense={};
 for(const [name,edge] of [["grande-abilities",544],["collection/haart-skills",272],["ui/roll",144],["ui/attribute-icons",288]]){
-  const sheet=sharp(join(root,"coast/assets/"+name+".webp"));
+  const sheet=sharp(join(out,"coast/assets/"+name+".webp"));
   catalog.hud[name]=emit(name,"webp",await sheet.clone().resize(edge).webp({quality:89}).toBuffer());
   catalog.dense[name]=emit(name,"webp",await sheet.resize(edge*1.5).webp({quality:88}).toBuffer());
 }
 for(const name of ["grande-gear","collection/haart-gear","ui/orb-faces","ui/orb-trail"]){
-  catalog.hud[name]=catalog.dense[name]=emit(name,"webp",readFileSync(join(root,"coast/assets/"+name+".webp")));
+  catalog.hud[name]=catalog.dense[name]=emit(name,"webp",readFileSync(join(out,"coast/assets/"+name+".webp")));
 }
 // These are shader data, including independent alpha channels. Only use
 // lossless WebP when decoding yields exactly the source RGBA bytes.
 catalog.fields={};
 for(const [name,edge] of [["flow",80],["scar",112],["pyro",192]]){
-  const src=readFileSync(join(root,"coast/vfx",name+".png"));
+  const src=readFileSync(join(out,"coast/vfx",name+".png"));
   const image=sharp(src);
   const rgba=await image.clone().ensureAlpha().raw().toBuffer();
   const packed=await image.clone().webp({lossless:true}).toBuffer();
@@ -93,10 +92,10 @@ for(const [name,edge] of [["flow",80],["scar",112],["pyro",192]]){
 // Deck and collection share thumbnails. The inspection dialog still
 // requests the original painting at its native resolution.
 catalog.cards={};
-for(const file of readdirSync(join(root,"coast/assets/cards")).sort()){
-  if(!file.endsWith(".webp")||!shipped("coast/assets/cards/"+file))continue;
+for(const file of readdirSync(join(out,"coast/assets/cards")).sort()){
+  if(!file.endsWith(".webp"))continue;
   const id=file.slice(0,-5);
-  const src=sharp(join(root,"coast/assets/cards",file));
+  const src=sharp(join(out,"coast/assets/cards",file));
   const {width}=await src.metadata();
   const sizes=[256,432].filter(edge=>edge<width);
   if(!sizes.length)continue;
@@ -110,9 +109,9 @@ for(const file of readdirSync(join(root,"coast/assets/cards")).sort()){
 // A line uses one expression from a 2x2 sheet. The in-game name and
 // expression lookup stays authoritative, including scene-specific changes.
 catalog.faces={};
-for(const file of readdirSync(join(root,"coast/assets/dialogue")).sort()){
-  if(!file.endsWith(".webp")||!shipped("coast/assets/dialogue/"+file))continue;
-  const source=sharp(join(root,"coast/assets/dialogue",file));
+for(const file of readdirSync(join(out,"coast/assets/dialogue")).sort()){
+  if(!file.endsWith(".webp"))continue;
+  const source=sharp(join(out,"coast/assets/dialogue",file));
   const {width,height}=await source.metadata();
   if(width!==1024||height!==1024)continue;
   const name=file.slice(0,-5);
@@ -212,7 +211,7 @@ async function buildModel(id){
   const terrain=["isles","harbor","harbor-field"].includes(id);
   // A shared wall atlas covers a whole room. Even its first view through
   // the doorway needs enough texels to distinguish a window from a shelf.
-  const houses=/^(?:harbor-homes|north-homes|guild-rooms|plorant\/homes-(?:exterior|interior))$/.test(id);
+  const houses=/^(?:harbor-(?:homes|works)|north-homes|guild-(?:rooms|hall)|plorant\/homes-(?:exterior|interior))$/.test(id);
   const player=/^(knibbs|ric|haart|tide)(-|$)/.test(id);
   if(player)doc.asset.extras={...doc.asset.extras,playerPack:id};
   if(terrain)terrainOnly(doc,id);
@@ -231,7 +230,7 @@ async function buildModel(id){
     maps.set(img.bufferView,preview);
     img.mimeType="image/webp";
     img.extras={...img.extras,originalMap:url};
-    if(player||id==="plorant/homes-interior"||id==="guild-rooms"){
+    if(player||id==="plorant/homes-interior"||id==="guild-rooms"||id==="guild-hall"||id==="harbor-homes"||id==="harbor-works"){
       // A whole room shares one atlas. Keep enough resolution to read
       // the shelves on a phone without uploading a full 4096² texture.
       const edge=houses?2048:id.startsWith("tide-")||id.includes("grips")?384:id.endsWith("-field")?640:896;
@@ -285,12 +284,7 @@ async function buildModel(id){
   }
 }
 
-for(const id of ["knibbs","knibbs-field","tide-star","tide-blade","knibbs-grips",
-  "ric","ric-field","ric-grips","ric-seal","ric-gift","ric-domain",
-  "haart","haart-field","haart-grips","haart-grips-field","isles","harbor","harbor-field",
-  "plorant/actors-light","plorant/actors-full","plorant/city-light","plorant/city-full",
-  "harbor-homes","plorant/homes-exterior","plorant/homes-interior","guild-rooms","north-homes",
-  "north-ebisdo/full","north-ebisdo/light","grande-wards","grande-prism-lamp","waypoint/light","waypoint/full"]){
+for(const id of models){
   await buildModel(id);
 }
 
@@ -309,7 +303,7 @@ for(const tier of ["light","full"]){
     trees:["arbor","cypress","elm"]
   };
   const groups=new Map();
-  for(const file of readdirSync(join(root,folder)).filter(f=>f.endsWith(".js")&&shipped(folder+f)).sort()){
+  for(const file of readdirSync(join(out,folder)).filter(f=>f.endsWith(".js")).sort()){
     const id=file.slice(0,-3);
     const set=Object.keys(sets).find(k=>sets[k].includes(id))||id;
     if(!groups.has(set))groups.set(set,[]);
@@ -337,7 +331,7 @@ for(const tier of ["light","full"]){
   catalog.city[tier]={parts,bundles};
 }
 
-for(const file of readdirSync(join(root,"coast/assets/music")).filter(f=>f.endsWith(".mp3.js")&&shipped("coast/assets/music/"+f))){
+for(const file of readdirSync(join(out,"coast/assets/music")).filter(f=>f.endsWith(".mp3.js")).sort()){
   const match=/\.bgm\s*=\s*"([A-Za-z0-9+/=]+)"/.exec(read("coast/assets/music/"+file));
   if(!match)throw Error("Unexpected music packet "+file);
   const name=file.slice(0,-7);
@@ -360,7 +354,7 @@ for(const file of ["sea-hide","guild-hide"]){
 // Group classic scripts in their original order. This removes dozens of
 // round trips on cold start and avoids revalidating them on chapter changes.
 const scripts=[];
-let html=read("index.html").replace(/<script src="\.\/([^"?]+)(?:\?[^"]*)?"><\/script>\s*/g,(_,file)=>{
+let html=templates.get("index.html").replace(/<script src="\.\/([^"?]+)(?:\?[^"]*)?"><\/script>\s*/g,(_,file)=>{
   if(file!=="coast/vfx/fields.js")scripts.push(file);
   return "";
 });
@@ -387,15 +381,25 @@ const bundle=scripts.map(file=>{
 const compact=source=>transformSync(source,{minifyWhitespace:true,minifySyntax:true,
   charset:"utf8",target:"es2022",legalComments:"inline"}).code;
 const js=emit("game","js",compact(bundle));
+// Each viewport requests one illustration. Resolve only the four files
+// declared in the picture, including on an unstaged local preview build.
+html=html.replace(/\.\/coast\/assets\/loading\/(harbor-(?:tall|wide))\.(avif|webp)/g,
+  (file,name,format)=>emit(name,format,readFileSync(join(root,file))));
 // Preserve the cascade. These sheets originally resolved URLs from coast/.
 const styles=[];
 html=html.replace(/<link rel="stylesheet" href="\.\/(coast\/[^/?"]+\.css)(?:\?[^"]*)?">\s*/g,(_,file)=>{
+  if(file==="coast/loading.css"){
+    // Paint the cover before the much larger game stylesheet is available.
+    const font=readFileSync(join(root,"coast/assets/loading/grande.woff2")).toString("base64");
+    const cover=read(file).replace("./assets/loading/grande.woff2","data:font/woff2;base64,"+font);
+    return "<style>"+transformSync(cover,{loader:"css",minify:true,charset:"utf8"}).code+"</style>\n";
+  }
   styles.push(read(file).replace(/url\((["']?)(?:\.\/)?assets\//g,"url($1../coast/assets/"));
   return "";
 });
 if(!styles.length||html.includes('rel="stylesheet"'))throw Error("Unexpected stylesheet layout");
 const styled=styles.join("\n").replace(/\.\.\/coast\/assets\/dialogue\/fonts\/(\w+)\.woff2/g,(_,id)=>
-  emit("dialogue-"+id,"woff2",readFileSync(join(root,"coast/assets/dialogue/fonts",id+".woff2"))).split("/").at(-1)
+  emit("dialogue-"+id,"woff2",readFileSync(join(out,"coast/assets/dialogue/fonts",id+".woff2"))).split("/").at(-1)
 ).replace(/url\("\.\.\/coast\/assets\/([^"]+)\.webp"\)/g,(url,id)=>{
   if(!catalog.hud[id])return url;
   return 'var(--sheet-'+id.replaceAll("/","-")+','+url+')';
@@ -403,27 +407,31 @@ const styled=styles.join("\n").replace(/\.\.\/coast\/assets\/dialogue\/fonts\/(\
 const sheets=entries=>Object.entries(entries).map(([id,url])=>
   '--sheet-'+id.replaceAll("/","-")+':url("'+url.split("/").at(-1)+'")').join(";");
 const css=emit("game","css",styled+'\n:root{'+sheets(catalog.dense)+'}\n@media(max-resolution:2dppx){:root{'+sheets(catalog.hud)+'}}\n');
-html=html.replace("</head>",'<link rel="preload" as="script" fetchpriority="high" href="'+js+'">\n<link rel="stylesheet" href="'+css+'">\n</head>');
+html=html.replace("</head>",'<link rel="preload" as="script" fetchpriority="high" href="'+js+'">\n<link rel="preload" as="style" href="'+css+'">\n</head>')
+  .replace('<main id="app"', '<link id="grande-style" rel="stylesheet" href="'+css+'">\n<main id="app"');
 // Keep a failed first script from leaving a permanent loading screen.
 function watchEntry(){
   const status=document.getElementById("loading");
+  const step=document.getElementById("loading-step");
   const waiting=setTimeout(()=>{
-    if(!window.CoastDelivery&&!status.hidden)status.textContent="正在载入游戏程序…";
+    if(status.dataset.phase==="entry")step.textContent="正在载入游戏程序…";
   },4500);
   function check(e){
     if(e.target?.id!=="grande-entry")return;
     clearTimeout(waiting);
-    window.removeEventListener("error",check,true);
-    window.removeEventListener("load",check,true);
-    if(e.type!=="error")return;
-    const retry=document.createElement("button");
-    status.textContent="游戏程序载入失败。";
-    retry.type="button";retry.textContent="重新载入";
+    document.removeEventListener("error",check,true);
+    document.removeEventListener("load",check,true);
+    if(e.type!=="error"&&status.dataset.phase!=="entry")return;
+    const retry=document.getElementById("loading-retry");
+    status.dataset.phase="failed";
+    step.textContent="游戏程序载入失败。";
+    retry.hidden=false;
     retry.onclick=()=>location.reload();
-    status.append(retry);
+    retry.focus({preventScroll:true});
   }
-  window.addEventListener("error",check,true);
-  window.addEventListener("load",check,true);
+  // Resource load events travel through the document, not the window.
+  document.addEventListener("error",check,true);
+  document.addEventListener("load",check,true);
 }
 html=html.replace("</body>",'<script>window.CoastCatalog='+JSON.stringify(catalog)+'</script>\n<script>'+
   compact('('+watchEntry+')();')+'</script>\n<script id="grande-entry" src="'+js+'"></script>\n</body>');

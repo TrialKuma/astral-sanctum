@@ -129,6 +129,13 @@ function createCoastEvents({
       if(kind==="adventure"){
         worldEvents[id]=true;
         const {reward}=GrandeProgression.grantCache(state,session.rift,"folio");
+        if(id==="adv-plorant"&&session.campaign?.haart){
+          const idx=session.rift.index("H05");
+          if(idx>=0&&!state.unlockedSkills[idx]&&!state.imprints.H05){
+            state.imprints.H05=true;
+            state.orbSerial++;
+          }
+        }
         news(reward);
         save();
       }else if(kind==="trial"){

@@ -6,7 +6,12 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
   const by = id => document.getElementById(id);
   const dialog = by("gm-dialog"), form = by("gm-profile"), feedback = by("gm-feedback");
   const panes = ["profile","tools","inspect"];
-  let active = "profile", populated = false;
+  let active = "profile", populated = false, dirty = false;
+  function markDraft(changed){
+    dirty=changed;
+    by("gm-draft").disabled=!changed;
+    by("gm-resume").textContent=changed?"应用并继续":"继续试跑";
+  }
 
   function announce(text, error = false) {
     feedback.textContent = text;
@@ -35,7 +40,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
   const bags = Object.entries(Coast.resources).map(([k,item])=>
     fieldHTML({key:"bag-"+k,label:item.name,unit:"枚",min:0,max:CoastTuning.resourceMax,step:CoastTuning.resourceStep})).join("");
   form.innerHTML = groupHTML + `<details><summary>出生地与技能</summary><div class="gm-fields">
-    <label class="gm-field"><span>出生区域</span><select name="zone">${zones}</select></label>${fieldHTML(CoastTuning.tier)}</div>
+    <label class="gm-field"><span>出生区域（仅重开）</span><select name="zone">${zones}</select></label>${fieldHTML(CoastTuning.tier)}</div>
     <span class="gm-field-title">开局解锁</span><div class="gm-check-grid">${skills}</div></details>
     <details><summary>初始精华</summary><div class="gm-fields">${bags}</div></details>`;
 
@@ -46,7 +51,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       else if (el.name) el.value = CoastUnits.show(el.name,profile[el.name]);
     }
     form.querySelectorAll('[aria-invalid]').forEach(el=>el.removeAttribute("aria-invalid"));
-    by("gm-draft").textContent = changed ? "修改待应用" : "";
+    markDraft(changed);
     populated = true;
   }
   function readProfile() {
@@ -71,20 +76,36 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
   }
   listen(form,"input", e => {
     e.target.removeAttribute("aria-invalid");
-    by("gm-draft").textContent = "修改待应用";
+    markDraft(true);
     announce("");
   });
-  listen(form,"submit", e => {
-    e.preventDefault();
+  function applyPending(){
+    if(!dirty)return true;
     try {
-      const profile = readProfile();
-      writeProfile(profile);
-      restart(profile);
+      const profile=readProfile(),gm=current().gm;
+      const spawnChanged=gm.profile.zone!==profile.zone;
+      gm.applyProfile(profile);
+      markDraft(false);
+      invalidate();
+      refresh();
+      announce(spawnChanged?"出生区域仅在保存并重开后生效，其他数值已原地应用。":"已应用到当前试跑，位置和进度已保留。");
+      return true;
+    } catch(error) {
+      if(active!=="profile")tab("profile");
+      report(error,true);
+      return false;
+    }
+  }
+  listen(form,"submit",e=>{e.preventDefault();resume();});
+  by("gm-draft").onclick=applyPending;
+  by("gm-apply").onclick=()=>{
+    try {
+      restart(readProfile());
     } catch (error) { report(error,true); }
-  });
+  };
   by("gm-defaults").onclick = () => {
     writeProfile(CoastTuning.defaults(),true);
-    announce("已载入默认值，保存并重开后生效。");
+    announce("已载入默认值，可原地应用或保存并重开。");
   };
   by("gm-import").onclick = () => by("gm-file").click();
   by("gm-file").onchange = async e => {
@@ -92,7 +113,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     if (!file) return;
     try {
       writeProfile(CoastTuning.decode(await file.text()),true);
-      announce("配置已导入，保存并重开后生效。");
+      announce("配置已导入，可原地应用或保存并重开。");
     } catch (error) { report(error,false); }
     e.target.value="";
   };
@@ -170,7 +191,7 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     if (!btn) return;
     const g=current(), gm=g.gm, {orb,enemy,step,gm:cmd}=btn.dataset;
     let text="",ok=true;
-    if(cmd==="combo"){resume();gm.combo();invalidate();return;}
+    if(cmd==="combo"){if(resume()===false)return;gm.combo();invalidate();return;}
     if (orb) {
       ok=gm.addOrb(orb); text=ok?(orb==="prism"?"虹":Rift.elements[orb])+"珠 +1。":"珠槽已满。";
     } else if (step) {
@@ -183,6 +204,8 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
       gm.warp(by("gm-zone").value);
       selectLocalTarget(g);
       text="已传送至"+Coast.byId.get(by("gm-zone").value).name+"。";
+    } else if (cmd==="unlockTravel") {
+      text=gm.unlockTravel()?"本次试跑已开放全部营地和信标。":"传送点已全部开放。";
     } else if (cmd==="resource") {
       const key=by("gm-resource").value,n=by("gm-quantity").valueAsNumber;
       ok=gm.setResource(key,n);
@@ -195,10 +218,11 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     refresh();
   });
   by("gm-clock").onclick=()=>{
+    if(!current().state.running&&!applyPending())return;
     current().setRunning(!current().state.running);
     invalidate(); refresh();
   };
-  by("gm-close").onclick=by("gm-resume").onclick=resume;
+  by("gm-close").onclick=resume;
   by("gm-leave").onclick=leave;
   listen(dialog,"cancel",e=>{e.preventDefault(); resume();});
 
@@ -259,10 +283,11 @@ function createCoastGM({ current, resume, leave, restart, invalidate }) {
     ]:[]);
   }
   return {
+    applyPending,
     dispose(){events.abort();},
     get isOpen(){return dialog.open;},
     open(profile, { startTab, resetForm=false, resetTarget=false, message="" } = {}) {
-      if (!populated || resetForm) writeProfile(profile);
+      if (!populated || resetForm) writeProfile(current().gm.profile??profile);
       if (startTab) active=startTab;
       const g=current();
       by("gm-speed").value=String(g.gm.speed);

@@ -285,8 +285,6 @@ test("北境状态并列保留试炼、潮湿、雷克技能和逆流，攻速�
   assert.match(rows[1].value,/冰、暗伤害 \+20%/);
   assert.match(rows[1].hint,/普攻击溃力不变/);
   assert.match(rows[2].value,/\+47%/);
-  assert.equal(rows[2].name,"寒渊同调");
-  assert.match(rows[2].hint,/冰属性/);
   s.player.hasteTime=0;s.player.domain={until:s.time+4};
   assert.match(ctx.coastFieldEffects(game).find(row=>row.id==="domain").hint,/折射.*15%.*30%/);
 });

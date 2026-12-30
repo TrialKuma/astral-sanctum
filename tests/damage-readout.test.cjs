@@ -23,7 +23,7 @@ function field(){
     n.anchor={x,y,event};n.textContent=event.text;layer.append(n);
     return n;
   };
-  const render=(boxes=[])=>draw(layer,boxes,[195,390,19,28],390,780,56);
+  const render=(boxes=[],w=390,h=780,receipt)=>draw(layer,boxes,[195,390,19,28],w,h,56,receipt);
   return {layer,add,render};
 }
 
@@ -161,6 +161,22 @@ test("拾取属性时只在角色右边显示收益图标和增量，多种属�
   assert.ok(Math.abs(second.lane[1]-n.lane[1])>=second.lane[3]+n.lane[3]);
   n.anchor.event={digits:"15",element:"none"};ui.render();
   assert.equal(n["aria-label"],undefined);assert.equal(n.textContent,"15");
+});
+
+test("大横屏的增量、图标与避让区同步变大，转回手机尺寸后恢复紧凑排版",()=>{
+  const ui=field(),event={text:"魔力 +4%",gains:[{key:"magic",value:"+4%"}]};
+  const a=ui.add(event),b=ui.add({...event});
+  for(const [w,h,size] of [[2550,1268,26],[1920,1080,23],[3840,2160,26],[844,390,13],[710,1270,13]]){
+    const y=h*.59;
+    ui.render([],w,h,[w*.5,y,50]);
+    assert.equal(a.style.fontSize,size+"px");
+    assert.equal(a.textContent,"+4%");
+    assert.ok(a.lane[0]-a.lane[2]>w*.5+50);
+    assert.ok(a.lane[2]>size*1.8&&a.lane[3]>=size*.75);
+    assert.equal(a.lane[0],b.lane[0]);
+    assert.equal(Math.round(y),b.lane[1]);
+    assert.ok(Math.abs(a.lane[1]-b.lane[1])>=a.lane[3]+b.lane[3]);
+  }
 });
 
 test("命中后角色跑动、镜头旋转、新数字出现都不会移动或反复隐藏之前的数字",()=>{

@@ -6,9 +6,8 @@
 function createCoastHomesView(T,scene,homes,sight,detail,redraw){
   const {abs,cos,sin,hypot,min,max}=Math;
   const full=detail==="full",model=new T.Object3D(),sphere=new T.Sphere();
-  const paint=[0x527d72,0x525f73,0x527e96,0x487981,0xa5543d].map(k=>new T.Color(k));
   const colours=[0xffffff,0xf4faff,0xfff5e7,0xede6ff,0xd8f3ff].map(k=>new T.Color(k));
-  const white=new T.Color(),tint=new T.Color(),planes=new T.Frustum(),vp=new T.Matrix4();
+  const white=new T.Color(),planes=new T.Frustum(),vp=new T.Matrix4();
   const shown=new Set(),sources=new Map(),frontages=[],interiors=[];
   const area={
     port:{building:"harbor-homes",room:"harbor-homes",radius:21},
@@ -18,19 +17,19 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
     guild:{room:"guild-rooms"}
   };
   const fields={"harbor-homes":"HarborHomesGLB","plorant/homes-exterior":"PlorantHomesExteriorGLB",
-    "plorant/homes-interior":"PlorantHomesInteriorGLB","north-homes":"NorthHomesGLB","guild-rooms":"GuildRoomsGLB"};
+    "plorant/homes-interior":"PlorantHomesInteriorGLB","north-homes":"NorthHomesGLB","guild-rooms":"GuildRoomsGLB",
+    "guild-hall":"GuildHallGLB"};
   const location=a=>area[a.region].building;
-  const furniture=a=>area[a.region].room;
+  const furniture=a=>a.hall?"guild-hall":area[a.region].room;
   const available=id=>!id||sources.get(id)?.loaded;
-  // Guild rooms occupy one bay of a larger block. The roof can be
-  // several metres higher and wider than the playable ground floor.
+  // A guild roof can overhang the playable ground floor by several metres.
   const roofs=new Map(homes.list.map(a=>{
     const roof=a.roofline??{x:a.x,z:a.z,w:a.k*a.spec.w,d:a.k*a.spec.d,base:a.base,sy:a.sy};
-    return [a,{...roof,c:a.c,s:a.s,h:7.5*roof.sy,wall:(a.roofline?5.65:a.spec.height)*roof.sy}];
+    return [a,{...roof,c:a.c,s:a.s,h:roof.h??7.5*roof.sy,wall:roof.wall??(a.roofline?5.65:a.spec.height)*roof.sy}];
   }));
   const rooflines=homes.list.filter(a=>a.region!=="north").map(a=>roofs.get(a));
   // At the foot of an eave even a steep tilt cannot see the actor.
-  // Only enable the depth-tested silhouette for a roof between the two.
+  // Open a local patch only when a roof is between the two.
   // Use the actual eye position after the camera arm and water constraints.
   function foreground(p,eye){
     const dx=eye.x-p.x,dz=eye.z-p.z,dy=eye.y-p.y;
@@ -52,12 +51,12 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
   // same door. Keep tall silhouettes in the camera survey, off the navmesh.
   const spires=(plorant?.lots||[]).filter(o=>o.h>=5&&["tower","spire","pillar","jacaranda"].includes(o.kind))
     .map(row=>({row,x:row.x+plorant.x,z:row.z+plorant.z,y:row.y+row.h,r:.44*max(row.w,row.d)}));
-  // At a doorway the opposite row of roofs is often between the camera
-  // and the player. Raise the orbit just enough to clear the eaves, keeping
-  // the user's yaw, zoom, and chosen eye-level view.
-  let roofPitch=0;
+  // Keep a small, damped lift in the default street view. Damping the
+  // *extra* angle keeps a nearby wall from pinning the boom at its limit.
+  // The much shorter shoulder arm still needs the distance to the eave.
+  let lift=0,shoulder=0;
   const passage={end:Infinity,pitch:0};
-  function clearance(p,ground,sn,cs,tilt,amount,dt,snap){
+  function clearance(p,ground,sn,cs,tilt,amount,dt,snap,neutral=tilt){
     let required=0;
     passage.end=Infinity;
     if(p&&amount<1){
@@ -75,7 +74,7 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
           (u*Math.sign(dx)-w*inset)/max(.001,abs(dx)),
           (v*Math.sign(dz)-d*inset)/max(.001,abs(dz)));
         const slope=(inset,height)=>Math.atan2(max(0,rise+height*a.sy),edge(inset));
-        const needed=max(slope(1.06,max(4.44,a.wall/a.sy)),slope(.65,6.36),slope(.22,7.5));
+        const needed=max(slope(1.06,max(4.44,a.wall/a.sy)),slope(.65,.848*a.h/a.sy),slope(.22,a.h/a.sy));
         const blend=T.MathUtils.smoothstep(margin,-1.9,.16);
         if(amount>0&&blend>.02)passage.end=min(passage.end,edge(1.08)/blend);
         required=max(required,min(1.04,needed)*blend);
@@ -89,9 +88,16 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
         required=max(required,min(1.14,needed)*blend);
       }
     }
-    roofPitch=snap?required:T.MathUtils.damp(roofPitch,required,required>roofPitch?14:5.7,dt);
-    passage.pitch=roofPitch;
-    return p?tilt+max(0,roofPitch-tilt)*(1-amount):tilt;
+    const extra=min(Math.PI/45,max(0,required-neutral));
+    lift=snap?extra:T.MathUtils.damp(lift,extra,extra>lift?8:5,dt);
+    // Hand the pitch back to a manual drag. As the arm retracts, ease
+    // over the opposite roof without a one-frame jump at the transition.
+    const auto=max(0,1-abs(tilt-neutral)/.09);
+    const crossing=T.MathUtils.smoothstep(amount,0,.20);
+    const eave=min(.67,required);
+    shoulder=snap?eave:T.MathUtils.damp(shoulder,eave,eave>shoulder?14:5.7,dt);
+    passage.pitch=tilt+max(0,shoulder-tilt)*crossing;
+    return p?tilt+lift*auto*(1-amount):tilt;
   }
   function read(id){
     const old=sources.get(id);
@@ -102,6 +108,12 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
       const bytes=src instanceof Uint8Array?src:CoastPlatform.browser.assets.base64(src);
       const glb=await new CoastGLTFLoader().parseAsync(bytes.buffer,"");
       item.detail=globalThis.CoastDelivery?.refine(glb,[],detail);
+      if(id==="guild-hall"){
+        const room=globalThis.GuildHall.makeRoom(T,glb,full);
+        scene.add(room.group);
+        interiors.push({id,...room});
+        item.loaded=true;redraw();return;
+      }
       const coats=new Map(),groups=new Map();
       glb.scene.traverse(o=>{
         if(!o.isMesh)return;
@@ -123,11 +135,15 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
         }
         if(!coats.has(o.material)){
           const m=o.material.clone();
+          if(o.geometry.attributes._finish){
+            m.customProgramCacheKey=()=>"coast-painted-craft";
+            m.onBeforeCompile=shader=>shadeCoastCraft(shader);
+          }
           const holder=new T.Mesh(o.geometry,m);
           sight.protect(holder);coats.set(o.material,holder.material);
         }
         const far=name.startsWith("Far_"),part=far?name.slice(4):name;
-        const pool=new T.InstancedMesh(o.geometry,coats.get(o.material),rows.length*(rows[0].harbor?2:1));
+        const pool=new T.InstancedMesh(o.geometry,coats.get(o.material),rows.length);
         pool.name=name;pool.frustumCulled=false;pool.count=0;
         pool.castShadow=pool.receiveShadow=true;
         pool.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -155,16 +171,21 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
   }
   function makeRoom(nodes){
     const group=new T.Group(),mats=new Map(),lights=[],tones=[],parts=[];
+    const worldToRoom=new T.Matrix4(),side={};
+    let placed;
     group.visible=false;
     for(let i=0;i<3;i++){lights.push(new T.Vector4());tones.push(new T.Color(0));}
     for(const o of nodes){
       if(!mats.has(o.material)){
         const m=o.material.clone();
-        m.customProgramCacheKey=()=>"home-wash";
+        const painted=!!o.geometry.attributes._finish;
+        m.customProgramCacheKey=()=>painted?"home-wash-crafted":"home-wash";
         m.onBeforeCompile=shader=>{
+          if(painted)shadeCoastCraft(shader);
           shader.uniforms.homeLight={value:lights};shader.uniforms.homeTone={value:tones};
-          shader.vertexShader="varying vec3 vCabin;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-            "#include <begin_vertex>\nvCabin=position;");
+          shader.uniforms.worldToRoom={value:worldToRoom};
+          shader.vertexShader="uniform mat4 worldToRoom; varying vec3 vCabin;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+            "#include <begin_vertex>\nvCabin=(worldToRoom*(modelMatrix*vec4(position,1.))).xyz;");
           shader.fragmentShader="varying vec3 vCabin; uniform vec4 homeLight[3]; uniform vec3 homeTone[3];\n"+
             shader.fragmentShader.replace("#include <opaque_fragment>",`
               vec3 glow=vec3(.084,.064,.055);
@@ -188,14 +209,29 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
       group.add(mesh);
     }
     function place(a,cut,dx,dz){
-      group.visible=true;group.position.set(a.x,a.base,a.z);group.rotation.y=a.yaw;group.scale.set(a.k,a.sy,a.k);
-      for(let j=0;j<lights.length;j++){
-        const data=a.layout.lights[j];
-        if(!data){tones[j].set(0);continue;}
-        const [x,y,z,tone,power,r]=data;
-        lights[j].set(x,y,z,1/(r*r));tones[j].set(tone).multiplyScalar(power*.68);
+      group.visible=true;
+      if(placed!==a){
+        placed=a;
+        group.position.set(a.x,a.base,a.z);group.rotation.y=a.yaw;group.scale.set(a.k,a.sy,a.k);
+        group.updateMatrix();worldToRoom.copy(group.matrix).invert();
+        a.fitRoom?.(T,a,parts);
+        // Keep the furniture in the same units as the skinned player even
+        // when the wall kit has been stretched to fit a particular lot.
+        if(a.layout.fittings)for(const {mesh} of parts){
+          const point=a.layout.fittings[mesh.name];
+          if(!point)continue;
+          mesh.position.set(point[0],a.spec.floor,point[1]);
+          const rug=a.harbor&&mesh.name.endsWith("_Rug")?1.52:1;
+          mesh.scale.set(rug/a.k,1/a.sy,rug/a.k);
+        }
+        for(let j=0;j<lights.length;j++){
+          const data=a.layout.lights[j];
+          if(!data){tones[j].set(0);continue;}
+          const [x,y,z,tone,power,r]=data;
+          lights[j].set(x,y,z,1/(r*r));tones[j].set(tone).multiplyScalar(power*.68);
+        }
       }
-      const side={North:-dz,South:dz,East:dx,West:-dx};
+      side.North=-dz;side.South=dz;side.East=dx;side.West=-dx;
       for(const b of parts){
         const front=cut&&side[b.side]>.18&&!b.mesh.name.startsWith("Baseboard");
         b.mesh.visible=!front&&(!cut||!b.ceiling)&&(b.variant<0||a.variant===b.variant)&&(b.pass==null||b.pass===a.south);
@@ -216,35 +252,25 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
     const variant=abs(Math.round(a.x*5+a.z*11))%5;
     for(const {pool,part,far} of batch){
       if(far!==lod)continue;
+      if(a.harbor&&part==="Plinth_Steps"){
+        const ys=a.porchDepth/.54;
+        emit(pool,a,white,0,0,0,ys,a.spec.floor*(1-ys));continue;
+      }
       if(part.startsWith("Plinth_")){
         emit(pool,a,white,0,0,0,a.foundation??1);continue;
       }
       if(cut)continue;
       if(part.startsWith("Trim")&&Number(part[4])!==a.variant)continue;
       if(part.startsWith("RoofB_")&&a.id%3!==0)continue;
-      if(a.harbor){
-        if(part==="Roof_Dormer"){
-          if(variant!==1&&variant!==2)emit(pool,a,white);
-          if(variant%2===0)emit(pool,a,white,-3.76);
-          continue;
-        }
-        if(part==="Wall_WindowBox"){
-          if(variant%2===0)emit(pool,a,white);
-          if(variant!==2)emit(pool,a,white,4.28);
-          continue;
-        }
-        if(part==="Wall_Ivy"){
-          if(variant%2||variant===4)emit(pool,a,white,variant===4?0:6.16);
-          continue;
-        }
-      }
-      const col=a.harbor?(part.endsWith("_Paint")?tint.copy(paint[variant]).multiplyScalar(2.25):white):
-        part.startsWith("Roof")?colours[variant]:white;
+      const col=part.startsWith("Roof")||a.harbor&&part==="House"?colours[variant]:white;
       if(part.startsWith("Door")&&a.spec.lift){
         emit(pool,a,col,0,0,0,1-.9*angle,(a.spec.lift+.9*a.spec.floor)*angle);
       }else if(part.startsWith("Door")){
         const sign=part[4]==="L"?1:-1,rx=a.door-sign*a.spec.jamb,rz=a.spec.hinge;
         const turn=sign*(a.spec.single?1.62:Math.PI*.5)*angle;
+        // At shoulder height an open inward leaf lies right across the
+        // camera arm when circling a small entrance.
+        if(a.harbor&&a===peelLeaf)continue;
         emit(pool,a,col,rx*(1-cos(turn))-rz*sin(turn),rz*(1-cos(turn))+rx*sin(turn),turn);
       }else emit(pool,a,col);
     }
@@ -254,7 +280,7 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
   // In a cutaway the camera may sit behind the next roof. Test the
   // visitor's room against that facade, not a radius around the visitor.
   // On the street and at eye level all neighbouring walls remain solid.
-  let onDoor=null,peel=null,peelFront=false,turn=0;
+  let onDoor=null,peel=null,peelLeaf=null,peelFront=false,turn=0;
   let alongX=0,alongZ=0,slope=0;
   function hidesProp(a){
     if(!peel)return false;
@@ -272,7 +298,8 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
     for(const a of homes.near(p.x,p.z)){
       const d=hypot(a.x-p.x,a.z-p.z);
       if(d<10&&location(a))work.add(location(a));
-      if(d<7.2)work.add(furniture(a));
+      if(!furniture(a))continue;
+      if(d<7.2||a.hall&&d<20||a.region==="guild"&&d<hypot(a.spec.u,a.spec.d)+3.2)work.add(furniture(a));
     }
     return Promise.all(Array.from(work,read));
   }
@@ -282,11 +309,15 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
     shown.clear();hiddenByRoom.clear();hiddenSpires.clear();
     let open=atlas?null:active,angle=open?1:0;
     for(const item of sources.values())item.nearest=Infinity;
+    // The port has its own thatched silhouette all the way to the horizon.
+    // Use it on the atlas too, so zooming never swaps back to a gabled villa.
+    if(!available(area.port.building)&&homes.list.some(a=>a.harbor&&(atlas||inView(a.x,a.z))))read(area.port.building);
     if(!atlas&&!s.reach?.active&&!s.court?.inside)for(const a of homes.list){
       const d2=(p.x-a.x)**2+(p.z-a.z)**2;
-      if(d2>(area[a.region].radius??16)**2)continue;
+      const warm=a.hall?28:16;
+      if(d2>(area[a.region].radius??warm)**2)continue;
       if(!available(location(a)))read(location(a));
-      if(d2<16**2&&!available(furniture(a)))read(furniture(a));
+      if(d2<warm**2&&!available(furniture(a)))read(furniture(a));
       const shell=sources.get(location(a)),room=sources.get(furniture(a));
       if(shell?.detail)shell.nearest=min(shell.nearest,d2/16**2);
       if(room?.detail&&room!==shell){
@@ -294,7 +325,7 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
         const door=(x*a.c-z*a.s-a.door*a.k)**2+(x*a.s+z*a.c-a.spec.d*a.k)**2;
         room.nearest=min(room.nearest,active===a?0:door/6**2);
       }
-      if(active||d2>10**2||!ready(a))continue;
+      if(active||d2>10**2&&a.region!=="guild"||!ready(a))continue;
       const w=homes.opening(a,p);
       if(w>angle){open=a;angle=w;}
     }
@@ -313,6 +344,12 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
       abs(inside.u-active.door)<active.spec.jamb-.06;
     const cut=!atlas&&!!active&&(abs(inside.u)>active.spec.iw||abs(inside.v)>active.spec.id&&!inReveal||
       eye.y>active.y+(active.spec.height-.06)*active.sy);
+    peelLeaf=null;
+    if(active?.harbor&&inside&&!cut&&inside.v>active.spec.hinge-active.spec.jamb*2-.12){
+      const u=active.door-active.spec.jamb;
+      const actor=homes.local(active,p.x,p.z);
+      if(abs(inside.u-u)<.24||(inside.u-u)*(actor.u-u)<0)peelLeaf=active;
+    }
     onDoor=open;turn=angle;peel=cut?active:null;
     peelFront=cut&&cs*active.c+sn*active.s>.18;
     if(cut){
@@ -332,21 +369,24 @@ function createCoastHomesView(T,scene,homes,sight,detail,redraw){
     for(const room of interiors){
       room.group.visible=false;
       if(open&&room.id===furniture(open)&&(room.type==null||room.type===open.type)&&ready(open))
-        room.place(open,cut,sn*open.c-cs*open.s,cs*open.c+sn*open.s);
+        room.place(open,cut,sn*open.c-cs*open.s,cs*open.c+sn*open.s,p);
     }
     planes.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     for(const set of frontages){
       for(const {pool} of set.batch)pool.count=0;
       for(const a of set.rows){
         const d2=(p.x-a.x)**2+(p.z-a.z)**2;
-        if(atlas&&(a.region!=="plorant"||!s.localAtlas||s.localZone!=="plorant"))continue;
-        if(a.region!=="plorant"&&d2>(area[a.region].radius-1)**2)continue;
-        if(!inView(a.x,a.z))continue;
+        if(!a.harbor){
+          if(atlas&&(a.region!=="plorant"||!s.localAtlas||s.localZone!=="plorant"))continue;
+          if(a.region!=="plorant"&&d2>(area[a.region].radius-1)**2)continue;
+          if(!inView(a.x,a.z))continue;
+        }
         shown.add(a);
         if(hiddenByRoom.has(a))continue;
         sphere.center.set(a.x,a.y+3.8,a.z);sphere.radius=5*a.k+5.5;
         if(!planes.intersectsSphere(sphere))continue;
-        const lod=set.far&&(atlas||d2>(full?18:11.5)**2);
+        const limit=a.harbor?(full?26:17):(full?18:11.5);
+        const lod=set.far&&(atlas||d2>limit**2||a.harbor&&!inView(a.x,a.z));
         draw(a,set.batch,lod,!atlas&&cut&&active===a,open===a?angle:0);
       }
       for(const {pool} of set.batch){

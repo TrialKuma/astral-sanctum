@@ -1,0 +1,150 @@
+/* Map tools share the brass edge and ink of the existing chart. */
+#chart-coordinates,#coordinate-dialog{
+  --pin:#ff966c;--paper:#fff1c8;--hairline:#bcab7f63;
+  color:var(--paper);font:500 14px/1.4 var(--book);
+}
+#chart-coordinates{
+  --safe-bottom:max(12px,env(safe-area-inset-bottom));
+  position:absolute;z-index:6;
+  bottom:var(--safe-bottom);right:var(--chart-right);
+  width:min(325px,calc(100% - var(--chart-left) - var(--chart-right)));
+  display:grid;gap:6px;pointer-events:none;
+}
+#coordinate-strip,#coordinate-search,#coordinate-choice,#coordinate-dialog{
+  background:var(--chart-face,linear-gradient(150deg,#193f46,#0b242e));
+  border:1px solid #c3a56c;border-radius:7px;
+  box-shadow:0 3px 13px #10243069,inset 0 0 0 3px #0c252d59;
+  pointer-events:auto;
+}
+#chart-coordinates button,#coordinate-dialog button{
+  font:600 14px/1.17 var(--book);letter-spacing:.02em;
+  background:none;border:0;box-shadow:none;color:inherit;
+  display:inline-flex;align-items:center;justify-content:center;
+  gap:6px;min-height:43px;min-width:41px;padding:0 10px;
+  border-radius:5px;touch-action:manipulation;white-space:nowrap;
+}
+#chart-coordinates button:is(:hover,:focus-visible),#coordinate-dialog button:hover{background:#46747c7d}
+#chart-coordinates button:focus-visible,#coordinate-dialog button:focus-visible{
+  outline:2px solid #95f2df;outline-offset:-3px;
+}
+#coordinate-strip{display:flex;min-width:0;align-items:center}
+#coordinate-strip svg{
+  fill:none;flex:none;width:18px;height:18px;stroke:currentColor;
+  stroke-linecap:round;stroke-linejoin:round;stroke-width:1.65;
+}
+#chart-coordinates #coordinate-copy{
+  flex:1;min-width:0;color:#fff8db;gap:6px;
+  font:600 14px/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  letter-spacing:0;
+}
+#coordinate-copy b{font:italic 700 14px/1.1 Georgia,serif;color:#8de0cf}
+#coordinate-copy b:nth-of-type(2){margin-left:7px}
+#coordinate-copy svg{width:16px;height:16px;color:#aecac5;margin-left:3px}
+#coordinate-strip button+button{border-left:1px solid var(--hairline);border-radius:0 5px 5px 0}
+#coordinate-strip #coordinate-find[aria-expanded=true]{color:#91efda;background:#39756c80}
+#coordinate-strip #coordinate-mine{color:var(--pin)}
+#coordinate-mine svg{fill:#fc9b7666}
+#coordinate-choice{
+  padding:4px 3px 4px 12px;display:flex;align-items:center;gap:3px;
+}
+#coordinate-choice>div{flex:1;min-width:0}
+#coordinate-choice :is(strong,small){display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#coordinate-choice strong{font-weight:600;letter-spacing:.025em}
+#coordinate-choice small{margin-top:1px;font-size:12px;color:#bbddd4;font-variant-numeric:tabular-nums}
+#coordinate-choice #coordinate-dismiss,#coordinate-search #coordinate-cancel{
+  min-width:36px;padding:0;font:400 24px/1 system-ui;color:#c1d3ce;
+}
+#coordinate-choice #coordinate-confirm,#coordinate-search #coordinate-go,#coordinate-dialog button:last-child{
+  background:linear-gradient(#f5dfad,#deb677);color:#102f36;
+  box-shadow:0 1px 3px #051a27aa;min-height:38px;
+}
+#coordinate-choice #coordinate-clear{color:#ffb69e;border:1px solid #ff9d7370;min-height:38px}
+#coordinate-choice #coordinate-confirm:hover,#coordinate-search #coordinate-go:hover{background:#ffebbc}
+#coordinate-search{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;gap:5px;padding:0 10px 10px;
+}
+#coordinate-search label{font-weight:600;letter-spacing:.07em}
+#coordinate-search #coordinate-cancel{justify-self:end;min-height:36px;margin-right:-6px}
+#coordinate-input,#coordinate-text{
+  min-width:0;width:100%;color:#fcf3d6;background:#051d27d1;
+  font:16px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  border:1px solid #94b5b575;border-radius:4px;outline:none;
+  padding:8px 9px;user-select:text;-webkit-user-select:text;touch-action:auto;
+}
+#coordinate-input:focus,#coordinate-text:focus{border-color:#8fe4cf;box-shadow:0 0 0 1px #8fe4cf33}
+#coordinate-input[aria-invalid=true]{border-color:var(--pin)}
+#coordinate-input::placeholder{font-size:13px;color:#a0bcbf}
+#coordinate-feedback{grid-column:1/-1;color:#ffc2a1;font-size:13px}
+#coordinate-feedback:empty{display:none}
+#coordinate-dialog{width:min(375px,calc(100vw - 28px));padding:20px;max-height:94dvh;overscroll-behavior:contain}
+#coordinate-dialog::backdrop{background:#001321a6}
+#coordinate-dialog strong{font-size:19px}
+#coordinate-dialog p{margin:7px 0 12px;color:#c1dbd6}
+#coordinate-text{resize:none}
+#coordinate-dialog form{display:flex;gap:10px;justify-content:flex-end;margin-top:15px}
+#coordinate-dialog button{min-width:76px}
+#coordinate-message,#coordinate-hover{
+  position:absolute;z-index:11;pointer-events:none;white-space:pre;
+  background:#0a232fed;color:#fff3d2;border:1px solid #dfc8919c;border-radius:5px;
+  box-shadow:0 2px 8px #04212f47;padding:6px 10px;font-size:13px;
+}
+#coordinate-message{top:clamp(68px,16%,138px);left:50%;transform:translateX(-50%);max-width:94%;text-align:center;white-space:normal}
+#coordinate-hover{font:600 12px/1.3 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#coordinate-target,#coordinate-marker{
+  pointer-events:none;position:absolute;z-index:4;width:0;height:0;
+}
+#coordinate-target::before,#coordinate-target::after{
+  position:absolute;content:"";border-radius:50%;transform:translate(-50%,-50%);
+  background:#fff1c8;box-shadow:0 0 0 2px #142d37,0 1px 5px #002131;
+  width:5px;height:5px;
+}
+#coordinate-target::before{width:19px;height:19px;background:none;border:1.7px solid #fff1c8}
+#coordinate-target.around::before{width:44px;height:44px;border-style:dashed}
+#coordinate-target.around::after{display:none}
+#coordinate-marker svg{
+  width:30px;height:39px;transform-origin:6px 36px;
+  position:absolute;left:-6px;top:calc(-36px + var(--offset,0px));overflow:visible;
+  fill:#fff1c8;stroke:#132c40;stroke-width:1.8px;stroke-linejoin:round;
+  filter:drop-shadow(0 1px 2px #0725319c);
+}
+#coordinate-marker .flag{fill:#ff966c;stroke-width:2.4px}
+#coordinate-marker.turn{--flip:-1}
+#coordinate-marker.below{--flip-y:-1}
+#coordinate-marker svg{transform:scale(var(--flip,1),var(--flip-y,1))}
+#sea:has(#chart-menu:not([hidden])) #chart-coordinates{visibility:hidden}
+@container sea (width < 768px){
+  #chart-coordinates{bottom:calc(var(--safe-bottom) + 54px)}
+}
+@container sea (width < 565px){
+  #chart-coordinates{left:50%;right:auto;transform:translateX(-50%)}
+  #coordinate-message{top:124px}
+  #coordinate-search,#coordinate-choice{max-width:100%}
+}
+@container sea (width < 365px){
+  .atlas #sea .scale-mark{bottom:max(13px,env(safe-area-inset-bottom))}
+  #coordinate-strip #coordinate-find span{display:none}
+  #coordinate-strip #coordinate-copy{gap:4px;font-size:13px;padding-inline:6px}
+}
+@container sea (width < 305px){
+  #coordinate-strip #coordinate-copy svg{display:none}
+  #coordinate-strip button{padding-inline:5px;min-width:35px}
+  #coordinate-strip #coordinate-copy{font-size:12px}
+  #coordinate-choice #coordinate-confirm,#coordinate-choice #coordinate-clear{font-size:12px;padding-inline:5px}
+  #coordinate-choice #coordinate-dismiss{min-width:28px}
+  #coordinate-choice small{font-size:10px}
+}
+@container sea (width < 250px){
+  #coordinate-strip #coordinate-copy{display:grid;grid-template-columns:auto auto;gap:1px 6px}
+  #coordinate-copy b:nth-of-type(2){margin:0}
+  .atlas #sea .scale-mark{display:none}
+}
+@container sea (height < 455px) and (width >= 520px) and (width < 768px){
+  .atlas #sea #chart-controls{left:calc(var(--chart-left) + 96px);transform:none}
+  #chart-coordinates{bottom:var(--safe-bottom);left:auto;right:var(--chart-right);transform:none;width:min(310px,calc(100% - 263px))}
+  #coordinate-strip #coordinate-find span{display:none}
+}
+@container sea (height < 350px){
+  #chart-coordinates:has(#coordinate-search:not([hidden])) #coordinate-strip{display:none}
+}
+#chart-coordinates.typing #coordinate-strip{display:none}

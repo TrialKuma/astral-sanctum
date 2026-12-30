@@ -66,6 +66,85 @@ function makeFieldPitch(){
   };
 }
 
+// Keep the actual weapon radius independent of when we reveal it. Nearby
+// patrols, event mobs and sentries count. Harvest nodes have HP too.
+function showsAttackRing(game,m,range,showing){
+  if(m.dead||m.site.resource)return false;
+  const p=game.state.player,notice=Math.max(8,range+3)+(showing?1.5:0);
+  return (m.x-p.x)**2+(m.z-p.z)**2<=notice*notice&&game.available(m)&&game.inSight(m);
+}
+
+// The roof may still be on screen with the foot of a building outside it.
+function seesFieldLandmark(clip,sphere,o,r,h){
+  sphere.center.copy(o.position);sphere.center.y+=h*.5;
+  sphere.radius=Math.hypot(r,h*.5);
+  return clip.intersectsSphere(sphere);
+}
+
+// Only the feet need the fitted stair mesh. Paving, navigation and the
+// surveyed ground continue to use the original field triangles.
+function makeHarborFooting(surfaceAt,props,treads){
+  if(!treads)return surfaceAt;
+  const towers=[];
+  let left=Infinity,right=-Infinity,back=Infinity,front=-Infinity;
+  for(const p of props){
+    if(p.zone!=="port"||p.model!=="tideLight")continue;
+    const {x,y,z,yaw,scale}=p,{half,steps,radius,deck}=treads(scale);
+    const toe=steps[steps.length-1].front,reach=Math.hypot(half,toe)*scale;
+    left=Math.min(left,x-reach);right=Math.max(right,x+reach);
+    back=Math.min(back,z-reach);front=Math.max(front,z+reach);
+    towers.push({x,y,z,scale,c:Math.cos(yaw)/scale,s:Math.sin(yaw)/scale,
+      half,steps,toe,r2:(radius*scale)**2,deck:y+deck*scale,reach2:reach*reach});
+  }
+  if(!towers.length)return surfaceAt;
+  const ease=t=>t>=1?1:t*t*(3-2*t);
+  return (x,z)=>{
+    const ground=surfaceAt(x,z);
+    if(x<left||x>right||z<back||z>front)return ground;
+    for(const a of towers){
+      const dx=x-a.x,dz=z-a.z,d2=dx*dx+dz*dz;
+      if(d2>a.reach2)continue;
+      if(d2<a.r2)return Math.max(ground,a.deck);
+      const u=Math.abs(dx*a.c-dz*a.s),v=dx*a.s+dz*a.c;
+      if(u>=a.half||v<=0||v>=a.toe)continue;
+      for(let j=0;j<a.steps.length;j++){
+        const step=a.steps[j];
+        if(v>step.front)continue;
+        // Ease down just past the riser and inside the outer edges. The
+        // centre of every tread stays level, even when stopped mid-flight.
+        let h=step.top;
+        if(j){
+          const above=a.steps[j-1];
+          h+=(above.top-h)*(1-ease((v-above.front)*a.scale/.08));
+        }
+        // The route from the quay grazes a corner of the bottom slab.
+        const edge=ease((a.half-u)*a.scale/.10)*ease((a.toe-v)*a.scale/.10);
+        return ground+Math.max(0,a.y+h*a.scale-ground)*edge;
+      }
+    }
+    return ground;
+  };
+}
+
+// From the shipyard the houses face us across the inlet. Choose small
+// accessories once on ascent, using the fixed dock so panning never
+// toggles a dormer. Restore only the parts that were visible on arrival.
+function simplifyShipyardView(landmarks,dock){
+  const hidden=[];
+  for(const {o,house,prop} of landmarks){
+    if(!house&&!prop)continue;
+    const range=Math.hypot(o.position.x-dock.x,o.position.z-dock.z);
+    if(range<70)continue;
+    o.traverse(part=>{
+      if(!part.visible)return;
+      const small=/^(chartHouse_(WindowBox|Ivy)|sailShop_(Fish_boxes|Tackle|Willow_creels))$/.test(part.name);
+      if(!small&&!(range>=100&&part.name==="chartHouse_Dormer"))return;
+      part.visible=false;hidden.push(part);
+    });
+  }
+  return ()=>{for(const part of hidden)part.visible=true;};
+}
+
 // Only interrupt an opaque surface where it lies in front of the projected
 // body. A shared screen pattern gives overlapping planks, panes and leaves
 // the same coverage as a single surface. The rest still writes real depth,
@@ -73,7 +152,7 @@ function makeFieldPitch(){
 function makeCoastSight(T,gl){
   const samples=gl.getParameter(gl.SAMPLES);
   const hero={value:new T.Vector4(0,0,0,0)},mark={value:new T.Vector4(0,0,0,0)},cache=new WeakMap();
-  const profile={value:new T.Vector4()},point=new T.Vector3();
+  const profile={value:new T.Vector4()},roof={value:0},point=new T.Vector3();
   let subject,head;
   function locate(point,camera,x,y,z,radius){
     point.set(x,y,z,1).applyMatrix4(camera.matrixWorldInverse);
@@ -81,8 +160,10 @@ function makeCoastSight(T,gl){
   }
   // Project boots and the live head onto the same plane. The window follows
   // a lean or roll without extending past the character's crown.
-  function update(camera,actor,enemy,floor){
+  function update(camera,actor,enemy,floor,covered=false,dt=0,snap=false){
     hero.value.w=mark.value.w=0;
+    if(!actor||snap)roof.value=actor&&covered?1:0;
+    else roof.value=T.MathUtils.damp(roof.value,+covered,covered?28:13,dt);
     if(!actor)return;
     if(subject!==actor){
       subject=actor;
@@ -91,7 +172,7 @@ function makeCoastSight(T,gl){
     const p=actor.position,c=hero.value;
     locate(c,camera,p.x,p.y+1.24,p.z,1);
     // The walking camera already stops on the player's side of a wall.
-    if(c.z> -4.5){c.w=0;return;}
+    if(c.z> -4.5){c.w=roof.value=0;return;}
     point.set(p.x,p.y+.21,p.z).applyMatrix4(camera.matrixWorldInverse);
     const x=point.x*c.z/point.z-c.x,y=point.y*c.z/point.z-c.y;
     if(head)head.getWorldPosition(point);
@@ -108,8 +189,9 @@ function makeCoastSight(T,gl){
     material.alphaToCoverage=samples>=4&&!material.transparent&&!material.alphaTest;
     return material;
   }
-  function shade(shader,{target=false,skip="",test="true",amount=.65}={}){
+  function shade(shader,{target=false,skip="",test="true",amount=1}={}){
     shader.uniforms.coastPlayer=hero;shader.uniforms.coastProfile=profile;
+    shader.uniforms.coastRoof=roof;
     if(target)shader.uniforms.coastEnemy=mark;
     const eye="varying vec3 coastEye;\n";
     shader.vertexShader=eye+shader.vertexShader.replace("#include <project_vertex>",`
@@ -119,6 +201,7 @@ function makeCoastSight(T,gl){
     `);
     shader.fragmentShader=eye+`
       uniform vec4 coastPlayer,coastProfile;
+      uniform float coastRoof;
       ${target?"uniform vec4 coastEnemy;":""}
       float coastCover(vec4 centre, bool player){
         if(centre.w<=0.||coastEye.z>=0.)return 0.;
@@ -128,27 +211,31 @@ function makeCoastSight(T,gl){
         float ahead=delta.z-dot(delta,viewMatrix[1].xyz)*viewMatrix[1].z;
         if(ahead<=.025)return 0.;
         vec2 offset=(coastEye.xy*(centre.z/coastEye.z)-centre.xy)/centre.w;
-        if(any(greaterThan(abs(offset),vec2(1.7,2.))))return 0.;
+        if(any(greaterThan(abs(offset),vec2(1.7,2.6))))return 0.;
         float depth=smoothstep(.025,.31,ahead);
         if(!player)return depth*(1.-smoothstep(.48,.91,length(offset*vec2(1.,.78))));
         vec2 base=offset-coastProfile.xy,axis=coastProfile.zw;
         float t=clamp(dot(base,axis)/max(.01,dot(axis,axis)),0.,1.);
-        float width=.37+.16*smoothstep(.02,.22,t)-.27*smoothstep(.68,.98,t);
-        float edge=length(base-t*axis)-width;
-        float foot=mix(.76,1.,smoothstep(.015,.25,t));
-        return depth*foot*(1.-smoothstep(-.16,.21,edge));
+        // Clear every overlapping rail, pane and lamp in front of the
+        // runner. Keep some ground visible below the boots, leave room for
+        // the hands and weapon, and taper the opening above the shoulders.
+        float crown=smoothstep(.64,.98,t);
+        float core=.79+.21*smoothstep(.015,.20,t)-.38*crown;
+        float rim=length((base-t*axis)*vec2(1.,1.+.38*crown))-core;
+        return depth*(1.-smoothstep(0.,.43+.14*coastRoof,rim));
       }
     `+shader.fragmentShader.replace("#include <clipping_planes_fragment>",`
       #include <clipping_planes_fragment>
       float cover=0.;
       if(${test}){
-        cover=${amount}*coastCover(coastPlayer,true);
+        cover=${amount===1?"":`mix(${amount},1.,coastRoof)*`}coastCover(coastPlayer,true);
         ${target?"cover=max(cover,.51*coastCover(coastEnemy,false));":""}
+        if(cover>=.999)discard;
         if(cover>0.){
           float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
           #ifdef ALPHA_TO_COVERAGE
             // Soften the bands between four-sample coverage levels.
-            cover=clamp(cover+.23*(grain-.5),0.,.74);
+            cover=clamp(cover+.22*(grain-.5),0.,1.);
           #else
             if(grain<cover)discard;
           #endif
@@ -169,6 +256,14 @@ function makeCoastSight(T,gl){
       copy.customProgramCacheKey=()=>source.customProgramCacheKey()+"-coast-cover";
       copy.onBeforeCompile=(shader,renderer)=>{
         source.onBeforeCompile.call(copy,shader,renderer);
+        // With MSAA the pixel centre can fall outside a distant sliver of
+        // roof or sail. Sample its colour inside the covered part so that
+        // extrapolated dark flecks do not show through the fog.
+        if(samples>1&&copy.vertexColors){
+          const centroid=chunk=>chunk.replaceAll("varying ","centroid varying ");
+          shader.vertexShader=shader.vertexShader.replace("#include <color_pars_vertex>",centroid(T.ShaderChunk.color_pars_vertex));
+          shader.fragmentShader=shader.fragmentShader.replace("#include <color_pars_fragment>",centroid(T.ShaderChunk.color_pars_fragment));
+        }
         shade(shader,{target:true});
       };
       cache.set(source,copy);
@@ -181,6 +276,56 @@ function makeCoastSight(T,gl){
     });
   }
   return {update,shade,protect,prepare};
+}
+
+// Framing a district sets a scale, not a fence. Keep the centre in world
+// metres so dragging onto a smaller island never changes the scale mid-drag.
+function makeAtlasViewport(coast){
+  const bounds=coast.bounds,slope=390/Math.hypot(390,261);
+  let frame=bounds,x=(bounds.minX+bounds.maxX)/2,z=(bounds.minZ+bounds.maxZ)/2,scale=1;
+  function zoom(delta,id,near){
+    if(delta)return scale=Math.min(6,Math.max(1,scale*Math.exp(delta)));
+    const island=coast.byId.get(id);
+    frame=bounds;scale=1;
+    if(island){
+      const {x,z,rx,rz}=island;
+      frame={minX:x-rx*1.1,maxX:x+rx*1.1,minZ:z-rz*1.1,maxZ:z+rz*1.1};
+      for(const b of coast.uplands?.coastBoxes||[])if(b.id===id){
+        frame.minX=Math.min(frame.minX,b.x);frame.maxX=Math.max(frame.maxX,b.X);
+        frame.minZ=Math.min(frame.minZ,b.z);frame.maxZ=Math.max(frame.maxZ,b.Z);
+      }
+      for(const shore of coast.reaches?.plots||[]){
+        if(shore.campus||shore.home.id!==id)continue;
+        for(const k of ["minX","minZ"])frame[k]=Math.min(frame[k],shore.bounds[k]);
+        for(const k of ["maxX","maxZ"])frame[k]=Math.max(frame[k],shore.bounds[k]);
+      }
+      if(near)scale=Math.min(2,Math.max(1.25,rx/150));
+    }
+    x=near&&island?island.x:(frame.minX+frame.maxX)/2;
+    z=near&&island?island.z:(frame.minZ+frame.maxZ)/2;
+    return scale;
+  }
+  function center(X,Z){
+    x=Math.max(bounds.minX,Math.min(bounds.maxX,X));
+    z=Math.max(bounds.minZ,Math.min(bounds.maxZ,Z));
+  }
+  function drag(dx,dy,metres){
+    center(x-dx*metres,z-dy*metres/slope);
+    // Keep the last legend in open water. A short buffer inside the coast
+    // and either side of a bridge midpoint avoids toggling at the waterline.
+    const shore=coast.reaches?.at(x,z);
+    if(shore)return shore.home.id;
+    const land=coast.land(x,z);
+    if(land){
+      const d=Math.min(4,land.rz*.1);
+      if(coast.land(x-d,z)===land&&coast.land(x+d,z)===land&&
+         coast.land(x,z-d)===land&&coast.land(x,z+d)===land)return land.id;
+    }
+    const deck=coast.deck(x,z)||coast.uplands?.at(x,z);
+    if(deck&&Math.abs(deck.t-.5)>.08)return deck.t<.5?deck.b.from:deck.b.to;
+  }
+  const height=aspect=>Math.max((frame.maxZ-frame.minZ)*slope+19,(frame.maxX-frame.minX+18)/aspect)/scale;
+  return {zoom,drag,center,height,slope,get scale(){return scale;},get x(){return x;},get z(){return z;}};
 }
 
 async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,assets,spawnPoint){
@@ -200,6 +345,7 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   let camera=playCamera;
   scene.background=new T.Color("#275762");
   const groundCamera=createGroundCamera(T,scene);
+  let restoreShipyard;
   const hemi=new T.HemisphereLight("#eaf6ff","#96b2a9",1.53);scene.add(hemi);
   const sun=new T.DirectionalLight("#ffebd0",2.43);
   sun.castShadow=true;const shadowResolution=library.detail==="light"?1024:2048;sun.shadow.mapSize.set(shadowResolution,shadowResolution);sun.shadow.bias=-.00035;sun.shadow.normalBias=.07;
@@ -261,27 +407,28 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
         "diffuseColor.rgb=vColor.rgb*(.405+diffuseColor.g*1.428);");
   };
   if(autumn&&!region)AutumnCoast.paint(T,portGrass,portPath);
-  const surfaces={ground,trail,structure:stone,timber,water,foam};
+  const surfaces={ground,trail,structure:stone,timber,water,foam,pond:water};
   function mesh(part){
     const geo=new T.BufferGeometry();
     geo.setAttribute("position",new T.BufferAttribute(part.vertices,3));
     geo.setAttribute("color",new T.BufferAttribute(part.colors,3));
     if(part.indices)geo.setIndex(new T.BufferAttribute(part.indices,1));
     if(part.uvs)geo.setAttribute("uv",new T.BufferAttribute(part.uvs,2));
+    if(part.kind==="ground")geo.setAttribute("poolBank",new T.BufferAttribute(part.bank||new Uint8Array(part.vertices.length/3),1,true));
     geo.setAttribute("normal",new T.BufferAttribute(part.normals,3));
     const [x,y,z,r]=part.sphere;
     geo.boundingSphere=new T.Sphere(new T.Vector3(x,y,z),r);
     const port=part.zone==="port";
-    const surface=port&&part.kind==="ground"?portGrass:port&&part.kind==="trail"?portPath:surfaces[part.kind];
+    const surface=part.shoal&&shoal?shoal:port&&part.kind==="ground"?portGrass:port&&part.kind==="trail"?portPath:surfaces[part.kind];
     const o=new T.Mesh(geo,surface);o.name=part.name;
     o.castShadow=part.kind==="structure"||part.kind==="timber";o.receiveShadow=["ground","trail","structure","timber"].includes(part.kind);
-    return port&&["trail","ground"].includes(part.kind)?terrainTiles(T,o):o;
+    return part.upland||port&&["trail","ground"].includes(part.kind)?terrainTiles(T,o):o;
   }
   const tiles=new Map(),landmarks=[],guides=[];
   // Materials and the GPU can be prepared while the chart worker is
   // building its terrain. The sampling callback runs only during play.
-  let court,visitHall,dwelling;
-  const surfaceAt=(x,z)=>visitHall?.surface(x,z)??court?.surface(x,z)??dwelling?.surface(x,z)??terrainAt(x,z);
+  let court,visitHall,dwelling,arch,archCamera;
+  const surfaceAt=(x,z)=>arch?.surface(x,z)??visitHall?.surface(x,z)??court?.surface(x,z)??dwelling?.surface(x,z)??terrainAt(x,z);
   const drawTrail=createCoastGuideTrail(T,scene,surfaceAt);
   let trailPlan=null;
   const matCache=new Map();
@@ -339,17 +486,27 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     renderer.getContext().flush();
   }
   const landscape=await sceneryReady;
-  const terrainAt=region?Coast.floor:makePortSurface(landscape.groups);
-  if(autumn&&!region)CoastFinish.surfaces(T,[portGrass,portPath,ground,trail],landscape,water,foam,tideClock);
-  const flora=autumn&&!region?CoastFinish.flora(T,scene,landscape,tideClock):null;
-  const contacts=autumn?CoastFinish.contacts(T,scene,surfaceAt):null;
-  const season=autumn&&!region ? AutumnCoast.plant(T,scene,landscape,surfaceAt) : null;
+  const meshGround=region?Coast.floor:makePortSurface(landscape.groups);
+  const terrainAt=region||!Coast.saltSurface?meshGround:(x,z)=>Coast.saltSurface(x,z,meshGround(x,z));
+  const footingAt=autumn&&!region?makeHarborFooting(surfaceAt,landscape.props,window.HarborStreet?.treads):surfaceAt;
+  if(autumn&&!region)surfaces.pond=CoastFinish.surfaces(T,[portGrass,portPath,ground,trail],landscape,water,foam,tideClock,waveStrength);
+  const fieldWind=globalThis.CoastFieldWind?.create(T);
+  const flora=autumn&&!region?CoastFinish.flora(T,scene,landscape,tideClock,fieldWind):null;
+  const contacts=autumn?CoastFinish.contacts(T,scene,footingAt):null;
+  const season=autumn&&!region ? AutumnCoast.plant(T,scene,landscape,surfaceAt,fieldWind) : null;
   const quay=autumn&&!region&&window.HarborStreet?.ground(T,scene,landscape,surfaceAt);
   const pass=region?null:globalThis.CoastStoryView?.passage(T,scene,library.guild);
   const sight=makeCoastSight(T,renderer.getContext());
+  const tideSeals=region?null:globalThis.createRouteGates?.(T,scene,Coast,library.detail);
   const homes=Coast.homes&&createCoastHomesView(T,scene,Coast.homes,sight,library.detail,()=>{dirty=true;});
   const silhouette=homes&&createHomeSilhouette(T,scene);
-  const city=region?null:window.GrandeCity?.build(T,scene,library,sight);
+  let dirty=true,lastTextures=0;
+  const shoal=autumn&&!region&&window.HarborGravel&&window.createHarborCauseway?.(T,portPath,()=>{dirty=true;});
+  const hills=world?.get?.("lusgate");
+  const shoreGrove=hills&&globalThis.LusgateShoreGrove?.create(T,scene,hills,Coast,library,sight,()=>{dirty=true;});
+  const pasture=hills&&globalThis.LusgatePasture?.create(T,scene,hills,library.detail==="light",()=>{dirty=true;});
+  const cloth=globalThis.LusgateCloth?.create(T),windSample={};
+  const city=region?null:window.GrandeCity?.build(T,scene,library,sight,shoal,fieldWind);
   const cityClip=new T.Frustum(),cityMatrix=new T.Matrix4(),cityBounds=new T.Box3();
   const cityOrigin=new T.Matrix4().makeTranslation(Grande.guildX,0,0);
   // Buildings are instanced by material, so Three cannot reject the houses
@@ -368,9 +525,9 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   const curtain=region?null:window.GrandeCity?.curtain(T,scene,surfaceAt);
   const waterCamera=makeCurtainCamera();
   const people=region?null:window.GrandePeople?.build(T,scene,surfaceAt);
-  let dirty=true,lastTextures=0;
   const venue=library.meridian;
   const halls=Coast.reaches&&createReachScene(T,scene,library,()=>{dirty=true;});
+  const showWayposts=world&&globalThis.createWaypostScenery?.(T,scene,library,surfaceAt,sight,()=>{dirty=true;});
   const showSupplies=globalThis.createSupplyArt&&globalThis.GrandeSupplies&&createSupplyView(T,scene,surfaceAt,library.detail==="light",GrandeSupplies);
   const shrines=window.createWaypointArt?.({T,scene,renderer,camera:playCamera,surfaceAt,sight,detail:library.detail,origin:spawnPoint,onReady:()=>{dirty=true;}});
   const pinLayer=document.getElementById("beacon-pins");
@@ -456,13 +613,20 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     renderer.getContext().flush();
   }
   await assets;
-  let runner=library.runner,playDeath=runner&&makeDeathMotion(runner.actor,surfaceAt);
+  const heroScales=new WeakMap();
+  let runner=library.runner,playDeath=runner&&makeDeathMotion(runner.actor,footingAt);
   const expedition=region?.mount?.({T,scene,sun,hemi,detail:library.detail,renderer,sight});
   venue?.mount(scene,()=>{dirty=true;});
-  const stream=world&&streamWorld({T,scene,sun,hemi,renderer,library,sight,redraw:()=>{dirty=true;}});
+  const stream=world&&streamWorld({T,scene,sun,hemi,renderer,library,sight,causeway:shoal,
+    shoreBatches:()=>({tiles,materializeTile,harborRocks}),
+    prepareMob:(i,site)=>creatures[i]??=spawn(site),redraw:()=>{dirty=true;}});
   const portCover={nets:[2.6,2.6],logpile:[1.8,1.55],cargo:[1.45,1.65],minecart:[1.5,1.8]};
+  const harborRocks=autumn&&library.guild&&window.createHarborRocks?.(T,library,sight,()=>{dirty=true;});
+  const harborWorks=autumn&&runner?window.createHarborWorks?.(T,library,sight,()=>{dirty=true;}):null;
+  const saltWorks=window.createSaltWorks?.(library);
   function attachIslands(){
     for(const p of landscape.props){
+      if(shoreGrove?.take(p))continue;
       const cover=runner&&p.zone==="port"&&portCover[p.key];
       if(silhouettes[p.key]||cover){
         const o=library.figure(p.model||p.key);o.position.set(p.x,p.y,p.z);o.rotation.y=p.yaw;o.scale.setScalar(p.scale);
@@ -472,12 +636,15 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
         const house=p.model==="chartHouse"&&Coast.homes?.room(p.x,p.z);
         const width=r*p.scale,height=h*o.scale.y;
         const prop=p.zone==="port"&&!house?{x:p.x,z:p.z,base:p.y,w:width,d:width,h:height,c:1,s:0}:null;
-        landmarks.push({o,r:width,h:height,house,prop});scene.add(o);continue;
+        const workshop=p.zone==="port"&&harborWorks?.includes(p.key)?p.key:null;
+        landmarks.push({o,r:width,h:height,house,prop,workshop});scene.add(o);continue;
       }
       const tx=Math.floor(p.x/22),tz=Math.floor(p.z/22),closeOnly=p.detail||p.key in distant,id=[tx,tz,closeOnly].join(",");
       if(!tiles.has(id))tiles.set(id,{x:(tx+.5)*22,z:(tz+.5)*22,closeOnly,items:new Map(),group:null});
       const {items}=tiles.get(id);
-      if(!items.has(p.key))items.set(p.key,[]);items.get(p.key).push(p);
+      const key=harborRocks&&p.key==="crag"?"harborRock":
+        harborWorks&&p.key==="crystal"?"harborOre":p.key;
+      if(!items.has(key))items.set(key,[]);items.get(key).push(p);
     }
     landscape.props.length=0;
     timber.map=library.brushwork;timber.needsUpdate=true;
@@ -488,8 +655,11 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     tile.group=new T.Group();
     for(const [key,list] of tile.items){
       const variant=(autumn||list[0].zone==="port")&&({pine:"shoreFir",grove:"shoreOak"})[key];
-      const group=library.instances(variant||key,list);
+      const group=key==="harborRock"?harborRocks.instances(list):
+        key==="harborOre"?harborWorks.ore(list):library.instances(variant||key,list);
+      if(key==="saltpan")saltWorks?.dress(group,list);
       if(key==="pine"||key==="grove"||portCover[key])sight.protect(group);
+      fieldWind?.island(group,key);
       if(autumn && variant)for(const batch of group.children){
         list.forEach((p,i)=>{
           const t=Math.abs(Math.sin(p.x*61.15+p.z*13.3));
@@ -512,6 +682,7 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     islandsPending=true;
     library.preloadIslands().then(()=>{
       attachIslands();islandsReady=true;dirty=true;
+      scene.dispatchEvent({type:"atlas-terrain"});
     }).catch(err=>{console.error(err);islandsPending=false;});
   }
   const pilot=runner?new T.Group():library.figure("pilot");pilot.scale.setScalar(1.12);scene.add(pilot);
@@ -531,6 +702,13 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     return site.isBoss&&!(site.id==="chime"&&site.kind==="bellcrab")?site.type:site.kind;
   }
   function spawn(site){
+    if(site.wild){
+      // Only the coastal rig reads this coat selector. Combat, routes and
+      // the journal keep the original Lusgate site and encounter id.
+      const o=site.coastRig?fauna.spawn({...site,wild:false,home:site.coastRig}):WildFauna.spawn(T,site);
+      o.traverse(useRigBounds);
+      return o;
+    }
     const area=world?.get(site.home)||region;
     if(area){
       const o=area.spawn(T,site);
@@ -665,11 +843,13 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
         gl_FragColor=vec4(mix(vec3(.03,.28,.3),vec3(.77,1.,.97),core),.32*core+.115*haze);
       }`
   });
-  const reach=new T.Mesh(band,lineMat);reach.frustumCulled=false;reach.renderOrder=1;scene.add(reach);
+  const attackRing=new T.Mesh(band,lineMat);
+  attackRing.frustumCulled=false;attackRing.renderOrder=1;
+  attackRing.name="普攻射程";attackRing.visible=false;scene.add(attackRing);
   const lastCircle={};
-  function drawReach(p,r,pixel,hidden){
-    reach.visible=!hidden;
-    if(hidden||lastCircle.x===p.x&&lastCircle.z===p.z&&lastCircle.r===r&&Math.abs(lastCircle.pixel-pixel)<.0001)return;
+  function drawReach(p,r,pixel,visible){
+    attackRing.visible=visible;
+    if(!visible||lastCircle.x===p.x&&lastCircle.z===p.z&&lastCircle.r===r&&Math.abs(lastCircle.pixel-pixel)<.0001)return;
     Object.assign(lastCircle,{x:p.x,z:p.z,r,pixel});
     const half=4.6*pixel;
     for(let j=0;j<=slices;j++){
@@ -679,46 +859,93 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     }
     rim.needsUpdate=true;
   }
-  // Inlaid compass at camp. Follow the masonry and only illuminate it on healing.
-  const span=Coast.spring.radius*2.06;
-  const bloom={value:0};
-  const roses=Object.entries(Coast.warps).map(([zone,[cx,cz]])=>{
-  const roseGeo=new T.PlaneGeometry(span,span,16,16).rotateX(-Math.PI/2);
-  const posAttr=roseGeo.attributes.position;
-  for(let j=0;j<posAttr.count;j++){
-    const x=cx+posAttr.getX(j),z=cz+posAttr.getZ(j);
-    posAttr.setXYZ(j,x,surfaceAt(x,z)+(zone==="port"?.14:.065),z);
-  }
-  const rose=new T.Mesh(roseGeo,new T.ShaderMaterial({
-    transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{phase:bloom},
+  // A shared enamel inlay follows the terrain. The compass stays in world
+  // space while its medical cross stays upright when the camera orbits.
+  const springInk={phase:{value:0},healing:{value:0},bearing:{value:new T.Vector2()}};
+  const springMaterial=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms:springInk,
     vertexShader:`varying vec2 v;
-      void main(){v=(uv-.5)*2.06;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec2 v;uniform float phase;
+      void main(){v=(uv-.5)*2.1;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 v;
+      uniform float phase,healing;
+      uniform vec2 bearing;
+      const vec3 jade=vec3(.015,.24,.21),mint=vec3(.37,1.,.76),gold=vec3(1.,.85,.50);
+      float ink(float d,float w){return 1.-smoothstep(-w,w,d);}
       void main(){
-        float r=length(v),a=atan(v.y,v.x);
-        float axis=abs(sin(4.*a));
-        float rays=(1.-smoothstep(.05,.59,axis*r))*(1.-smoothstep(.56,.94,r));
-        float light=exp(-pow(abs(r-1.12*phase)*5.,2.));
-        float rim=1.-smoothstep(.012,.054,abs(r-.984));
-        float ticks=(1.-smoothstep(.09,.22,abs(sin(32.*a))))*smoothstep(.80,.94,r);
-        float k=light*(.24+.8*rays)+(.7*rim+ticks)*smoothstep(.30,.58,phase);
-        gl_FragColor=vec4(mix(vec3(.15,1.,.52),vec3(.37,1.,.68),r),
-          k*(1.-smoothstep(.63,1.,phase))*(1.-smoothstep(.995,1.025,r)));
+        float r=length(v),aa=max(.004,.70*fwidth(r));
+        if(r>1.04)discard;
+        float breath=.5+.5*sin(phase*2.);
+        float wave=healing*(1.-smoothstep(.0,.18,abs(r-.26-.96*fract(phase*.80))));
+        vec3 col=mix(vec3(.02,.72,.46),mint,.16*breath+.68*wave);
+        float opacity=(.17+.13*healing+.34*wave)*(1.-smoothstep(.85,1.,r));
+
+        // A scalloped gold fillet, eight inset gems and a luminous outer edge.
+        float a=atan(v.y,v.x+.00001),axis=abs(sin(a*4.));
+        float rim=abs(r-.91),gem=abs(r-.90)+.31*axis;
+        float needle=ink(abs(r-.55)+.69*axis-.284,aa);
+        col=mix(col,mix(mint,gold,.5+.4*cos(a*4.)),needle);
+        opacity=max(opacity,(.40+.24*wave)*needle);
+        float band=ink(min(rim-.078,gem-.132),aa);
+        col=mix(col,jade,.83*band);
+        opacity=max(opacity,.79*band);
+        float trim=ink(abs(r-.853+.062*axis)-.009,aa);
+        float lip=ink(abs(r-.964)-.013,aa);
+        float facets=ink(gem-.102,aa);
+        col=mix(col,gold,max(trim,facets));
+        col=mix(col,jade,ink(gem-.077,aa));
+        col=mix(col,mint,max(lip*(1.-facets),ink(gem-.052,aa)));
+        opacity=max(opacity,max(.96*facets,max(.91*trim,lip)));
+        col+=mint*(.20+.15*breath+.24*healing)*(1.-smoothstep(.0,.08,abs(r-.964)));
+
+        // Leave the stonework readable between the seal and its border.
+        vec2 q=abs(vec2(dot(v,bearing),dot(v,vec2(-bearing.y,bearing.x))*.69));
+        float crossD=max(min(q.x,q.y)-.087,max(q.x,q.y)-.244);
+        float seal=ink(r-.468,aa);
+        col=mix(col,mix(jade,vec3(.0,.64,.43),.68*(1.-smoothstep(.0,.46,r))+.16*healing),seal);
+        opacity=max(opacity,.89*seal);
+        col=mix(col,gold,ink(abs(r-.435)-.011,aa));
+        col+=mint*(.22+.13*breath+.15*healing)*(1.-smoothstep(.0,.12,crossD));
+        col=mix(col,vec3(.58,1.,.80),ink(crossD,aa));
+        col=mix(col,vec3(.95,1.,.88),ink(crossD+.018,aa));
+        opacity=max(opacity,ink(crossD,aa));
+        gl_FragColor=vec4(col,opacity);
       }`
-  }));
-  rose.renderOrder=2;scene.add(rose);return {rose,cx,cz};
+  });
+  const roses=Object.entries(Coast.warps).map(([zone,[cx,cz]])=>{
+    const span=Coast.spring.radius*2.1;
+    const geo=new T.PlaneGeometry(span,span,16,16).rotateX(-Math.PI/2);
+    const pos=geo.attributes.position;
+    // Outside the port, island routes (+.13) and camp stones (+.19)
+    // sit above the sampled walk mesh. Leave the other floors flush.
+    const raised=["reed","salt","sail","tide","wood","bell","kiln","star"].includes(zone);
+    const lift=raised?.235:.065;
+    for(let j=0;j<pos.count;j++){
+      const x=cx+pos.getX(j),z=cz+pos.getZ(j);
+      pos.setXYZ(j,x,surfaceAt(x,z)+lift,z);
+    }
+    const rose=new T.Mesh(geo,springMaterial);
+    rose.visible=false;rose.renderOrder=2;scene.add(rose);return {rose,zone,cx,cz};
   });
   spellView.bind(runner?.actor);
   const deathMotions=new Map([[runner,playDeath]]);
+  function bindRunner(next){
+    if(deathMotions.has(next))return;
+    next.actor.traverse(useRigBounds);
+    if(autumn)next.actor.traverse(bindRunnerShadow);
+    spellView.prepareRunner?.(next.actor);
+    deathMotions.set(next,makeDeathMotion(next.actor,footingAt));
+  }
+  const standby=createCoastRunnerPrep({T,renderer,scene,camera:playCamera,platform,cloth,detail:library.detail,
+    bind:bindRunner,isActive:model=>model===runner});
   function switchRunner(next){
     if(next===runner)return;
+    // In first person there is no visible successor to release a previous
+    // close-up. Drop that selection once here, not on each doorway crossing.
+    if(eyeView||!runner.actor.visible)globalThis.CoastDelivery?.focus?.(null,0);
+    cloth?.deactivate();
     runner.actor.removeFromParent();
     runner=next;
-    if(!deathMotions.has(next)){
-      next.actor.traverse(useRigBounds);
-      if(autumn)next.actor.traverse(bindRunnerShadow);
-      deathMotions.set(next,makeDeathMotion(next.actor,surfaceAt));
-    }
+    bindRunner(next);
     playDeath=deathMotions.get(next);
     scene.add(next.actor);
     spellView.bind(next.actor);
@@ -760,7 +987,7 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   const focus=new T.Vector3(),desired=new T.Vector3(),tmp=new T.Vector3();
   const faceNormal=new T.Vector3(0,0,1),slope=new T.Vector3();
   function groundMark(o,x,z,lift){
-    const y=court?.surface(x,z)??dwelling?.surface(x,z),ground=y===undefined?Coast.floor:surfaceAt;
+    const y=arch?.surface(x,z)??court?.surface(x,z)??dwelling?.surface(x,z),ground=y===undefined?Coast.floor:surfaceAt;
     const dx=ground(x-.5,z)-ground(x+.5,z),dz=ground(x,z-.5)-ground(x,z+.5);
     slope.set(T.MathUtils.clamp(dx,-.75,.75),1,T.MathUtils.clamp(dz,-.75,.75)).normalize();
     o.position.set(x,(y??Coast.floor(x,z))+lift,z);o.quaternion.setFromUnitVectors(faceNormal,slope);
@@ -851,6 +1078,16 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   mapLabels.after(position);
   const textFx=new Map();
   const mapPoints=document.getElementById("map-points");
+  const scaleMark=document.querySelector(".scale-mark");
+  const chartTools=document.querySelectorAll("#atlas,#depart,#chart-controls,#chart-close,.map-north,.scale-mark,#chart-coordinates");
+  function chartObstacles(){
+    const origin=canvas.getBoundingClientRect(),areas=[];
+    for(const tool of chartTools){
+      const r=tool.getBoundingClientRect();
+      if(r.width&&r.height)areas.push({x:r.x-origin.x+r.width/2,y:r.y-origin.y+r.height/2,w:r.width/2+5,h:r.height/2+5});
+    }
+    return areas;
+  }
   const routeLine=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:"#fff0a9",transparent:true,opacity:.75}));
   scene.add(routeLine);let lastRoute=null;
   const mapRoutes=Coast.bridges.map(b=>{
@@ -869,6 +1106,7 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   let fieldWidth=42,nearHeight=bookView?7.2:visit==="meridian-robe"?7.6:12.2,
     zoomTarget=scenic?76:bookView||visit==="meridian-robe"?nearHeight:autumn?42:nearHeight,zoom=zoomTarget,wideLimit=42;
   function zoomRun(delta){
+    if(archCamera)return archCamera.magnify(delta);
     if(venue?.magnify(delta))return zoomTarget<=21;
     if(pitch.walking){
       if(delta){pitch.adjust(-delta*1.8);return true;}
@@ -880,17 +1118,24 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     if(zoomTarget<=21)nearHeight=zoomTarget;
     return zoomTarget<=21;
   }
-  let chartScale=1,panX=0,panZ=0,worldPerPixel=1;
-  const chartSlope=390/Math.hypot(390,261);
-  function zoomChart(delta){
-    if(delta===0){chartScale=1;panX=panZ=0;}
-    else chartScale=T.MathUtils.clamp(chartScale*Math.exp(delta),1,6);
+  const chart=makeAtlasViewport(Coast),chartSlope=chart.slope;
+  let worldPerPixel=1;
+  function zoomChart(delta,id,near){
     dirty=true;
-    return chartScale;
+    return chart.zoom(delta,id,near);
   }
   function dragChart(dx,dy){
-    panX-=dx*worldPerPixel;panZ-=dy*worldPerPixel/chartSlope;
     dirty=true;
+    return chart.drag(dx,dy,worldPerPixel);
+  }
+  // The oblique atlas collapses every ray to z - y * rise. Pick and
+  // centre on the same plane, independent of the camera in the playfield.
+  const chartRise=652.5/975;
+  function chartPlane(clientX,clientY){
+    const box=canvas.getBoundingClientRect();
+    if(!box.width||!box.height||camera!==mapCamera)return;
+    tmp.set(2*(clientX-box.left)/box.width-1,1-2*(clientY-box.top)/box.height,0).unproject(mapCamera);
+    return {x:tmp.x,z:tmp.z-chartRise*tmp.y,rise:chartRise};
   }
   const placeNames={
     port:[["南港",14,121],["西湾风场",-119,62],["东湾古礁",142,5],["北崖钟台",5,-125],["水幕观测台",...Grande.watch],["旧矿道",-98,-62]],
@@ -899,9 +1144,14 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   if(region)placeNames[region.id]=region.places||[];
   if(venue)placeNames.guild.push(["悬潮天衡院",MeridianCourt.x,MeridianCourt.z]);
   for(const r of world?.regions.values()||[])placeNames[r.id]=r.places||[];
+  for(const i of Coast.islands){
+    const camp=Coast.warps[i.id];
+    if(camp&&!placeNames[i.id])placeNames[i.id]=[[i.name+"营地",camp[0]-i.x,camp[1]-i.z]];
+  }
   for(const b of Coast.reaches?.plots||[]){
     const {x,z}=b.campus?b.landing:b;
-    placeNames[b.id]=[[b.name,x-b.home.x,z-b.home.z],...(placeNames[b.id]||[])];
+    const id=b.home.id;
+    placeNames[id]=[[b.name,x-b.home.x,z-b.home.z],...(placeNames[id]||[]).filter(([name])=>name!==b.name)];
   }
   const captions=document.getElementById("districts");
   const districts=Array.from({length:Math.max(...Object.values(placeNames).map(a=>a.length))},()=>{
@@ -915,6 +1165,10 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   let shoulder=0,eyeView=false;
   function orbit(delta,p,lift=0){
     if(!Number.isFinite(delta)||!Number.isFinite(lift)||(!delta&&!lift))return;
+    if(archCamera){
+      yaw=archCamera.turn(delta,lift);cs=Math.cos(yaw);sn=Math.sin(yaw);
+      dirty=true;return;
+    }
     if(venue?.turn(delta))return;
     if(lift&&reveal>.001)manualCourt=true;
     pitch.adjust(lift);
@@ -951,6 +1205,12 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   }
   let shakeEnabled=true;
   const streetClip=new T.Frustum(),streetSphere=new T.Sphere();
+  // The northern shore already holds its 32 m patches and harbour
+  // instances. Include the patch diagonal and the height of the quay.
+  function seesNorthShore(x,z){
+    streetSphere.center.set(x,8,z);streetSphere.radius=26;
+    return streetClip.intersectsSphere(streetSphere);
+  }
   // When the eye is low, the back edge of the view can reach several
   // streets ahead. A symmetric box of that length also contains everything
   // behind the runner. Measure how far an object is outside the real planes.
@@ -965,7 +1225,9 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
   // facing of the baked mesh, with room for idle motion at the screen edge.
   function seesCreature(frustum,mob,floor,key){
     const size=mob.site.size,limits=hideBounds?.[key];
-    const r=(limits?limits[0]+.27:3)*size,h=(limits?limits[1]+.42:6)*size*.5;
+    const forms=limits&&(key==="crab"||key==="brute")?globalThis.GrandeSeaForms:null;
+    const rise=forms?.shellRise?.(mob.site)||0;
+    const r=(limits?limits[0]+.27:3)*size,h=(limits?limits[1]+rise+.42:6)*size*.5;
     const y=floor+h-size*.15;
     for(const plane of frustum.planes){
       const n=plane.normal;
@@ -993,6 +1255,11 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     // pass one frame late and stalls the first input on its material.
     const supplyInRange=(x,z)=>Math.abs(x-focus.x)<halfWidth+21&&Math.abs(z-focus.z)<halfDepth+24;
     const work=[shrines?.opening(s,zone,seen),showSupplies?.opening(game,zone,supplyInRange)];
+    if(harborRocks&&Coast.layout[zone]?.scatter?.some(p=>p.key==="crag"&&seen(p.x,p.z,2*p.scale)))
+      work.push(harborRocks.opening());
+    if(harborWorks&&zone==="port"&&Coast.layout.port.landmarks.some(p=>
+      (harborWorks.includes(p.key)||p.key==="crystal")&&seen(p.x,p.z,4*p.scale)))
+      work.push(harborWorks.opening());
     const local=p.x-Grande.guildX;
     if(Math.abs(local)<Grande.plan.rx+halfWidth+32&&Math.abs(p.z)<Grande.plan.rz+halfDepth+32){
       work.push(library.guild.prepare(GrandeCity.modelsNear(local,p.z,halfWidth,halfDepth)),
@@ -1000,13 +1267,20 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     }
     for(const mob of s.mobs){
       const site=mob.site;
+      if(site.wild){
+        if(!mob.dead&&game.canTravel(site.home)&&seen(mob.x,mob.z,3*site.size))work.push(WildEncounters.warm(site,true));
+        continue;
+      }
       if(site.resource||site.regionSite||!seen(mob.x,mob.z,3*site.size)||!game.available(mob))continue;
       const key=skinKey(site);
       if(seesCreature(frustum,mob,surfaceAt(mob.x,mob.z),key))work.push(TideFauna.warm(key,true));
     }
     return Promise.all(work);
   }
-  return {resize:size,worldPoint,zoomRun,zoomChart,dragChart,switchRunner,loadRunner:library.loadRunner,get runner(){return runner;},
+  return {resize:size,worldPoint,zoomRun,zoomChart,dragChart,chartPlane,
+    centerChart({x,y,z,mapY}){chart.center(x,z-chartRise*(mapY??y??0));dirty=true;},
+    refreshChart(){dirty=true;},
+    switchRunner,loadRunner:library.loadRunner,prepareRunner:standby.prepareRunner,get runner(){return runner;},
     // Use the actual play camera, including landscape, interiors and water
     // curtains. No gameplay tick or throwaway render before the first frame.
     async opening(game){
@@ -1020,8 +1294,8 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       await Promise.all([arrive,doors]);
     },
     facilityLabel:venue?.label,useFacility:venue?.use,exitFacility:venue?.close,
-    get closeUp(){return pitch.walking||zoomTarget<=21;},
-    waiting:p=>stream?.blocked(p)||halls?.waiting(p,visitHall)||!!venue?.waiting(p),
+    get closeUp(){return archCamera?.closeUp??(pitch.walking||zoomTarget<=21);},
+    waiting:p=>stream?.blocked(p)||halls?.waiting(p,visitHall)||(venue?.waiting(p)?"正在载入悬潮天衡院…":""),
     setShake(enabled){shakeEnabled=enabled;},
     orbit,get yaw(){return yaw;},get shoulder(){return shoulder;},groundVector,moveVector,groundScale:()=>groundRatio,
     setTrail(plan){trailPlan=plan;},
@@ -1042,26 +1316,39 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     court=s.court;
     visitHall=s.reach;
     dwelling=s.dwelling;
+    arch=s.arch?.active?s.arch:null;
+    if(archCamera&&archCamera.world!==arch?.world){
+      if(!s.arch?.onPass(p.x,p.z))yaw=archCamera.returnYaw;
+      cs=Math.cos(yaw);sn=Math.sin(yaw);
+      archCamera=null;
+    }
+    if(arch&&!archCamera)archCamera=createArchCamera(arch.world,yaw);
+    const archView=arch&&!atlas?archCamera.pose(p,arch.eyeFloor,aspect,dt):null;
+    if(archView){yaw=archView.yaw;cs=Math.cos(yaw);sn=Math.sin(yaw);}
     const house=!atlas&&dwelling?.current;
     const area=world?.at(p)||region;
-    if(!islandsReady&&(p.x>Grande.guildX+Grande.plan.rx+3&&p.z> -128||atlas&&(!s.localAtlas||!area&&s.localZone!=="guild")))visitIslands();
+    if(!islandsReady&&(arch||s.arch?.onPass(p.x,p.z)||Coast.uplands?.near(p.x,p.z,92)||p.x>Grande.guildX+Grande.plan.rx+3&&p.z> -128||atlas))visitIslands();
     const useRunner=!!runner,hero=useRunner?runner.actor:pilot;
     pilot.visible=!useRunner;
     if(runner)runner.actor.visible=useRunner&&!atlas;
     const local=atlas && s.localAtlas, port=Coast.byId.get(s.localZone||"port");
-    const chart=local?{minX:port.x-port.rx*1.1,maxX:port.x+port.rx*1.1,minZ:port.z-port.rz*1.1,maxZ:port.z+port.rz*1.1}:Coast.bounds;
-    const shore=local&&Coast.reaches?.byId.get(port.id);
-    if(shore&&!shore.campus){
-      for(const k of ["minX","minZ"])chart[k]=Math.min(chart[k],shore.bounds[k]);
-      for(const k of ["maxX","maxZ"])chart[k]=Math.max(chart[k],shore.bounds[k]);
-    }
     const tall=aspect<1;
     const inCity=!area&&Math.abs(p.x-Grande.guildX)<Grande.plan.rx+5;
-    wideLimit=inCity?78:42;
+    // Change the visible ground span continuously, including at the edge
+    // of the old guild rectangle. Use the previous frame's streamed
+    // approach only when still on the same road (a warp can change it).
+    const approachId=!area&&stream?.approach?.id;
+    const incoming=approachId&&Coast.uplands?.approach(p.x,p.z)?.b.to===approachId?
+      world.get(approachId):null;
+    const nearing=area||incoming,fadeIn=area?1:incoming?stream.approach.blend:0;
+    const guildFraming=(1-T.MathUtils.smoothstep(Math.abs(p.x-Grande.guildX),Grande.plan.rx-17,Grande.plan.rx+27))*(1-fadeIn);
+    wideLimit=42+36*guildFraming;
     zoomTarget=Math.min(zoomTarget,wideLimit);
-    fieldWidth=tall?(area?.portraitWidth??Grande.plan.portraitWidth):inCity?43:38;
+    const portrait=Grande.plan.portraitWidth;
+    fieldWidth=tall?T.MathUtils.lerp(portrait,nearing?.portraitWidth??portrait,fadeIn):38+5*guildFraming;
     zoom+=(zoomTarget-zoom)*(1-Math.exp(-dt*11));
-    const wideHeight=Math.max(tall ? (area?.portraitMinHeight??0) : (area?.landscapeMinHeight??20),fieldWidth/aspect);
+    const limit=tall?(nearing?.portraitMinHeight??0)*fadeIn:T.MathUtils.lerp(20,nearing?.landscapeMinHeight??20,fadeIn);
+    const wideHeight=Math.max(limit,fieldWidth/aspect);
     // A drag and its release keep the player's framing, even in V close-up.
     const close=useRunner&&!atlas?1-T.MathUtils.smoothstep(zoom,12,30):0;
     const minWidth=tall?T.MathUtils.lerp(8.8,16,T.MathUtils.smoothstep(zoom,7.2,21)):7.2;
@@ -1074,7 +1361,8 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     const indoor=house?1:(insideBar||hallView&&(court?.inside||visitHall?.inside)?1:0)*T.MathUtils.smoothstep(zoom,19,36);
     roomBlend=lastMode===atlas?T.MathUtils.damp(roomBlend,indoor,8,dt):indoor;
     if(Math.abs(roomBlend-indoor)<.002)roomBlend=indoor;
-    const roomHeight=house?Math.min(freeHeight,Math.max(8.2,9.4/aspect)):
+    const roomHeight=house?.hall?Math.min(freeHeight,Math.max(13.8,Math.min(22,24/aspect))):
+      house?Math.min(freeHeight,Math.max(8.2,9.4/aspect)):
       hallView?(tall?Math.min(13/aspect,freeHeight):Math.max(12.8,22/aspect)):
       tall?Math.min(16/aspect,freeHeight):Math.max(12.3,21.5/aspect);
     // Keep the player's zoom separate from the one view of the complete
@@ -1090,14 +1378,9 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     const overlook=atlas?0:reveal*(1-roomBlend);
     const normalHeight=T.MathUtils.lerp(freeHeight,roomHeight,roomBlend);
     const vistaHeight=facadeHeight??(tall?T.MathUtils.clamp(65/aspect,111,120):107);
-    const cameraHeight=atlas?Math.max((chart.maxZ-chart.minZ)*chartSlope+19,(chart.maxX-chart.minX+18)/aspect)/chartScale:
+    const cameraHeight=atlas?chart.height(aspect):
       normalHeight*Math.pow(Math.max(1,vistaHeight/normalHeight),overlook);
-    if(atlas){
-      worldPerPixel=cameraHeight/height;
-      const maxX=Math.max(0,(chart.maxX-chart.minX-cameraHeight*aspect*.84)/2);
-      const maxZ=Math.max(0,(chart.maxZ-chart.minZ-cameraHeight*.84/chartSlope)/2);
-      panX=T.MathUtils.clamp(panX,-maxX,maxX);panZ=T.MathUtils.clamp(panZ,-maxZ,maxZ);
-    }
+    if(atlas)worldPerPixel=cameraHeight/height;
     // Frame an equal span at the focus plane. Actual perspective lets roofs
     // recede in play, while the surveyed map keeps a constant metre scale.
     camera=atlas?mapCamera:playCamera;
@@ -1107,12 +1390,12 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     if(homes){
       const street=!atlas&&!house&&!hallView&&!insideBar&&!overlook&&
         (area?.id==="plorant"||game.zone()==="port"||inCity);
-      tilt=homes.clearance(street?p:null,street?surfaceAt(p.x,p.z):0,sn,cs,tilt,pitch.approach,dt,lastMode!==atlas);
+      tilt=homes.clearance(street?p:null,street?surfaceAt(p.x,p.z):0,sn,cs,tilt,pitch.approach,dt,lastMode!==atlas,T.MathUtils.degToRad(basePitch));
     }
     const fov=T.MathUtils.lerp(tall?20:17,23,close);
     let tangent=Math.tan(T.MathUtils.degToRad(fov*.5));
     let distance=cameraHeight*.5/tangent;
-    const streetLead=T.MathUtils.lerp((tall?normalHeight*.095+1.15:inCity?5.2-3.2*close:2)+pullback*.35,
+    const streetLead=T.MathUtils.lerp((tall?normalHeight*.095+1.15:2+guildFraming*3.2*(1-close))+pullback*.35,
       1.6,roomBlend*(hallView?1:0));
     const lead=atlas?0:T.MathUtils.lerp(streetLead,cameraHeight*.16,overlook);
     if(atlas){
@@ -1124,17 +1407,17 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       distance=Math.max(distance,minEye);
       camera.aspect=aspect;
     }
-    desired.set(atlas?(chart.minX+chart.maxX)/2+panX:p.x-lead*sn,
-      atlas?0:(visitHall?.surface(p.x,p.z)??court?.surface(p.x,p.z)??dwelling?.surface(p.x,p.z)??Coast.floor(p.x,p.z))+1.14*close,atlas?(chart.minZ+chart.maxZ)/2+panZ:p.z-lead*cs);
+    desired.set(atlas?chart.x:p.x-lead*sn,
+      atlas?0:(arch?.surface(p.x,p.z)??visitHall?.surface(p.x,p.z)??court?.surface(p.x,p.z)??dwelling?.surface(p.x,p.z)??Coast.floor(p.x,p.z))+1.14*close,atlas?chart.z:p.z-lead*cs);
     if(house){
-      desired.x=T.MathUtils.lerp(desired.x,T.MathUtils.lerp(house.x,p.x,.46),roomBlend);
-      desired.z=T.MathUtils.lerp(desired.z,T.MathUtils.lerp(house.z,p.z,.46),roomBlend);
+      const follow=house.hall?.74:.46;
+      desired.x=T.MathUtils.lerp(desired.x,T.MathUtils.lerp(house.x,p.x,follow),roomBlend);
+      desired.z=T.MathUtils.lerp(desired.z,T.MathUtils.lerp(house.z,p.z,follow),roomBlend);
       desired.y=T.MathUtils.lerp(desired.y,house.y+1.14,roomBlend);
     }
-    if(!atlas&&!inCity&&overlook)desired.y+=cameraHeight*.217*overlook;
-    if(inCity&&!atlas&&!house){
-      desired.y+=1.42*(1-close)+pullback*.18*(1-roomBlend);
-      if(overlook)desired.y+=cameraHeight*(tall?.116:.18)*overlook;
+    if(!atlas&&!house&&overlook)desired.y+=cameraHeight*T.MathUtils.lerp(.217,tall?.116:.18,guildFraming)*overlook;
+    if(guildFraming&&!atlas&&!house){
+      desired.y+=guildFraming*(1.42*(1-close)+pullback*.18*(1-roomBlend));
       if(roomBlend&&!hallView&&insideBar){
         desired.x=T.MathUtils.lerp(desired.x,Grande.guildX+40.42+(p.x-Grande.guildX-40.42)*(tall?.42:.12),roomBlend);
         desired.z=T.MathUtils.lerp(desired.z,78+(p.z-78)*.11,roomBlend);
@@ -1155,10 +1438,31 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       camera.fov=T.MathUtils.radToDeg(2*Math.atan(tangent));
     }
     const amount=atlas?0:pitch.approach;
-    const street=amount?groundCamera.pose(p,court,surfaceAt,sn,cs,aspect,{
+    const approach=archView?archCamera.approach:0;
+    const roadView=approach<1&&amount?groundCamera.pose(p,court,footingAt,sn,cs,aspect,{
       x:focus.x+sn*lead,y:focus.y+eyeHeight,z:focus.z+cs*lead,
       tilt,run:reach-lead,fov:camera.fov,passage:homes?.passage
     },amount,pitch.eyes,dt,snap,house?dwelling:visitHall,touring):null;
+    let street=archView||roadView;
+    if(archView&&approach<1){
+      // Swing the eye around the walker, interpolating angle and the
+      // projected span separately. A straight lerp of both eye and FOV
+      // produces a dolly zoom at the join, particularly on phones.
+      const mix=(a,b)=>T.MathUtils.lerp(a,b,approach);
+      const a=roadView||{x:focus.x+sn*reach,y:focus.y+eyeHeight,z:focus.z+cs*reach,tilt,fov:camera.fov};
+      const b=archView,base=surfaceAt(p.x,p.z)+1.14;
+      const frame=q=>{
+        const h=q.y-base,run=(q.x-p.x)*sn+(q.z-p.z)*cs;
+        const d=Math.hypot(h,run),ang=Math.atan2(h,run);
+        return {span:d*Math.tan(q.fov*Math.PI/360),ang,offset:(q.x-p.x)*cs-(q.z-p.z)*sn};
+      };
+      const u=frame(a),v=frame(b),ang=mix(u.ang,v.ang),side=mix(u.offset,v.offset);
+      const fov=mix(a.fov,b.fov),d=mix(u.span,v.span)/Math.tan(fov*Math.PI/360);
+      street={...b,x:p.x+sn*d*Math.cos(ang)+cs*side,z:p.z+cs*d*Math.cos(ang)-sn*side,
+        y:base+d*Math.sin(ang),fov,tilt:ang+mix(a.tilt-u.ang,b.tilt-v.ang),
+        close:mix(a.close||0,b.close),hidden:approach<.5?a.hidden:b.hidden};
+      archCamera.clipTransition?.(p,arch.eyeFloor,street);
+    }
     if(!street)groundCamera.reset();
     else{tilt=street.tilt;camera.fov=street.fov;}
     eyeView=!!street?.hidden;
@@ -1196,6 +1500,11 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       tilt=interior.tilt;
       if(interior.hidden){hero.visible=false;eyeView=true;shoulder=1;}
     }
+    const deck=touring&&groundCamera.deckView(visitHall,camera.position,p,amount,vista);
+    if(deck){
+      camera.far=deck.far;
+      camera.updateProjectionMatrix();
+    }
     camera.updateMatrixWorld();
     if(!atlas){
       const eye=camera.position,alt=eye.y-surfaceAt(p.x,p.z);
@@ -1212,49 +1521,81 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     }
     renderer.shadowMap.autoUpdate=!atlas;
     if(atlas)renderer.shadowMap.needsUpdate=true;
-    if(atlas)document.querySelector(".scale-mark i").style.width=(20*height/cameraHeight)+"px";
+    if(atlas){
+      const limit=worldPerPixel*Math.min(100,Math.max(40,width/2-137));
+      const unit=10**Math.floor(Math.log10(limit));
+      const metres=unit*(limit>=unit*5?5:limit>=unit*2?2:1);
+      scaleMark.firstElementChild.style.width=metres/worldPerPixel+"px";
+      scaleMark.lastElementChild.textContent=metres+" m";
+    }
     const lightDistance=atlas?2:1;
     sun.target.position.copy(focus);sun.position.set(focus.x-78*lightDistance,focus.y+(autumn?83:107)*lightDistance,focus.z+(autumn?21:54)*lightDistance);
     lastMode=atlas;
     const t=s.time,rangeX=halfWidth+21,rangeZ=halfDepth+24;
     const inView=(x,z)=>Math.abs(x-focus.x)<rangeX&&Math.abs(z-focus.z)<rangeZ;
+    const adapt=globalThis.CoastDelivery?.catalog,lowEye=!atlas&&delta<0;
+    if((adapt||lowEye||deck)&&!atlas)streetClip.setFromProjectionMatrix(cityMatrix.multiplyMatrices(
+      camera.projectionMatrix,camera.matrixWorldInverse));
+    const galleryView=deck&&visitHall.plot.id==="north-ebisdo"?seesNorthShore:undefined;
     tideClock.value=t;waveStrength.value=atlas?.16:1;
-    if(expedition?.update?.({game,s,p,atlas,dt,t,focus,camera,inView}))dirty=true;
+    if(fieldWind)fieldWind.time.value=atlas?0:t;
+    if(shoal?.meadowTime)shoal.meadowTime.value=atlas?0:t;
+    if(saltWorks)saltWorks.time.value=t;
+    if(expedition?.update?.({game,s,p,atlas,dt,t,focus,camera,inView,galleryView}))dirty=true;
     homes?.update(s,camera,atlas,inView,sn,cs);
-    stream?.update({game,s,p,atlas,dt,t,focus,camera,inView,homes});
+    stream?.update({game,s,p,atlas,dt,t,focus,camera,inView,homes,galleryView});
+    pasture?.update(s,camera,atlas,dt);
+    shoreGrove?.update(s,camera,atlas);
     halls?.update(s,camera,atlas,shoulder,dt,vista);
-    groundCamera.horizon(looking?null:street,area,inCity);
-    if(season)season(t,atlas,focus,inView);
-    flora?.(focus,atlas,vista?Math.min(halfWidth,41):halfWidth,vista?Math.min(halfDepth,41):halfDepth);
+    groundCamera.horizon(looking||archView?null:deck||street,area,inCity,stream?.approach,guildFraming);
+    // The chart uses horizon's clear-air fog variant, even in clear weather.
+    if(atlas)stream?.warmAtlas?.(camera);
+    if(season)season(t,atlas,focus,inView,deck?.nearby,!!(house||insideBar||hallView||arch||s.travel),p,flora?.clippings);
+    if(deck)flora?.(focus,atlas,deck.scatter,deck.scatter);
+    else flora?.(focus,atlas,vista?Math.min(halfWidth,41):halfWidth,vista?Math.min(halfDepth,41):halfDepth);
     if(quay)quay.visible=!atlas;
     chartScenery.visible=atlas;
-    const adapt=globalThis.CoastDelivery?.catalog,lowEye=!atlas&&delta<0;
-    if((adapt||lowEye)&&!atlas)streetClip.setFromProjectionMatrix(cityMatrix.multiplyMatrices(
-      camera.projectionMatrix,camera.matrixWorldInverse));
     for(const tile of tiles.values()){
       // A tile is 22 m square. Leave space for its trees and their shadows.
       const visible=atlas?!tile.closeOnly:inView(tile.x,tile.z)&&
         (!lowEye||outsideStreet(tile.x,surfaceAt(tile.x,tile.z)+3,tile.z)<30);
       if(visible&&!tile.group)materializeTile(tile);
-      if(tile.group)tile.group.visible=visible;
+      if(tile.group)tile.group.visible=visible&&(!deck||deck.nearby(tile.x,tile.z,focus));
     }
     for(const o of guides)o.visible=!atlas&&inView(o.position.x,o.position.z);
+    if(deck&&visitHall.level>0&&visitHall.plot.id==="port"&&islandsReady){
+      restoreShipyard??=simplifyShipyardView(landmarks,visitHall.plot);
+    }else if(restoreShipyard){
+      restoreShipyard();restoreShipyard=null;
+    }
     const portRoom=homes&&Coast.homes.cutRoom()?.region==="port";
-    for(const {o,r,h,house,prop} of landmarks){
-      o.visible=atlas||(!(house&&homes?.replaced(house))&&inView(o.position.x,o.position.z));
+    for(const {o,r,h,house,prop,workshop} of landmarks){
+      // A lintel can shorten the arm and widen the final lens. Test the
+      // existing silhouettes in that frustum instead of the old orbit box.
+      o.visible=(atlas||deck||inView(o.position.x,o.position.z))&&!(house&&homes?.replaced(house));
       if(o.visible&&portRoom&&prop&&Coast.homes.hidesProp(prop))o.visible=false;
       if(!o.visible)continue;
-      if(adapt){
-        streetSphere.center.copy(o.position);streetSphere.center.y+=h*.5;
-        streetSphere.radius=Math.hypot(r,h*.5);
-        const visible=!atlas&&streetClip.intersectsSphere(streetSphere);
-        CoastDelivery.landmark(o,visible?projectedHeight(o,h):0);
+      if(adapt||deck){
+        const visible=!atlas&&seesFieldLandmark(streetClip,streetSphere,o,r,h);
+        if(deck&&!visible){o.visible=false;continue;}
+        if(adapt&&!workshop)CoastDelivery.landmark(o,visible?projectedHeight(o,h):0);
       }
       library.pose(o,{Windmill:t/8,Lantern:t/7,Sidereal:t/21});
+      if(workshop){
+        // A log pile still fills the screen from above. Use the projected
+        // span across the footprint as well as the height of the silhouette.
+        const z=atlas?1:-tmp.copy(o.position).applyMatrix4(camera.matrixWorldInverse).z;
+        const pixels=atlas?0:Math.max(h,2*r)*canvas.height*.5*camera.projectionMatrix.elements[5]/Math.max(.1,z);
+        harborWorks.show(o,workshop,pixels);
+      }
     }
     sockets.begin(s);
     if(useRunner){
-      hero.position.set(p.x,surfaceAt(p.x,p.z)+.012,p.z);
+      hero.position.set(p.x,footingAt(p.x,p.z)+.012,p.z);
+      if(s.arch){
+        if(!heroScales.has(hero))heroScales.set(hero,hero.scale.clone());
+        hero.scale.copy(heroScales.get(hero)).multiplyScalar(s.arch.actorScale());
+      }
       if(!atlas&&!looking&&!eyeView&&globalThis.CoastDelivery?.catalog){
         // Use a fixed standing span rather than the animated limbs. Projection
         // accounts for pitch, portrait framing, water correction and pixel ratio.
@@ -1267,15 +1608,30 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
         if(Grande.haart)sampleHaartSockets(s,runner,sockets);
         if(s.aim&&!sockets.aim.hand)sockets.aim.hand=runner.palm(s.aim.x-p.x,s.aim.z-p.z);
       }
+      const clothActive=!atlas&&!dialogue&&!preview&&hero.visible;
+      cloth?.update(hero,globalThis.LusgateWind?.actor(clothActive?s:null,hills,windSample,
+        clothActive?game.zone():undefined,insideBar),dt);
     }else{
-      hero.position.set(p.x,surfaceAt(p.x,p.z)+(p.moving ? .045*Math.abs(Math.sin(t*15)) : 0),p.z);
+      hero.position.set(p.x,footingAt(p.x,p.z)+(p.moving ? .045*Math.abs(Math.sin(t*15)) : 0),p.z);
       library.pose(hero,{Stride:p.moving&&!p.roll?t*1.55:0});
       hero.rotation.order="YXZ";hero.rotation.y=Math.atan2(p.dirX,p.dirZ);hero.rotation.x=p.roll>0?(1-p.roll/.27)*Math.PI*2:0;
     }
-    drawReach(p,game.stats().range,cameraHeight/height,atlas||!!house||!!looking||!!s.aim||s.fallenAt!=null||shoulder>.75);
-    bloom.value=.5+.10*Math.sin(s.time*3.8);
-    for(const {rose,cx,cz} of roses)rose.visible=!atlas&&Math.hypot(p.x-cx,p.z-cz)<Coast.spring.radius;
-    pass?.(game,atlas);
+    // Reuse the creature pass instead of searching the whole map again.
+    const weaponRange=game.stats().range;
+    const scanForEnemy=!atlas&&!house&&!looking&&!s.aim&&s.fallenAt==null&&shoulder<=.75&&
+      !s.reach?.isolated&&!s.court?.inside&&!s.travel&&!dialogue;
+    let showReach=false;
+    const campZone=!atlas&&!looking&&!house&&!s.reach?.isolated&&!s.court?.inside?game.zone():null;
+    springInk.phase.value=s.time;
+    springInk.bearing.value.set(cs,sn);
+    springInk.healing.value=0;
+    for(const {rose,zone,cx,cz} of roses){
+      rose.visible=zone===campZone&&inView(cx,cz);
+      if(rose.visible&&s.healedAt!=null&&Math.hypot(p.x-cx,p.z-cz)<Coast.spring.radius)
+        springInk.healing.value=1-T.MathUtils.smoothstep(s.time-s.healedAt,0,.6);
+    }
+    const gatehouse=pass?.(game,atlas);
+    tideSeals?.update(game,atlas,gatehouse,camera);
     // A still atlas can sleep once every visible countryside tile has arrived.
     const scope=looking==="scope";
     if(city&&!atlas)cityClip.setFromProjectionMatrix(cityMatrix.multiplyMatrices(
@@ -1284,6 +1640,7 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       focus,scope?venue.target:null,cityInFrame,shoulder>.95))dirty=true;
     venue?.update(s,atlas,camera,focus,halfWidth,halfDepth+lead,sn,cs,hero);
     curtain?.(s,atlas,dt);people?.(s,atlas,dt);
+    showWayposts?.(game,!atlas&&!looking,inView,islandsReady);
     showSupplies?.(game,atlas||looking?null:game.zone(),inView);
     shrines?.update(s,dt,atlas?null:game.zone(),inView);
     const prey=atlas?null:game.target();
@@ -1292,7 +1649,9 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     const active=!atlas&&!looking&&shoulder<.8;
     const covered=!!(active&&hero.visible&&useRunner&&!house&&!insideBar&&!hallView&&
       homes?.foreground(hero.position,camera.position));
-    sight.update(camera,active&&!covered?hero:null,combat?prey:null,combat?surfaceAt(prey.x,prey.z):0);
+    // Keep live shading under the eaves. Only fragments still failing the
+    // depth test (for example a solid interior) need the silhouette pass.
+    sight.update(camera,active?hero:null,combat?prey:null,combat?surfaceAt(prey.x,prey.z):0,covered,dt,snap);
     const rise=Math.tan(tilt);
     groundMark(heroRing,p.x,p.z,.26);heroRing.scale.setScalar(atlas?1.9:1.05);
     heroRing.visible=!house&&!looking&&shoulder<.75&&s.fallenAt==null&&(!useRunner||close<.5||!!s.aim||atlas);
@@ -1305,7 +1664,9 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       const main=world&&(b.world||b.to==="guild");
       line.visible=atlas&&!local&&(selected||main);
       if(!line.visible)continue;
-      line.material.opacity=selected?1:.68;
+      const locked=game.passageLock(b);
+      line.material.color.set(locked?"#eb9a76":"#ffe8a1");
+      line.material.opacity=locked?.51:selected?1:.68;
       // At phone overview scale a one-metre dash is subpixel. Keep the
       // actual road visible at every zoom without moving its endpoints.
       const step=Math.max(.65,worldPerPixel*.96);
@@ -1329,9 +1690,12 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       const pad=3*m.site.size;
       const dx=Math.abs(m.x-focus.x)-halfWidth,dz=m.z-focus.z;
       const nearBox=dx<40&&Math.abs(dz)<halfDepth+40;
+      if(scanForEnemy&&!showReach&&nearBox)showReach=showsAttackRing(game,m,weaponRange,attackRing.visible);
       const gap=lowEye&&nearBox?outsideStreet(m.x,surfaceAt(m.x,m.z)+pad*.65,m.z)-pad*1.5:-Infinity;
       if(!o&&!atlas&&nearBox&&gap<28&&!m.site.resource&&!m.site.regionSite){
-        TideFauna.warm(skinKey(m.site));
+        if(m.site.wild){
+          if(!m.dead&&game.canTravel(m.site.home)&&!WildEncounters.loaded(m.site))WildEncounters.warm(m.site);
+        }else TideFauna.warm(skinKey(m.site));
       }
       if(!o&&(atlas||gap>=18||dx>=Math.max(pad,18)||Math.abs(dz)>=halfDepth+Math.max(2*pad,18)))continue;
       const falling=m.dead&&m.fall!=null&&t-m.fall<.38;
@@ -1343,9 +1707,11 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
         const floor=surfaceAt(m.x,m.z);
         const depth=-tmp.set(m.x,floor+1,m.z).applyMatrix4(camera.matrixWorldInverse).z;
         let pixels=height*playCamera.projectionMatrix.elements[5]/(2*Math.max(1,depth));
-        if(adapt&&!survey&&!m.site.resource&&pixels*m.site.size>=37&&
+        if(adapt&&!survey&&!m.site.resource&&!m.site.wild&&pixels*m.site.size>=37&&
            !seesCreature(streetClip,m,floor,skinKey(m.site)))pixels=0;
-        if(survey)survey.updateMob(o,m,t,floor,pixels);
+        if(m.site.coastRig)fauna.update(o,m,t,floor,pixels);
+        else if(m.site.wild)WildFauna.update(o,m,t,floor,pixels,surfaceAt);
+        else if(survey)survey.updateMob(o,m,t,floor,pixels);
         else if(m.site.resource&&m.site.home==="guild"){
           const wobble=m.flash*Math.sin(52*t)*.42;
           o.rotation.z=wobble;
@@ -1370,10 +1736,11 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       queued=true;
       platform.idle(warmNext,180,24);
     }
+    drawReach(p,weaponRange,cameraHeight/height,showReach);
     contacts?.(hero,creatures,atlas);
     markEdge(!atlas&&s.aim,p);
-    spellView(s,p,prey,atlas,sockets);
-    sync(warnings,atlas?[]:s.mobs.filter(m=>m.warn&&game.available(m)),warning,(mark,m)=>{
+    spellView(s,p,prey,atlas,sockets,eyeView);
+    sync(warnings,atlas?[]:s.mobs.filter(m=>m.warn&&!m.site.wild&&game.available(m)),warning,(mark,m)=>{
       const warn=m.warn,c=warn.radius?warn:m;
       groundMark(mark,c.x,c.z,.28);
       mark.scale.setScalar(warn.radius||m.site.size*1.42);
@@ -1440,6 +1807,8 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     }
     routeLine.visible=!atlas&&s.route.length>1;
     drawTrail(!atlas&&!preview&&!dialogue&&s.running&&trailPlan?.player===p?trailPlan:null,s.time,dt);
+    const obstacles=atlas?chartObstacles():[];
+    const obscured=(x,y,w,h)=>obstacles.some(o=>Math.abs(o.x-x)<w+o.w&&Math.abs(o.y-y)<h+o.h);
     if(atlas)labels.forEach(tag=>tag.hidden=true);
     const placed=[];
     position.hidden=!local;
@@ -1449,9 +1818,10 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       position.style.setProperty("--facing",Math.atan2(p.dirX,-p.dirZ*chartSlope)+"rad");
       placed.push(pt);
     }
-    if(local)for(const {a,tag} of beaconPins){
+    if(atlas)for(const {a,tag} of beaconPins){
+      if(!local||a.home!==s.localZone){tag.hidden=true;continue;}
       const pt=pos(a.x,Coast.floor(a.x,a.z)+.15,a.z);
-      tag.hidden=a.home!==s.localZone||pt.x<0||pt.y<0||pt.x>width||pt.y>height;
+      tag.hidden=pt.x<21||pt.y<21||pt.x>width-21||pt.y>height-21||obscured(pt.x,pt.y,21,21);
       if(tag.hidden)continue;
       const lit=!!s.beacons[a.id],enabled=game.canTeleport(a.id);
       tag.classList.toggle("lit",lit);tag.setAttribute("aria-disabled",String(!enabled));
@@ -1459,7 +1829,9 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       tag.style.left=pt.x+"px";tag.style.top=pt.y+"px";
       placed.push({...pt,beacon:tag});
     }
-    if(local)CoastMapPoints.draw(mapPoints,game,pos,placed,width,height,chartScale);
+    globalThis.CoastAtlasWash?.fitPins?.(local?placed:null);
+    if(atlas)globalThis.CoastCoordinates?.project?.(pos,placed,width,height);
+    if(local)CoastMapPoints.draw(mapPoints,game,pos,placed,width,height,chart.scale);
     if(atlas&&!local)atlasOrder.forEach((i,j)=>{
       const tag=mapTag(j);
       tag.dataset.zone=i.id;
@@ -1469,7 +1841,7 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       tag.hidden=false;
       tag.classList.toggle("locked",!game.canTravel(i.id));
       tag.textContent=i.id==="guild"?"联合工会":i.name;
-      tag.setAttribute("aria-label",tag.textContent);
+      tag.setAttribute("aria-label","查看"+tag.textContent+"地区地图");
       tag.setAttribute("aria-pressed",i.id===selection);
       tag.classList.toggle("chosen",i.id===selection);
       {
@@ -1482,14 +1854,14 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
         for(const col of [0,-1,1,-2,2])for(let row=-7;row<=7;row++){
           const X=x+col*(w*2+8),Y=y+h*row;
           const score=(X-pt.x)**2+(Y-pt.y)**2;
-          if(score>=best||X<w||X>width-w||Y<(X+w>width-58?64:53)||Y>height-19||
+          if(score>=best||X<w||X>width-w||Y<19||Y>height-19||obscured(X,Y,w,15)||
              placed.some(v=>Math.abs(v.x-X)<w+v.w+5&&Math.abs(v.y-Y)<h-1))continue;
           best=score;pt.tx=X;pt.ty=Y;
         }
         if(best<Infinity){pt.x=pt.tx;pt.y=pt.ty;}
         else{tag.hidden=true;return;}
         placed.push({x:pt.x,y:pt.y,w});
-        if(tag.classList.contains("locked"))tag.setAttribute("aria-label",i.name+" · 封锁");
+        if(tag.classList.contains("locked"))tag.setAttribute("aria-label","查看"+tag.textContent+"，折跃未开放");
       }
       tag.style.left=pt.x+"px";tag.style.top=pt.y+"px";
     });
@@ -1500,7 +1872,7 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
       const pt=pos(x,Coast.floor(x,z)+4,z),w=title.length*6.5+6;
       for(const d of [0,-16,16,-31,31]){
         const y=pt.y+d;
-        if(pt.x<w||pt.x>width-w||y<53||y>height-20)continue;
+        if(pt.x<w||pt.x>width-w||y<18||y>height-20||obscured(pt.x,y,w,10))continue;
         if(placed.some(q=>Math.abs(pt.x-q.x)<w+(q.w||12)&&Math.abs(y-q.y)<23))continue;
         el.hidden=false;el.textContent=title;el.style.left=pt.x+"px";el.style.top=y+"px";
         placed.push({x:pt.x,y,w});break;
@@ -1511,7 +1883,9 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     if(atlas)renderer.render(scene,mapCamera);
     else{
       if(firstPass)linkVisible();
+      standby.beforeDraw();
       spellView.render(renderer);
+      standby.refresh(runner);
       // The first shadow redraw acquires mapped backfaces that are absent
       // from the opening draw. Keep their program alive until that pass.
       if(firstPass){

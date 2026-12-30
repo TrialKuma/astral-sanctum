@@ -70,14 +70,15 @@ function makeReachProbe(T,root,plan){
 
 // Keep the eye on the same side of the masonry as the player. A short
 // physical boom in a room avoids seeing the rafters flash past the lens.
-// Widen the lens to keep the framing and the player's chosen rotation.
+// Obstructions shorten the boom. Zoom and pitch input own the lens, so
+// looking past a door jamb doesn't stretch the scene or change its scale.
 function makeReachCamera(T){
   const {min,max,hypot,atan,atan2,tan,exp,abs}=Math;
-  const {lerp,smoothstep,degToRad,radToDeg}=T.MathUtils;
+  const {lerp,smoothstep,degToRad}=T.MathUtils;
   const origin=new T.Vector3(),dir=new T.Vector3(),up=new T.Vector3();
   const prior=new T.Vector3(),priorAxis=new T.Vector3(),probeFrom=new T.Vector3(),probeAxis=new T.Vector3();
   const rim=new T.Vector3(),edgeRay=new T.Vector3();
-  let previous,arm,climb,span,extension;
+  let previous,arm,climb,span,extension,hidden,aim;
   return function fit(slot,r,camera,p,foot,sn,cs,tilt,close,dt,snap,vista=0){
     if(!slot){previous=null;return;}
     const {site}=slot,eye=camera.position,q=r.local;
@@ -86,7 +87,7 @@ function makeReachCamera(T){
     origin.set(q.x,foot-site.base+lerp(1.26,1.76,close),q.z);
     dir.set(point.x,eye.y-site.base,point.z).sub(origin);
     const wish=dir.length();
-    if(wish<.001||close>.999&&wish<1.42){previous=null;return;}
+    if(wish<.001){previous=null;return;}
     dir.multiplyScalar(1/wish);
     const flat=hypot(dir.x,dir.z),pitch=atan2(dir.y,flat);
     const reset=snap||previous!==slot||prior.distanceToSquared(origin)>9;
@@ -111,19 +112,36 @@ function makeReachCamera(T){
       if(center>1.55&&axis.y<.5&&close<.97)center=edge(from,axis,center,-.93-.45*close);
       return center;
     }
-    let clear=clearance(origin,dir,length);
-    const minimum=min(wish,3.87)*(1-smoothstep(close,.15,.95));
+    const wall=clearance(origin,dir,length);
+    let clear=wall;
+    const minimum=min(wish,3.87)*(1-smoothstep(close,.25,.88));
     let room=minimum;
     // Looking along a wall when passing through a doorway leaves little
     // space above the player. Approach the aperture gradually, including
     // the lintel, rather than snapping to the door thickness for one step.
-    if(minimum>0)for(const door of site.plan.doors){
+    for(const door of site.plan.doors){
       const aperture=r.opens[door.id];
       if(aperture<=0||abs(q.y-door.y)>.4)continue;
       const dx=q.x-door.x,dz=q.z-door.z;
       const depth=abs(door.side?dx:dz),offset=abs(door.side?dz:dx);
       const ease=(1-smoothstep(depth,1,3.6))*(1-smoothstep(offset,door.w*.5,door.w*.5+1))*aperture;
-      const parallel=abs(door.side?dir.z:dir.x)/max(.01,flat);
+      const along=door.side?dir.z:dir.x,across=door.side?dir.x:dir.z;
+      const parallel=abs(along)/max(.01,flat);
+      // At shoulder height the arm can pass through the opening. Only
+      // ease it in on the side where it would graze the near doorpost.
+      const manual=smoothstep(close,.28,.68);
+      if(ease&&manual&&flat>.001){
+        const side=door.side?dz:dx,depthToDoor=door.side?-dx:-dz;
+        for(const sign of [-1,1]){
+          const edge=sign*door.w*.5-side;
+          const ahead=(depthToDoor*across+edge*along)/flat;
+          if(ahead<0)continue;
+          const miss=abs(depthToDoor*along-edge*across)/flat;
+          const weight=smoothstep(ahead,0,.65)*(1-smoothstep(miss,.46,1.18));
+          clear=min(clear,lerp(length,max(.5,ahead-.18)/flat,manual*ease*weight));
+        }
+      }
+      if(!minimum)continue;
       // Looking straight through an open doorway, keep the boom under
       // the lintel. Pitching up here would oscillate between both rooms.
       const straight=(1-smoothstep(parallel,.2,.78))*(1-smoothstep(depth,2.65,3.9))
@@ -134,26 +152,27 @@ function makeReachCamera(T){
       const run=max(.22,gap)/max(.1,parallel);
       const head=hypot(run,1.84);
       room=min(room,lerp(minimum,head,ease));
-      clear=min(clear,lerp(length,min(head,run/max(.01,flat),1.84/max(.01,dir.y)),ease));
+      clear=min(clear,lerp(length,min(head,run/max(.01,flat),1.84/max(.01,dir.y)),ease*(1-manual)));
     }
+    // A forecast is a speed limit, never a collision this frame.
+    if(!reset)clear=min(wall,lerp(arm,clear,1-exp(-dt*(clear<arm?18:5.6))));
     // Anticipate a jamb or cross-beam while turning or running, without
     // smoothing through solid geometry when the user reverses direction.
     if(!reset&&dt>0&&(origin.distanceToSquared(prior)>.00001||priorAxis.dot(dir)<.9999999)){
-      for(const seconds of [.043,.11,.18]){
+      for(const seconds of [.033,.072,.13,.21]){
         const t=seconds/max(.01,dt);
         probeFrom.lerpVectors(prior,origin,1+t);
         probeAxis.lerpVectors(priorAxis,dir,1+t).normalize();
         const next=clearance(probeFrom,probeAxis,length);
-        clear=min(clear,next+seconds*seconds*83);
+        if(next<arm)clear=min(clear,lerp(arm,next,min(1,dt*1.35/seconds)));
       }
     }
     prior.copy(origin);priorAxis.copy(dir);
-    arm=reset?clear:min(clear,lerp(arm,clear,1-exp(-dt*5.6)));
+    arm=clear;
     // Backed against a wall, raise only as far as the ceiling allows.
     // Keep manual shoulder views horizontal and let the eye take over.
     const wanted=arm<room?max(0,Math.acos(min(1,flat*arm/room))-pitch):0;
     climb=reset?wanted:lerp(climb,wanted,1-exp(-dt*(wanted>climb?24:10)));
-    if(arm>=wish-.001&&climb<.001&&(reset||extension>=wish-.01)){extension=wish;return;}
     let distance=arm,angle=pitch;
     if(climb>.001&&flat>.001){
       const raised=min(1.56,pitch+climb);
@@ -164,30 +183,27 @@ function makeReachCamera(T){
     }
     extension=reset?distance:min(distance,lerp(extension,distance,1-exp(-dt*10)));
     distance=extension;
-    const hidden=distance<1.4||close>.75&&distance<1.78;
-    if(hidden){
-      eye.set(p.x,foot+2.06,p.z);
-    }else{
-      const target=site.point(q.x+dir.x*distance,q.z+dir.z*distance);
-      eye.set(target.x,site.base+origin.y+dir.y*distance,target.z);
-    }
-    const tangent=tan(degToRad(camera.fov)*.5);
-    const limit=tan(degToRad(lerp(78,63,smoothstep(camera.aspect,.63,1.62))*.5));
-    let lens=min(max(tangent,limit),tangent*wish/max(.12,distance));
-    const shift=max(-.22,min(.22,tan(tilt-pitch)/tangent));
-    tilt=hidden?min(tilt,.24):min(1.27,angle+atan(shift*lens));
-    if(!hidden&&close<.72){
-      // In a small room the head is much closer to the lens than the
-      // boots. Centre the visible arc rather than the midpoint in metres.
+    hidden=distance<(!reset&&hidden?1.51:1.26);
+    // Stay on the tested ray even at the last centimetres of travel.
+    // Hiding the head should never teleport the eye to the runner.
+    const target=site.point(q.x+dir.x*distance,q.z+dir.z*distance);
+    eye.set(target.x,site.base+origin.y+dir.y*distance,target.z);
+    const input=camera.fov;
+    const roomFov=lerp(73,58,smoothstep(camera.aspect,.63,1.62));
+    const blend=(1-smoothstep(close,.18,.91))*(1-smoothstep(vista,0,.6));
+    camera.near=.045;
+    camera.fov=lerp(input,max(input,roomFov),blend);
+    camera.updateProjectionMatrix();
+    const shift=max(-.22,min(.22,tan(tilt-pitch)/tan(degToRad(input)*.5)));
+    let framing=min(1.27,angle+atan(shift*tan(degToRad(camera.fov)*.5)));
+    if(close<.72){
       const back=max(.01,(eye.x-p.x)*sn+(eye.z-p.z)*cs);
       const boots=atan2(eye.y-foot,back),crown=atan2(eye.y-foot-2.58,back);
       const adjust=(1-smoothstep(distance,2.7,5.2))*(1-smoothstep(close,.2,.72));
-      tilt=lerp(tilt,min(1.27,(boots+crown)*.5),adjust);
-      lens=max(lens,lerp(lens,.831,1-smoothstep(distance,2.05,3.62)),tan(min(.77,(boots-crown)*.67))*adjust);
+      framing=lerp(framing,min(1.27,(boots+crown)*.5),adjust);
     }
-    camera.near=.045;
-    camera.fov=radToDeg(2*atan(lens));
-    camera.updateProjectionMatrix();
+    aim=reset?framing:lerp(aim,framing,1-exp(-dt*14));
+    tilt=lerp(tilt,aim,(1-smoothstep(close,.4,.86))*(1-smoothstep(vista,0,.6)));
     camera.lookAt(eye.x-sn,eye.y-tan(tilt),eye.z-cs);
     return {tilt,hidden};
   };

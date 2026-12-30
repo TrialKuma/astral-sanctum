@@ -13,10 +13,14 @@ function createCoastMonsters({
     if(p.dodgeCd>0)return;
     p.dodgeCd=.45;
     fx("number",p.x,p.z,{text:"闪避",color:"#67e8f9",life:.62});
+    p.onIntuitionTrigger?.();
   }
   function hurt(rawPower,volley,source) {
     // Several rays and the ground stamp belong to one heavy cast.
     if(incapacitated()||state.reach?.isolated||state.dwelling?.inside||volley?.spent||volley?.evaded)return;
+    if(session.campaign?.haart&&p.barrierTime>0&&source&&!source.dead&&!source.site?.resource){
+      p.onBarrierReflect?.(source);
+    }
     if(p.roll>0){
       // Dodging one contact also clears the other rays of this warning.
       // Only actual hits count as spent for the crystal giant's resonance.
@@ -26,6 +30,7 @@ function createCoastMonsters({
     }
     if (p.inv > 0 || flags.invincible) return;
     if(volley)volley.spent=true;
+    if(source?.soulBindUntil>state.time)rawPower*=.85;
     const barrier=p.barrierTime>0;
     const st=stats();
     if(st.evasion>0&&session.random()<st.evasion){
@@ -33,7 +38,12 @@ function createCoastMonsters({
       rewardDodge();return;
     }
     const block=st.blockChance>0&&session.random()<st.blockChance;
-    const reduction=(1-st.resist)*(block?1-st.blockAmount:1);
+    const chaosMitigation=session.campaign?.ric&&p.chaosTime>0&&p.chaosGuardReady?.6:1;
+    if(chaosMitigation<1){
+      p.chaosGuardReady=false;
+      if(!p.chaosAtkReady)p.chaosTime=0;
+    }
+    const reduction=(1-st.resist)*(block?1-st.blockAmount:1)*chaosMitigation;
     const {damage:dmg}=session.rift.incoming(rawPower,state.worldTier,session.rules,barrier,st.armorMult*reduction);
     state.lastIncoming={at:state.time,block,damage:dmg,raw:rawPower,resist:st.resist};
     if(dmg>0&&source&&!source.dead)source.lastExchange=state.time;
@@ -43,6 +53,7 @@ function createCoastMonsters({
     p.inv = session.rules.motion.hurtGrace;
     state.shake = 0.35;
     if(p.hp<=0)fall();
+    else p.onIntuitionTrigger?.();
     // Preserve the fatal impact after cancelling all active casts.
     fx("wound",p.x,p.z,{life:.38,barrier});
     fx("number", p.x, p.z, { text: dmg ? (block?"格挡 −":"−")+dmg : "格挡", color: block?"#ffe3a6":"#fb7185", size: 14.5, life: 0.75 });
@@ -52,6 +63,8 @@ function createCoastMonsters({
     state.fallenAt=state.time;
     state.respawnAt=state.time+3;
     p.hp=p.barrierTime=p.hasteTime=p.healCarry=p.nextHeal=p.surgeCarry=0;
+    p.intuitionTime=p.intuitionCd=p.chaosTime=p.soulEmpowerUntil=p.mindAmpTime=p.mindAmpStacks=0;
+    p.chaosAtkReady=p.chaosGuardReady=false;
     p.moving=false;
     state.manual.x=state.manual.z=0;
     state.dangerUntil=0;
@@ -138,7 +151,8 @@ function createCoastMonsters({
     if(m.site.regionSite)mechanics(m)?.disengage?.(m,encounter);
     m.aggressive=false;
     m.st=m.maxSt;
-    m.heat=m.red=m.broken=m.breakDuration=m.mindLinkUntil=0;
+    m.heat=m.red=m.broken=m.breakDuration=m.mindLinkUntil=m.weakMarkUntil=m.soulBindUntil=m.puppetUntil=m.puppetNextHit=0;
+    m.puppetSheet=null;
     m.action=m.warn=m.dash=null;m.windup=0;
     m.returning=dist(m,m.site)>.001;
     state.shots=state.shots.filter(q=>q.source?q.source!==m:q.from!==m.site.id);
@@ -178,18 +192,23 @@ function createCoastMonsters({
   }
   function tickMob(m,dt,now){
     // Skip sleeping spawns. Keep timers, returning enemies and damaged props live.
-    if(!m.dead&&!m.aggressive&&!m.returning&&!m.flash&&!m.heat&&!m.slow&&!m.broken&&m.hp===m.maxHp){
+    if(!m.dead&&!m.aggressive&&!m.returning&&!m.flash&&!m.heat&&!m.slow&&!m.broken&&!(m.puppetUntil>now)&&!(m.weakMarkUntil>now)&&!(m.soulBindUntil>now)&&m.hp===m.maxHp){
       if(m.site.resource)return;
       const reach=session.rules.combat.chaseDistance;
       if(m.x-p.x>reach||m.x-p.x< -reach||m.z-p.z>reach||m.z-p.z< -reach)return;
     }
-    if(!reachable(m))return;
+    if(!reachable(m)){
+      if(m.site.wild&&m.aggressive)disengage(m);
+      return;
+    }
     if(m.dead){
       if(m.eventMob||m.awaitClear||session.campaign&&!m.remaining||now<cooldowns[m.site.id])return;
       if(!m.remaining)m.remaining=m.site.charges||1;
       resetMob(m);m.dead=false;
     }
     const site=m.site;
+    // Cooldowns still run when a pack is cold. Never fight an invisible rig.
+    if(site.wild&&!WildEncounters.loaded(site))return;
     m.flash=Math.max(0,m.flash-dt);
     if(site.resource){recoverTarget(m,dt,now);return;}
     m.heat=Math.max(0,m.heat-dt);
@@ -209,7 +228,9 @@ function createCoastMonsters({
       if(near>=0)m.trail.length=near;
       m.trail.push({x:m.x,z:m.z});
     }
-    const within=!incapacitated()&&!state.reach?.isolated&&!state.dwelling?.inside&&d<=f.chaseDistance&&dist(site,p)<=f.homeDistance;
+    const limit=site.wild?Math.min(site.leash,f.homeDistance):f.homeDistance;
+    const within=!incapacitated()&&!state.reach?.isolated&&!state.dwelling?.inside&&d<=f.chaseDistance&&dist(site,p)<=limit&&
+      !(site.pasture&&state.arch?.active&&!state.arch.outside);
     if(m.aggressive&&!within)disengage(m);
     // Shared rewards never transfer threat. Each member must see the hero or be hit.
     if(!m.aggressive&&within&&d<=site.notice&&inSight(m)){
@@ -218,6 +239,10 @@ function createCoastMonsters({
     if(!m.aggressive){
       recoverTarget(m,dt,now);
       if(m.returning&&!m.broken&&!m.rooted)returnHome(m,dt);
+      else if(site.wild&&site.kind==="windram"&&!m.broken&&!m.rooted&&globalThis.LusgateWind){
+        const air=LusgateWind.air(m.x,m.z,now,1,m.air??={});
+        m.dir=Math.atan2(-air.x,-air.z);
+      }
       return;
     }
     if(site.regionSite&&mechanics(m)?.tick?.(m,dt,encounter)){
@@ -225,9 +250,35 @@ function createCoastMonsters({
       return;
     }
     if(m.broken>0)return;
+    const dazed=m.puppetUntil>now&&!site.isBoss;
+    if(dazed){
+      state.dangerUntil=Math.max(state.dangerUntil,now);
+      const peers=state.mobs.filter(b=>b!==m&&!b.dead&&!b.site.resource&&reachable(b)&&dist(m,b)<=4&&
+        (!b.site.wild||WildEncounters.loaded(b.site)));
+      if(peers.length){
+        m.warn=m.dash=null;m.windup=0;
+        if(m.action?.pending||m.action?.area)m.action=null;
+        peers.sort((a,b)=>dist(m,a)-dist(m,b));
+        const victim=peers[0];
+        m.dir=Math.atan2(victim.x-m.x,victim.z-m.z);
+        if(now>=m.puppetNextHit){
+          m.puppetNextHit=now+.8;
+          m.action={name:"Puppet_Strike",at:now,duration:.26,pending:false};
+          p.onPuppetStrike?.(m,victim);
+        }
+        const gap=dist(m,victim);
+        if(gap>2&&!m.rooted){
+          const step=Math.min(gap-1.8,dt*(m.slow>0?Math.min(site.moveSpeed,m.slowSpeed):site.moveSpeed));
+          if(step>0)m.anim+=move(m,(victim.x-m.x)/gap*step,(victim.z-m.z)/gap*step);
+        }
+        return;
+      }
+    }
     state.dangerUntil=Math.max(state.dangerUntil,now);
     if(site.isBoss)m.wave=Math.min(2,Math.floor(3*(1-m.hp/m.maxHp)));
-    m.cd=Math.max(0,m.cd-dt);m.heavyCd=Math.max(0,m.heavyCd-dt);
+    const rate=dazed?.5:1;
+    m.cd=Math.max(0,m.cd-dt*rate);m.heavyCd=Math.max(0,m.heavyCd-dt*rate);
+    if(site.wild&&!site.coastRig&&WildEncounters.act(m,dt,encounter,d,rate,inSight))return;
     if(m.dash){
       const r=m.dash,v=Math.min(dt*14,r.left);
       move(m,v*r.ux,v*r.uz);m.anim+=v;r.left-=v;
@@ -236,12 +287,16 @@ function createCoastMonsters({
       return;
     }
     if(m.warn){
-      m.windup=Math.max(0,m.windup-dt);
+      m.windup=Math.max(0,m.windup-dt*rate);
       if(!m.windup)attack(m);
       return;
     }
     const a=m.action;
     if(a?.pending){
+      if(dazed&&!a.dazedScaled){
+        a.duration=(now-a.at)+Math.max(0,a.at+a.duration-now)*2;
+        a.dazedScaled=true;
+      }
       if(now<a.at+a.duration)return;
       a.pending=false;
       if(site.ranged)bullet(m,Math.atan2(p.x-m.x,p.z-m.z),site.power,true);
@@ -267,15 +322,15 @@ function createCoastMonsters({
       return;
     }
     if(site.special&&!m.heavyCd&&d<=(site.ranged?site.reach:7.5)){
-      const duration=site.warning;
+      const duration=site.warning*(dazed?2:1);
       const radius=site.warningRadius??({slam:2.72,charge:1.45,boss_bell:2.55,boss_star:2.65,boss_clock:2.65})[site.special];
       m.warn={x:p.x,z:p.z,duration,radius};m.windup=duration;
       m.action={name:site.ranged?"Barrage":site.special==="charge"?"Charge_Dash":"Ground_Slam",duration,at:now};
       return;
     }
-    if(!m.cd&&d<=site.reach){
+    if((!site.wild||site.coastRig)&&!m.cd&&d<=site.reach){
       const name=site.ranged?"Spit":site.kind==="stag"?"Gore_Thrust":site.kind==="brute"?"Heavy_Sweep":"Claw_Snap";
-      m.action={name,at:now,duration:site.windup,pending:true};
+      m.action={name,at:now,duration:site.windup*(dazed?2:1),dazedScaled:dazed,pending:true};
       m.cd=site.interval;
       if(session.campaign&&site.special)m.heavyCd=Math.max(m.heavyCd,site.interval);
       return;

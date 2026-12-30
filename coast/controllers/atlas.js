@@ -5,20 +5,97 @@
 function createCoastAtlas({session,view}){
   const {current,setMode}=session;
   const by=id=>document.getElementById(id);
-  const canvas=by("terrain"),tags=by("tags"),mapButton=by("show-map");
+  const canvas=by("terrain"),tags=by("tags"),pins=by("beacon-pins"),mapButton=by("show-map");
+  const picker=by("chart-region"),menu=by("chart-menu"),places=by("chart-places"),travel=by("depart");
   let selected=current().zone();
-  // The local chart is observational. Only beacons and world destinations
-  // are actionable. A map visit never changes the current quest.
+  const nameOf=(id,world)=>id==="guild"?"联合工会":world.byId.get(id).name;
+  // localZone is the map legend, never the hero's physical district.
+  // Browsing a district never moves the player or lights a beacon.
   function selectZone(id){
     const game=current(),s=game.state,{world}=game.catalogue;
-    if(s.localAtlas||!world.byId.has(id))return;
+    if(!world.byId.has(id))return;
     selected=id;
-    const travel=by("depart"),name=id==="guild"?"联合工会":world.byId.get(id).name;
+    if(s.localAtlas)s.localZone=id;
+    const name=nameOf(id,world);
+    by("chart-name").textContent=name;
+    picker.setAttribute("aria-label","选择地区，当前查看"+name);
     const busy=game.inCombat()||s.travel,locked=!game.canTravel(id);
+    travel.hidden=s.localAtlas&&game.zone()===id;
     travel.disabled=!!(locked||busy);
-    travel.textContent=locked?name+" · 未开放":busy?(s.travel?"传送中":"交战中"):
+    travel.textContent=locked?"折跃未开放":busy?(s.travel?"传送中":"交战中"):
       game.zone()===id?"返回营地":"折跃至"+name;
   }
+  function hideMenu(){
+    menu.hidden=true;picker.setAttribute("aria-expanded","false");
+  }
+  const coordinates=globalThis.CoastCoordinates?.connect?.({session,view,selectZone,hideMenu});
+  // Mobile browsers may suppress a click immediately after a brisk pan.
+  // Accept a short touch on the same tool once, ignoring its later click.
+  // This also rejects clicks falling through the compass onto Close.
+  let handledTouch=null;
+  document.body.addEventListener("pointerdown",()=>{handledTouch=null;},true);
+  document.body.addEventListener("click",e=>{
+    // Closing the chart on pointerup reveals the bead rack below it.
+    // Chrome can retarget the compatibility click to that newly visible
+    // button. A fresh press or keyboard activation must still go through.
+    const tap=handledTouch;handledTouch=null;
+    if(!tap||!e.detail||e.timeStamp-tap.timeStamp>700||
+        Math.hypot(e.clientX-tap.clientX,e.clientY-tap.clientY)>=10)return;
+    e.preventDefault();e.stopImmediatePropagation();
+  },true);
+  function tool(button,run){
+    let down=null;
+    button.onpointerdown=e=>{down=e.button===0?e:null;};
+    button.onpointercancel=()=>{down=null;};
+    button.onpointerup=e=>{
+      if(e.pointerType!=="touch"||down?.pointerId!==e.pointerId)return;
+      const start=down;down=null;
+      if(Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)<9){
+        handledTouch=e;run();
+      }
+    };
+    button.onclick=e=>{
+      if(e?.detail&&!down)return;
+      down=null;run();
+    };
+  }
+  tool(picker,()=>{
+    if(!menu.hidden){hideMenu();return;}
+    coordinates?.reset();
+    const game=current(),{world}=game.catalogue;
+    const chapter=([id,isle])=>id==="port"||id==="guild"||!!isle.survey;
+    const order=[...world.byId].sort((a,b)=>Number(chapter(b))-Number(chapter(a)));
+    const buttons=order.map(([id])=>{
+      const item=document.createElement("button");
+      item.type="button";item.dataset.region=id;item.textContent=nameOf(id,world);
+      item.setAttribute("aria-pressed",String(selected===id));
+      if(id===game.zone())item.dataset.here="";
+      else if(!game.canTravel(id)){
+        item.dataset.locked="";
+        item.setAttribute("aria-label",item.textContent+"，仅可查看");
+      }
+      return item;
+    });
+    places.replaceChildren(...buttons);
+    menu.hidden=false;picker.setAttribute("aria-expanded","true");
+    const active=buttons.find(b=>b.dataset.region===selected);
+    active?.focus({preventScroll:true});active?.scrollIntoView({block:"nearest"});
+  });
+  by("atlas").addEventListener("keydown",e=>{
+    if(menu.hidden||e.key!=="Escape")return;
+    e.preventDefault();e.stopPropagation();hideMenu();picker.focus({preventScroll:true});
+  });
+  function browse(id,local){
+    hideMenu();
+    if(current().state.localAtlas!==local)setMode(true,local);
+    selectZone(id);
+    if(local)chartZoom(0,id,true);
+    picker.focus({preventScroll:true});
+  }
+  places.onclick=e=>{
+    const id=e.target.closest("[data-region]")?.dataset.region;
+    if(session.atlas&&id)browse(id,true);
+  };
   let mapHintTimer;
   function mapHint(message){
     const el=by("map-hint");
@@ -26,80 +103,115 @@ function createCoastAtlas({session,view}){
     clearTimeout(mapHintTimer);
     mapHintTimer=setTimeout(()=>el.hidden=true,1800);
   }
-  let chartPointer=null;
-  function chartZoom(delta){
-    const scale=view.zoomChart(delta);
+  let chartPointer=null,dragged=false;
+  function chartZoom(delta,id,near=false){
+    hideMenu();
+    if(chartPointer)dragged=true;
+    if(delta)coordinates?.leave();
+    else coordinates?.reset();
+    const scale=view.zoomChart(delta,id,near);
     by("chart-out").disabled=scale<=1;
     by("chart-in").disabled=scale>=6;
   }
-  by("chart-fit").onclick=()=>chartZoom(0);
-  by("chart-in").onclick=()=>chartZoom(.42);
-  by("chart-out").onclick=()=>chartZoom(-.42);
-  canvas.addEventListener("pointerdown",e=>{
-    if(!session.atlas||chartPointer||session.gmOpen||e.button!==0)return;
-    chartPointer={id:e.pointerId,x:e.clientX,y:e.clientY};
-    canvas.setPointerCapture(e.pointerId);
+  tool(by("chart-fit"),()=>{
+    const game=current();
+    selectZone(game.zone());
+    chartZoom(0,game.state.localAtlas?selected:null);
   });
-  canvas.addEventListener("pointermove",e=>{
-    if(!session.atlas||chartPointer?.id!==e.pointerId)return;
-    view.dragChart(e.clientX-chartPointer.x,e.clientY-chartPointer.y);
-    chartPointer.x=e.clientX;chartPointer.y=e.clientY;
-  });
-  canvas.addEventListener("lostpointercapture",e=>{if(e.pointerId===chartPointer?.id)chartPointer=null;});
+  tool(by("chart-in"),()=>chartZoom(.42));
+  tool(by("chart-out"),()=>chartZoom(-.42));
+  // A pan can start on an island name or a beacon. Do not let the
+  // synthetic click at release turn that gesture into a teleport.
+  for(const layer of [canvas,tags,pins]){
+    layer.addEventListener("pointerdown",e=>{
+      if(!session.atlas||session.gmOpen||e.button!==0)return;
+      if(chartPointer){dragged=true;return;}
+      const owner=e.target.closest?.("button")||canvas;
+      coordinates?.leave();
+      dragged=!menu.hidden;hideMenu();
+      chartPointer={owner,id:e.pointerId,x:e.clientX,y:e.clientY,empty:e.target===canvas&&e.isPrimary!==false};
+      owner.setPointerCapture(e.pointerId);
+    });
+    layer.addEventListener("pointermove",e=>{
+      if(!session.atlas)return;
+      if(!chartPointer){
+        if(layer===canvas&&menu.hidden&&!session.gmOpen&&!e.buttons&&e.pointerType==="mouse")coordinates?.hover(e);
+        return;
+      }
+      if(chartPointer.id!==e.pointerId)return;
+      const dx=e.clientX-chartPointer.x,dy=e.clientY-chartPointer.y;
+      if(!dragged&&dx*dx+dy*dy<36)return;
+      dragged=true;
+      const id=view.dragChart(dx,dy);
+      if(id&&id!==selected)selectZone(id);
+      chartPointer.x=e.clientX;chartPointer.y=e.clientY;
+    });
+    for(const type of ["pointerup","pointercancel","lostpointercapture"])
+      layer.addEventListener(type,e=>{
+        if(e.pointerId!==chartPointer?.id)return;
+        const tap=type==="pointerup"&&session.atlas&&!session.gmOpen&&chartPointer.empty&&
+          !dragged&&Math.hypot(e.clientX-chartPointer.x,e.clientY-chartPointer.y)<6;
+        clear();
+        if(tap)coordinates?.pick(e);
+      });
+  }
+  canvas.addEventListener("pointerleave",()=>coordinates?.leave());
   const chartClose=by("chart-close");
-  let pressedClose=false;
   function renderMap(openAtlas,local){
     const s=current().state;
-    pressedClose=false;
-    clear();chartZoom(0);by("map-hint").hidden=true;
+    clear();hideMenu();by("map-hint").hidden=true;
     document.body.classList.toggle("atlas",openAtlas);
     mapButton.setAttribute("aria-expanded",String(openAtlas));
     document.body.classList.toggle("playing",!openAtlas);
     document.body.classList.toggle("port-atlas",openAtlas&&local);
+    coordinates?.show(openAtlas);
     view.resize();
-    if(!openAtlas){canvas.focus({preventScroll:true});return;}
-    selected=s.localZone;
-    by("sail").textContent=local?"世界地图":"地区地图";
-    by("depart").hidden=local;
-    if(!local)selectZone(selected);
+    if(!openAtlas){
+      selected=current().zone();s.localZone=selected;
+      canvas.focus({preventScroll:true});return;
+    }
+    selectZone(s.localZone);
+    chartZoom(0,local?selected:null);
+    by("chart-scope").textContent=local?"世界地图":"地区地图";
+    const fit=by("chart-fit");
+    fit.title=local?"回到所在地区":"复位全图";fit.setAttribute("aria-label",fit.title);
     chartClose.focus({preventScroll:true});
   }
 
-  // The compass opens on pointerup. On a shallow touch screen the ensuing
-  // synthetic click can land on the newly visible close button underneath.
-  chartClose.onpointerdown=()=>{pressedClose=true;};
-  chartClose.onpointercancel=()=>{pressedClose=false;};
-  chartClose.onclick=e=>{if(pressedClose||!e.detail)setMode(false);};
-  by("sail").onclick=()=>setMode(true,!current().state.localAtlas);
-  by("depart").onclick=()=>{
+  tool(chartClose,()=>setMode(false));
+  tool(by("sail"),()=>browse(selected,!current().state.localAtlas));
+  travel.onclick=()=>{
     const game=current();
-    if(!game.state.localAtlas&&game.warpToZone(selected))setMode(false);
+    if(!session.atlas||travel.disabled||travel.hidden||!menu.hidden)return;
+    if(game.canTravel(selected)&&!game.inCombat()&&!game.state.travel&&game.warpToZone(selected))setMode(false);
   };
   mapButton.onclick=e=>{if(!e.detail&&!e.pointerType)setMode(!session.atlas);};
   by("beacon-use").onclick=()=>{
     const game=current(),s=game.state;
     if(s.running&&!s.travel&&!game.inCombat())setMode(true);
   };
-  by("beacon-pins").onclick=e=>{
+  pins.onclick=e=>{
     const game=current(),s=game.state;
     const id=e.target.closest("[data-beacon]")?.dataset.beacon;
-    if(!id||!session.atlas||!s.localAtlas)return;
+    if(!id||!session.atlas||!s.localAtlas||dragged&&e.detail)return;
+    const beacon=game.catalogue.world.waypoints.find(a=>a.id===id);
+    if(beacon?.home!==s.localZone)return;
     if(game.teleport(id)){setMode(false);return;}
-    const name=game.catalogue.world.waypoints.find(a=>a.id===id)?.name||"";
-    mapHint(name+" · "+(!s.beacons[id]?"尚未点亮":game.inCombat()?"脱战后可传送":"暂不可传送"));
+    mapHint(beacon.name+" · "+(!s.beacons[id]?"尚未点亮":game.inCombat()?"脱战后可传送":"暂不可传送"));
   };
   tags.onclick=e=>{
+    if(dragged&&e.detail)return;
     const zone=e.target.closest("[data-zone]");
-    if(zone&&session.atlas&&!current().state.localAtlas)selectZone(zone.dataset.zone);
+    if(zone&&session.atlas&&!current().state.localAtlas)browse(zone.dataset.zone,true);
   };
 
   function clear(){
-    if(chartPointer&&canvas.hasPointerCapture(chartPointer.id))canvas.releasePointerCapture(chartPointer.id);
+    if(chartPointer?.owner.hasPointerCapture(chartPointer.id))chartPointer.owner.releasePointerCapture(chartPointer.id);
     chartPointer=null;
   }
   return {render:renderMap,zoom:chartZoom,clear,
     get selected(){return selected;},
-    refresh(){if(session.atlas&&!current().state.localAtlas)selectZone(selected);},
-    restore(id){selectZone(id);chartClose.focus({preventScroll:true});}
+    refresh(){if(session.atlas)selectZone(selected);},
+    restore(id){browse(id,current().state.localAtlas);chartClose.focus({preventScroll:true});}
   };
 }

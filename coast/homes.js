@@ -4,7 +4,7 @@
 // shots still use the solid lot. Only the player can use the narrow threshold.
 globalThis.CoastHomes=(()=>{
   const {sin,cos,abs,hypot,min,max,floor}=Math;
-  const south={w:3.28,d:2.24,iw:3.07,id:2.03,jamb:.95,hinge:2.07,floor:.22,height:3.8,apron:3.22,single:true};
+  const south={w:4.40,d:3.18,iw:4.16,id:2.94,jamb:.93,hinge:3,floor:.22,height:3.65,apron:4.16,single:true};
   const town={w:4,d:2.88,iw:3.76,id:2.64,jamb:1.16,hinge:2.60,floor:0,height:4.39,apron:3.36};
   const cell=(x,z)=>floor(x/16)*4096+floor(z/16);
   function local(a,x,z){
@@ -13,6 +13,31 @@ globalThis.CoastHomes=(()=>{
   }
   function world(a,u,v){
     return {x:a.x+a.k*(a.c*u+a.s*v),z:a.z+a.k*(a.c*v-a.s*u)};
+  }
+  // Local X, Z, heading towards the lane, and household. The order is the
+  // port landmark order so existing home IDs stay stable. Give each roof its
+  // own parcel instead of shrinking the building to fit a decoration socket.
+  function harborLots(chart,port){
+    const {w,d,apron}=south;
+    const parcels=[
+      [20.6,69.5,-1.54,0],[34.1,90,.43,1],[-8.6,102.2,2.71,0],
+      [-74.8,42.5,-.18,1],[30.6,-120.9,-.65,1],[-121.4,54.4,-2.91,0],
+      [-138.1,41.4,-.89,1],[-58.8,100.8,2.56,0],[-56.2,66.5,-1.77,0],
+      [90.5,56.2,-2.48,1],[65.2,85,-2.05,1],[21.8,90,-1.51,0]
+    ];
+    return parcels.map(([ox,oz,yaw,variant])=>{
+      const x=port.x+ox,z=port.z+oz,c=cos(yaw),s=sin(yaw);
+      const ground=(u,v)=>chart.height(port,x+c*u+s*v,z+c*v-s*u);
+      // A ridge can cross the middle of an edge. Sample the whole slab,
+      // keeping the rock plinth below and the plank floor above the grass.
+      let high=-Infinity;
+      for(let u=-4;u<=4;u++)for(let v=-3;v<=3;v++)high=max(high,ground(u*w/4,v*d/3));
+      const sill=high+.045,porchDepth=sill+south.floor-ground(0,apron);
+      // Front counters and the hung net extend .50 beyond the wall.
+      // The centre passage still hands off to the steps at the apron.
+      return {key:"cottage",model:"chartHouse",x,z,yaw,scale:1,variant,sill,porchDepth,
+        footprint:{c,s,w,d,apron,pad:.55,front:.36}};
+    });
   }
   function furniture(room){
     return room.blocks.map(([x,z,w,d,yaw=0,h=1.5])=>({x,z,w:w*.5,d:d*.5,c:cos(yaw),s:sin(yaw),h}));
@@ -23,7 +48,8 @@ globalThis.CoastHomes=(()=>{
     return x*x+z*z<pad*pad;
   }
   function passable(a,u,v){
-    const {iw,id,jamb,hinge,single,right,lift}=a.spec,r=.285/a.k,offset=u-a.door;
+    const {iw,id,jamb,hinge,single,right,lift}=a.spec;
+    const r=(a.harbor||a.region==="guild"&&!a.hall ? .41 : .285)/a.k,offset=u-a.door;
     if(abs(u)>iw-r||v< -id+r)return false;
     if(v>id-r)return abs(offset)<jamb-r-.065;
     // Leaves fold against the inside of the jambs. Give their free ends
@@ -61,14 +87,11 @@ globalThis.CoastHomes=(()=>{
       }
       return a;
     }
-    const port=chart.byId.get("port");
     for(const p of chart.layout.port?.landmarks||[]){
       if(p.model!=="chartHouse")continue;
-      const {x,z,yaw,scale:k}=p,c=cos(yaw),s=sin(yaw);
-      let y=chart.height(port,x,z);
-      for(const u of [-3.3,3.3])for(const v of [-2.29,2.29])
-        y=max(y,chart.height(port,x+k*(c*u+s*v),z+k*(c*v-s*u)));
-      register(p,{region:"port",harbor:true,spec:south,plans:HarborHomesLayout,x,z,yaw,k,sy:.78+(k-.78)*.46,base:y+.045});
+      const {x,z,yaw,variant,sill:base,porchDepth}=p;
+      register(p,{region:"port",harbor:true,spec:south,plans:HarborHomesLayout(south.floor),
+        x,z,yaw,variant,k:1,sy:1,base,porchDepth,roofline:{x,z,base,w:4.83,d:3.77,sy:1,h:7.15,wall:4.50}});
     }
     const r=chart.byId.get("plorant")?.survey;
     if(r)for(let i=0;i<r.lots.length;i++){
@@ -80,8 +103,15 @@ globalThis.CoastHomes=(()=>{
       if(roof?.kind==="roof")lots.set(roof,a);
       if(trim?.roofTrim)lots.set(trim,a);
     }
-    globalThis.GuildHomes?.register(chart,register);
+    // Home IDs are stored in chapter handoffs. Append the new pass lots
+    // after the existing northern homes so no old room changes its index.
+    const wayside=[];
+    globalThis.GuildHomes?.register(chart,(row,data)=>{
+      if(row.wayside)wayside.push([row,{...data,wayside:true}]);
+      else return register(row,data);
+    });
     globalThis.NorthHomes?.register(chart,register);
+    for(const [row,data] of wayside)register(row,data);
     const empty=[],near=(x,z)=>sectors.get(cell(x,z))||empty;
     function room(x,z){
       for(const a of near(x,z)){
@@ -115,6 +145,7 @@ globalThis.CoastHomes=(()=>{
           if(v< -b.d||abs(u)>b.w)continue;
           if(v<=b.d)return a.y;
           if(v>b.apron||abs(u-a.door)>b.jamb+.32)continue;
+          if(a.foundation?.surface)return a.foundation.surface((u-a.door)*a.k,(v-b.d)*a.k,b.jamb*a.k);
           const end=world(a,u,b.apron);
           const level=chart.floor(end.x,end.z),t=(v-b.d)/(b.apron-b.d);
           return a.y+(level-a.y)*t*t*(3-2*t);
@@ -138,6 +169,10 @@ globalThis.CoastHomes=(()=>{
         function step(du,dv){
           const X=p.x+a.c*du+a.s*dv,Z=p.z-a.s*du+a.c*dv;
           const {u,v}=local(a,X,Z);
+          if(a.foundation?.flank){
+            const U=(u-a.door)*a.k,V=(v-b.d)*a.k,J=b.jamb*a.k;
+            if(a.foundation.flank(U,V,J)&&!a.foundation.flank(U-du,V-dv,J))return false;
+          }
           // Keep the original street collider outside the entrance. Never
           // let a sideways step cut a corner from the sill into a solid wall.
           const door=v<b.d+.42/a.k&&abs(u)<b.w+.3/a.k&&v>=-b.d-.32/a.k;
@@ -178,5 +213,5 @@ globalThis.CoastHomes=(()=>{
     const api={list,near,room,resume,bind,local,world,opening,lot:row=>lots.get(row),ready:null};
     return api;
   }
-  return {create};
+  return {create,harborLots};
 })();

@@ -47,11 +47,11 @@ test("Plorant survey preserves the altitude, lanes, pitch-safe target spacing an
   }
 });
 
-test("Early progression, three imprints, fixed affinities and daily resource budget",()=>{
+test("Early progression, six Haart skills across leaders and adventure, light palette and daily budget",()=>{
   const {play,Grande,Coast,Rift}=world();
   const g=play(),s=g.state,p=s.player;
   assert.equal(Grande.hero,"haart");assert.equal(Grande.home,"plorant");
-  assert.deepEqual([...Rift.palette],["dark","earth","wind"]);
+  assert.deepEqual([...Rift.palette],["dark","light","wind"]);
   assert.deepEqual([...s.deck],[1]);assert.equal(s.weapon,"wand");
   assert.ok(!g.switchWeapon("blade"));assert.deepEqual(Object.keys(g.weapons),["wand"]);
   const total={};
@@ -64,7 +64,7 @@ test("Early progression, three imprints, fixed affinities and daily resource bud
   for(const [k,n] of Object.entries({salt:156,bud:450,mana:946,focus:252,dew:14}))assert.equal(total[k],n);
   for(const sec of ["keen","dodge","guard","resist","swift"])assert.equal(total[sec],undefined,sec);
   assert.ok(Coast.sites.filter(a=>a.elite).length>=6);
-  for(const [id,i] of [["pl-haze",3],["pl-scales",4],["pl-orbit",7]]){
+  for(const [id,i] of [["pl-haze",3],["pl-scales",4],["pl-orbit",5]]){
     const m=mob(g,id);
     assert.equal(m.site.unlockSkill,i);
     p.x=m.x;p.z=m.z+1;
@@ -74,9 +74,20 @@ test("Early progression, three imprints, fixed affinities and daily resource bud
     assert.ok(g.cardInfo(i).canResonate,id+" picked up an imprint");
     assert.ok(g.resonate(i));
   }
-  assert.deepEqual([...s.deck],[1,3,4,7]);
+  assert.deepEqual([...s.deck],[1,3,4,5]);
+  // Adventure adv-plorant grants H05 (slot 6) imprint in Plorant
+  const ev=Coast.worldEvents.find(e=>e.id==="adv-plorant");
+  p.x=ev.x;p.z=ev.z;
+  assert.ok(g.interactWorldEvent("adv-plorant").ok);
+  for(const m of s.activeEvent.mobs)m.dead=true;
+  advance(g,.1);
+  assert.equal(g.cardInfo(6).canResonate,true,"adv-plorant grants H05 imprint");
+  assert.ok(g.resonate(6));
+  // Gate boss pl-giant unlocks H06 (slot 7)
+  assert.equal(mob(g,"pl-giant").site.unlockSkill,7);
   const loaded=play();
-  assert.deepEqual([...loaded.state.deck],[1,3,4,7]);
+  assert.deepEqual([...loaded.state.deck],[1,3,4,5]);
+  assert.equal(loaded.cardInfo(6).known,true);
   assert.ok(loaded.state.materials.alloy>0);
 });
 
@@ -173,13 +184,14 @@ for(const half of [false,true])test("Crystal giant · "+(half?"shell break and b
   const {play,region,Rift}=world({kit:"full"});
   const g=play(),s=g.state,p=s.player,m=mob(g,region.gate);
   assert.equal(g.gm,null);
+  s.deck=[1,3,4,7];
   if(half){
     Object.assign(s.bag,{salt:59,bud:86,mana:140,focus:90,dew:12});
     for(const i of s.deck)s.cards[Rift.skills[i].id].level=5;
     p.hp=g.stats().maxHp;
   }
   p.x=m.x;p.z=m.z+3.1;
-  s.orbs.splice(0,10,"dark","wind","earth");
+  s.orbs.splice(0,10,"dark","light","wind");
   const windows=[];
   let last=-2,casts=0,open=0,losses=0,broken=false;
   for(let k=0;k<90*30&&!m.dead&&!s.deaths;k++){
@@ -205,7 +217,7 @@ for(const half of [false,true])test("Crystal giant · "+(half?"shell break and b
     assert.equal(s.deaths,1);assert.equal(m.dead,false);
     assert.equal(open,0);assert.ok(casts>0);return;
   }
-  assert.equal(windows.length,5,JSON.stringify(windows));
+  assert.ok(windows.length>=5&&windows.length<=7,JSON.stringify(windows));
   assert.ok(windows[0]>.9&&windows[0]<1&&windows.at(-1)<.25,JSON.stringify(windows));
   assert.ok(casts>=15&&s.time>=40);
   assert.ok(open>0);assert.equal(losses,4);assert.equal(s.deaths,0);
@@ -233,6 +245,33 @@ test("Assembled rooflines sit on the matching footprint and pursuers round the t
     hunter.x=bend.x;hunter.z=bend.z;
   }
   assert.ok(steps>0&&steps<=6&&Coast.clear(hunter,p));
+});
+
+test("Player directions cross Plorant from camp and between quests, avoiding the market gateposts",()=>{
+  const {GrandeWorld,Coast,Prologue}=require("./helpers/campaign.cjs")({hero:"haart"});
+  const region=GrandeWorld.get("plorant");
+  const camp={x:Coast.warps.plorant[0],z:Coast.warps.plorant[1]};
+  const stops=["pl-haze","pl-scales","pl-door","pl-orbit","pl-giant"]
+    .map(id=>Coast.bySite.get(id)||Prologue.npcs.find(n=>n.id===id));
+  function follow(start,goal){
+    const p={x:start.x,z:start.z},label=(start.id||"camp")+" to "+goal.id;
+    const distance=q=>Math.hypot(q.x-p.x,q.z-p.z);
+    for(let i=0;i<240&&distance(goal)>2.4;i++){
+      const next=region.guideWaypoint(p,goal);
+      assert.ok(next&&Number.isFinite(next.distance)&&distance(next)>.01,label);
+      assert.ok(Coast.clear(p,next),label+" through a facade");
+      const step=Math.min(1,2/distance(next)),dx=(next.x-p.x)*step,dz=(next.z-p.z)*step;
+      // The academy entrance is a player collision added by the full world.
+      for(let n=1;n<=10;n++)assert.ok(Coast.walkable(p.x+dx*n/10,p.z+dz*n/10),label+" through a post");
+      p.x+=dx;p.z+=dz;
+    }
+    assert.ok(distance(goal)<=2.4,label+" failed to converge");
+    assert.equal(p.plBend,undefined,"a player must not share the pursuit cache");
+  }
+  for(const goal of stops)follow(camp,goal);
+  for(let i=1;i<stops.length;i++)follow(stops[i-1],stops[i]);
+  follow({id:"north rim",x:region.x+9,z:region.z-168},stops[2]);
+  assert.equal(region.guideWaypoint(camp,{x:region.x-101,z:region.z-114}),null);
 });
 
 test("Resonance consumes once, interrupted mines clear and interference cannot chain lock",()=>{

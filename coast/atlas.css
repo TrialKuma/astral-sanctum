@@ -1,0 +1,126 @@
+/* Keep the district name and map switch under one thumb. The compass,
+   close button and zoom controls each have their own strip of sea. */
+.atlas #sea {
+  --chart-left:max(12px,env(safe-area-inset-left));
+  --chart-top:max(10px,env(safe-area-inset-top));
+  --chart-right:max(10px,env(safe-area-inset-right));
+  --chart-rule:#bfa87670;
+  --chart-face:linear-gradient(150deg,#193f46f7,#0b242ef7);
+}
+.atlas #sea #atlas {
+  inset:var(--chart-top) auto auto var(--chart-left);
+  align-items:center;justify-content:flex-start;gap:7px;z-index:7;
+  max-width:calc(100% - var(--chart-left) - var(--chart-right) - 94px);
+}
+.atlas #atlas button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  white-space:nowrap;min-height:46px;padding:0 14px;touch-action:manipulation;
+  font:600 14px/1.25 var(--book);background:var(--chart-face);
+  box-shadow:0 2px 8px #05192361,inset 0 0 0 3px #0c252d59;
+}
+#atlas svg,#chart-fit svg {
+  flex:none;width:20px;height:20px;stroke:currentColor;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round;fill:none;pointer-events:none;
+}
+#atlas #chart-region {color:#f4db9f;min-width:149px}
+#atlas #chart-name {flex:1}
+#atlas #chart-region svg:last-child {width:15px;height:15px}
+#chart-region[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+.port-atlas .chart-fold,.atlas:not(.port-atlas) .chart-globe {display:none}
+#atlas :is(#sail,#chart-region):is(:hover,:focus-visible,[aria-expanded=true]) {background:#26545a}
+#atlas #depart:enabled {background:linear-gradient(#f5dfad,#dbb673);box-shadow:0 2px 8px #11232773}
+#atlas #depart:enabled:hover {background:#ffebbb}
+#atlas #depart:disabled {color:#bfcfc9;background:#122b33e8;box-shadow:none}
+#atlas:has(#chart-menu:not([hidden])) #depart {visibility:hidden}
+.atlas #chart-menu {
+  position:absolute;inset:calc(100% + 7px) auto auto 0;
+  width:min(344px,calc(100cqw - var(--chart-left) - var(--chart-right)));
+  max-height:calc(100cqh - var(--chart-top) - max(10px,env(safe-area-inset-bottom)) - 53px);
+  padding:0 9px 9px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;
+  background:var(--chart-face);border:1px solid #c3a56c;border-radius:8px;
+  box-shadow:0 5px 24px #04182080;scrollbar-width:thin;scrollbar-color:#987f55 transparent;
+}
+#chart-menu header {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:13px 5px 11px;color:#f2d399}
+#chart-menu small {font-size:12px;color:#b5c9c5}
+#chart-places {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#atlas #chart-places button {
+  justify-content:space-between;min-height:44px;padding:0 10px;
+  background:#41646b39;border:1px solid #a0c1bd33;box-shadow:none;border-radius:4px;
+  font-size:14px;font-weight:500;letter-spacing:.04em;touch-action:pan-y;color:#e9e6d9;
+}
+#atlas #chart-places button:hover {background:#36585d}
+#atlas #chart-places button[aria-pressed=true] {border-color:#ddbc7a;color:#ffe2a5;background:#206066}
+#chart-places [data-here]::after {content:"所在";font-size:11px;color:#8debd4}
+#chart-places [data-locked]::after {
+  content:"";width:13px;height:14px;background:currentColor;opacity:.63;flex:none;
+  clip-path:polygon(0 43%,18% 43%,18% 19%,33% 5%,67% 5%,82% 19%,82% 43%,68% 43%,68% 24%,60% 17%,40% 17%,32% 24%,32% 43%,100% 43%,100% 97%,0 97%);
+}
+.atlas #chart-controls {
+  inset:var(--chart-top) calc(var(--chart-right) + 100px) auto auto;
+  flex-direction:row-reverse;background:var(--chart-face);z-index:6;
+}
+.atlas #chart-controls button {
+  display:grid;place-items:center;width:44px;height:44px;padding:0;
+  font:500 22px/1 system-ui,sans-serif;
+}
+.atlas #chart-controls button+button {border:0;border-right:1px solid var(--chart-rule)}
+.atlas #chart-controls :is(#chart-in,#chart-out) {font-size:22px}
+.atlas .map-north {display:block;right:calc(var(--chart-right) + 65px);top:calc(var(--chart-top) + 4px);font-weight:700}
+.atlas .scale-mark {left:var(--chart-left);bottom:max(12px,env(safe-area-inset-bottom))}
+.atlas :is(#beacon-pins button,.map-tag) {touch-action:none}
+.atlas #beacon-pins button {width:42px;height:42px}
+/* Only the pointer surface is clipped. Leave the focus ring and the
+   location caption on the real, keyboard-accessible button. */
+.atlas #beacon-pins button.adjacent {pointer-events:none}
+.atlas #beacon-pins button.adjacent::before {
+  content:"";position:absolute;inset:0;pointer-events:auto;clip-path:var(--pin-cell)
+}
+.atlas #beacon-pins button.adjacent i {
+  transform:rotate(45deg) scale(min(var(--pin-scale,1),var(--pin-room)))
+}
+@container sea (width < 768px) {
+  .atlas #chart-controls {inset:auto auto max(10px,env(safe-area-inset-bottom)) 50%;transform:translateX(-50%)}
+}
+@container sea (width < 565px) {
+  .atlas #sea #atlas {gap:5px;max-width:none}
+  .atlas #atlas button {gap:5px;padding-inline:10px;font-size:13px}
+  #atlas #chart-region {min-width:133px}
+  #atlas #depart {position:absolute;top:calc(100% + 6px);left:0;min-height:41px}
+  #atlas #chart-places button {font-size:13px}
+}
+@container sea (width < 365px) {
+  .atlas .map-north {right:calc(var(--chart-right) + 56px)}
+  #atlas #sail svg {display:none}
+  .atlas #atlas button {padding-inline:7px}
+  #atlas #chart-region {min-width:121px}
+  .atlas .scale-mark {bottom:calc(max(10px,env(safe-area-inset-bottom)) + 50px)}
+}
+/* A portrait playfield can be only 180–220px wide after rotating a phone.
+   Reserve the close button's entire touch target, even for a long place name. */
+@container sea (width < 315px) {
+  .atlas #sea #atlas {width:calc(100% - var(--chart-left) - var(--chart-right) - 52px)}
+  .atlas .map-north {right:calc(var(--chart-right) + 12px);top:calc(var(--chart-top) + 53px)}
+  #atlas #chart-region {flex:1;min-width:0;gap:3px;padding-inline:4px}
+  #atlas #chart-region svg:first-child {display:none}
+  #atlas #chart-name {overflow:hidden;text-overflow:ellipsis}
+  #atlas #sail {flex:none}
+  #chart-menu header {flex-wrap:wrap;gap:3px}
+  #chart-places {grid-template-columns:1fr}
+}
+@container sea (width < 240px) {
+  #atlas #chart-region {gap:1px;padding-inline:2px;font-size:12px}
+  #atlas #chart-region svg:last-child {width:11px}
+  #atlas #chart-name {white-space:normal;text-wrap:balance}
+  #atlas #sail {width:44px;padding-inline:0}
+  .port-atlas #atlas #sail .chart-globe,.atlas:not(.port-atlas) #atlas #sail .chart-fold {display:block}
+  #atlas #chart-scope {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+@container sea (height < 465px) and (width >= 535px) {
+  .atlas #chart-menu {width:min(551px,calc(100cqw - var(--chart-left) - var(--chart-right)))}
+  #chart-places {grid-template-columns:repeat(4,minmax(0,1fr))}
+  #atlas #chart-places button {font-size:13px;padding-inline:7px;gap:3px}
+  #chart-menu header {padding-block:8px}
+}
+@container sea (height < 320px) and (width < 768px) {
+  .atlas #sea:has(#chart-menu:not([hidden])) #chart-controls {visibility:hidden}
+}

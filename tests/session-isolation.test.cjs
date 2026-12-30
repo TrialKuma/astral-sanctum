@@ -14,6 +14,94 @@ function twoRuns(){
 
 const cards=g=>Array.from(g.state.deck,i=>g.activeSkill(i).id);
 
+test("GM 原地应用只改当前试跑，保留位置、进度、拾取物、已开传送点和生命比例",()=>{
+  const {w,normal,trial:g}=twoRuns(),s=g.state,p=s.player,gm=g.gm;
+  const stored=Array.from(w.storage),oldStats=JSON.stringify(normal.stats());
+  gm.unlockTravel();
+  gm.warp("plorant");
+  gm.addOrb("prism");
+  gm.unlockCards();
+  s.bag.salt=30;s.time=127;p.hp=g.stats().maxHp*.4;p.shotCd=.35;p.rollCd=.7;
+  const capture=()=>JSON.stringify([p.x,p.z,s.time,s.story,s.bag,s.beacons,s.defeated,s.orbs,s.deck,s.unlockedSkills,p.shotCd,p.rollCd]);
+  const before=capture(),spawn=gm.profile.zone;
+  const live=gm.applyProfile({...gm.profile,maxHp:10000,moveSpeed:12,baseAtk:60,zone:"bell"});
+  assert.equal(live.maxHp,10000);assert.equal(live.moveSpeed,12);
+  assert.equal(live.baseAtk,90,"基础攻击 60 叠加已拾取的 30 点攻击");
+  assert.equal(p.hp,4000);assert.equal(gm.profile.zone,spawn);
+  assert.equal(capture(),before);
+  assert.equal(g.zone(),"plorant");
+  gm.applyProfile({...gm.profile,startHp:70});
+  assert.equal(p.hp,7000);
+  assert.deepEqual(Array.from(w.storage),stored);
+  assert.ok(g.requestSwitchHero("ric").ok);
+  assert.notEqual(g.stats().maxHp,10000);
+  assert.ok(g.requestSwitchHero("knibbs").ok);
+  assert.equal(g.stats().maxHp,10000);
+  assert.equal(JSON.stringify(normal.stats()),oldStats);
+  assert.deepEqual(Array.from(w.storage).filter(([k])=>!k.endsWith("tables-hash")),stored.filter(([k])=>!k.endsWith("tables-hash")));
+});
+
+test("GM 原地调整珠子、精华、技能与世界等级，非法配置不部分生效",()=>{
+  const {trial:g}=twoRuns(),s=g.state,gm=g.gm,m=s.mobs.find(m=>m.maxSt>0&&!m.dead);
+  m.hp=m.maxHp/2;m.st=m.maxSt*.6;m.red=m.maxSt*.3;
+  const next=structuredClone(gm.profile),i=g.catalogue.rift.order[1];
+  next.worldTier=2;next.bag.salt=8;next.skills[i]=true;next.fire=4;
+  assert.throws(()=>gm.applyProfile({...next,fire:14,orbCapacity:10}));
+  assert.equal(s.worldTier,1);assert.equal(s.bag.salt,0);assert.equal(s.orbs.length,0);
+  gm.applyProfile(next);
+  assert.equal(s.worldTier,2);assert.equal(m.hp,Math.ceil(m.maxHp/2));
+  assert.ok(Math.abs(m.red/m.maxSt-.3)<.0001);
+  assert.equal(s.bag.salt,8);assert.ok(s.unlockedSkills[i]&&s.deck.includes(i));
+  assert.deepEqual(Array.from(s.orbs),Array(4).fill("fire"));
+  gm.applyProfile({...next,skills:next.skills.map((v,k)=>k===i?false:v)});
+  assert.ok(!s.unlockedSkills[i]&&!s.deck.includes(i));
+});
+
+test("GM 全开传送点只影响本次试跑，保留双印、任务、战利品及角色位置",()=>{
+  const {w,normal,trial}=twoRuns(),s=trial.state,world=trial.catalogue.world;
+  const before=JSON.stringify([s.player,s.story,s.defeated,s.bag,s.drops,s.unlockedSkills,s.travel,s.relicPulse]);
+  const stored=Array.from(w.storage);
+  assert.ok(!trial.canTravel("star")&&!trial.opened());
+  assert.ok(trial.gm.unlockTravel());
+  assert.equal(trial.gm.unlockTravel(),false,"重复点击不重复执行");
+  assert.equal(JSON.stringify([s.player,s.story,s.defeated,s.bag,s.drops,s.unlockedSkills,s.travel,s.relicPulse]),before);
+  assert.ok(!trial.opened()&&!trial.canTravel("missing"));
+  assert.ok(world.waypoints.length>0);
+  for(const id of world.byId.keys())assert.ok(trial.canTravel(id),id);
+  for(const point of world.waypoints){
+    assert.ok(s.beacons[point.id]&&trial.canTeleport(point.id),point.id);
+    assert.ok(!normal.state.beacons[point.id]&&!normal.canTeleport(point.id),point.id);
+  }
+  assert.equal(normal.gm,null);
+  assert.ok(!normal.canTravel("star"));
+  trial.save();
+  assert.deepEqual(Array.from(w.storage),stored);
+  assert.ok(trial.requestSwitchHero("ric").ok);
+  assert.ok(trial.canTravel("star")&&world.waypoints.every(point=>s.beacons[point.id]));
+  const fresh=w.Expedition.create({hero:trial.hero,trialProfile:trial.catalogue.tuning.defaults()});
+  assert.ok(!fresh.canTravel("star")&&!world.waypoints.some(point=>fresh.state.beacons[point.id]));
+});
+
+test("GM 全开后可从地图前往每个信标和营地，交战限制保持生效",()=>{
+  const {trial}=twoRuns(),s=trial.state,world=trial.catalogue.world;
+  trial.gm.unlockTravel();
+  s.dangerUntil=s.time+3;
+  assert.ok(!trial.teleport(world.waypoints[0].id)&&!trial.warpToZone("star"));
+  s.dangerUntil=0;
+  for(const point of world.waypoints){
+    assert.ok(trial.teleport(point.id),point.id);
+    for(let tick=0;tick<120&&s.travel;tick++)trial.step(1/60);
+    assert.equal(s.travel,null);
+    assert.equal(trial.zone(),point.home);
+    assert.ok(Math.hypot(s.player.x-point.x,s.player.z-point.z)<2,point.id);
+  }
+  for(const id of world.byId.keys()){
+    assert.ok(trial.warpToZone(id),id);
+    assert.equal(trial.zone(),id);
+  }
+  assert.equal(trial.opened(),false);
+});
+
 for(const hero of ["ric","haart"]){
   test("saving an inactive campaign while GM controls "+hero+" keeps learned skills and deck",()=>{
     const {w,normal,trial}=twoRuns();

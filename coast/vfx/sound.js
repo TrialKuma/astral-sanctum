@@ -43,6 +43,12 @@ const BattleSound=(()=>{
       ["t",.012,.91,.38,606,536,.001],["t",.026,1.02,.24,883,818,.001],["t",.04,.7,.12,1530,1492,.001]],
     ward:[["t",0,.44,.31,393,586,.014],["t",.038,.61,.23,794,879,.008],["n",.01,.31,.43,3000,760,.01]],
     loot:[["t",0,.31,.23,932,966,.004],["t",.049,.32,.19,1396,1450,.003],["t",.104,.47,.12,2093,2093,.001]],
+    // A bronze clapper impact with slowly decaying, inharmonic partials.
+    belfry:[["n",0,.07,.087,3880,840,.001],["t",0,4.24,.32,169,168.8,.006],
+      ["t",.002,4.72,.39,337.2,337.1,.004],["t",.005,3.4,.17,339.1,339,.005],
+      ["t",.003,2.46,.18,408,408,.003],["t",.001,1.83,.17,503,502,.003],
+      ["t",.002,2.7,.2,686.9,686.8,.003],["t",0,1.17,.105,923,922,.002],
+      ["t",.001,.77,.077,1684,1683,.002],["t",0,.32,.068,2523,2519,.002]],
     chime:[["t",0,.117,.29,980,1320,.002],["t",.01,.216,.12,1960,2560,.002]]
   };
   function synth(name){
@@ -72,6 +78,7 @@ const BattleSound=(()=>{
   }
   function cue(e){
     const hero=e.hero??globalThis.Grande?.hero;
+    if(e.kind==="belfry")return ["belfry",.74,1];
     if(e.kind==="refraction")return ["chime",.48,e.index===1?1.35:1.8];
     if(e.kind==="awaken")return ["awaken",.8,1];
     if(e.kind==="gain")return ["receipt",.63,1];
@@ -80,8 +87,10 @@ const BattleSound=(()=>{
       if(e.kind==="blade")return ["pendulum",.62,1,e.side];
       if(e.kind==="element-flight")return ["thread",.56,.71+(e.index||0)*.15];
       if(e.kind==="contact"&&e.i===1)return ["knock",.38,1.26];
-      if(e.kind==="ward"&&e.sk)return ["ice",.61,.77];
-      if(e.kind==="blast"&&e.sk?.id==="H04")return e.index===e.sk.hits-1?["break",.74,.83]:["ice",.43,.87+e.index*.061];
+      if(e.kind==="ward"&&e.sk)return ["chime",.64,.82];
+      if(e.kind==="fan")return ["thread",.66,.92];
+      if(e.kind==="blast"&&e.sk?.id==="H05")return ["break",.78,.96];
+      if(e.kind==="blast"&&e.sk?.id==="H06")return e.index===e.sk.hits-1?["break",.74,.83]:["chime",.46,.87+e.index*.061];
     }
     if(hero){
       if(e.kind==="pulse")return e.weapon==="spear"?["cast",.38,1.5]:["round",.57,hero==="ric"?.94:1.13,e.side];
@@ -93,7 +102,7 @@ const BattleSound=(()=>{
         if(e.kind==="contact"&&e.i===1)return ["drive",.51,1.21];
         if(e.kind==="meteor")return ["fall",.71,.88];
         if(e.kind==="blast")return ["break",.92,.68];
-      }else if(e.kind==="ward")return ["shell",.73,.65];
+      }else if(e.kind==="ward")return ["round",.72,.82];
     }
     if(e.kind==="contact"){
       if(e.melee){
@@ -106,7 +115,7 @@ const BattleSound=(()=>{
       return [key,e.dot?.11:e.i<0?.31:e.i===4?.24:.63,e.crit?1.12:.99,e.side];
     }
     if(e.kind==="element-flight"){
-      if(e.sk?.id==="N06")return ["round",.8,.73];
+      if(e.sk?.id==="N06"||e.sk?.id==="N02")return ["round",.8,e.sk?.id==="N02"?1.15:.73];
       return [e.i===2?"sweep":"cast",.44,[.89,1.74,1.24][e.i]??1];
     }
     if(e.kind==="element-hit"&&e.i===0)return ["thud",.68,.88];

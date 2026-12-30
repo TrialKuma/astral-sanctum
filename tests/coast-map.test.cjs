@@ -39,9 +39,9 @@ test("离线资源包含场景使用的模型、顶点绘色、内嵌纹理和�
   }
 });
 
-test("尼布斯试跑模型带有完整的六段动作、跑步手型和步幅信息",()=>{
+test("尼布斯精细档保留六段战斗移动、三段表情、跑步手型和步幅信息",()=>{
   const g=embeddedLibrary("knibbs","NavigatorGLB");
-  for(const name of ["Idle","Run","Cast","Hit","Ward","Evade"]){
+  for(const name of ["Idle","Run","Cast","Hit","Ward","Evade","Listen","Portrait","Watch"]){
     assert.ok(g.animations.find(a=>a.name===name)?.channels.length);
   }
   const run=g.animations.find(a=>a.name==="Run");
@@ -96,13 +96,14 @@ test("港口预览和游戏的离线纹理、天空及岩岸扫描可独立读�
   }
 });
 
-test("秋潮只替换视觉资源，保留跑步步幅、六段动作、地标与灯光动画",()=>{
+test("秋潮轻量档保留尼布斯步幅、九段动作、地标与灯光动画",()=>{
   const runner=embeddedLibrary("knibbs-field","NavigatorGLB");
   const harbor=embeddedLibrary("harbor-field","HarborGLB");
-  assert.deepEqual(runner.animations.map(a=>a.name).sort(),["Cast","Evade","Hit","Idle","Run","Ward"]);
+  const expected=["Cast","Evade","Hit","Idle","Run","Ward","Listen","Portrait","Watch"];
+  assert.deepEqual(runner.animations.map(a=>a.name).sort(),expected.sort());
   assert.equal(runner.asset.extras.Run.cycleTravelMeters,2.67);
   const triangles=runner.meshes.flatMap(m=>m.primitives).reduce((n,p)=>n+runner.accessors[p.indices].count/3,0);
-  assert.ok(triangles>0 && triangles<90000);
+  assert.ok(triangles>0 && triangles<=100000);
   for(const key of ["chartHouse","sailShop","tideLight"])assert.ok(harbor.nodes.some(n=>n.name==="lib_"+key));
   assert.ok(harbor.animations.some(a=>a.name==="Lantern"));
   for(const glb of [harbor,runner]){

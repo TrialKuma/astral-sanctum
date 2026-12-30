@@ -109,10 +109,10 @@ function makeSpellView(T,scene,surfaceAt,material,camera){
   const chevron=strip(1,v=>-Math.abs(v)*.82);
   const facing=new T.Mesh(chevron,material("#ffe6a1",.98));
   facing.scale.set(.57,1,.43);scene.add(facing,lock);
-  const show=(s,p,prey,atlas,sockets)=>{
+  const show=(s,p,prey,atlas,sockets,eyeView=false)=>{
     const ready=!atlas&&s.fallenAt==null;
     preview(ready&&s.aim,p);
-    facing.visible=ready&&!s.aim;lock.visible=ready&&!!prey;
+    facing.visible=ready&&!eyeView&&!s.aim;lock.visible=ready&&!!prey;
     const angle=Math.atan2(p.dirZ,p.dirX);
     facing.position.set(p.x+1.4*p.dirX,surfaceAt(p.x,p.z)+.25,p.z+1.4*p.dirZ);
     facing.rotation.y=-angle;
@@ -125,7 +125,7 @@ function makeSpellView(T,scene,surfaceAt,material,camera){
     const frame=atlas?null:sockets.project(s);
     elements.draw(frame?.effects||[],frame);
   };
-  return Object.assign(show,{bind:elements.bind,render:elements.render,
+  return Object.assign(show,{bind:elements.bind,prepareRunner:elements.prepareRunner,render:elements.render,
     preload(renderer){
       elements.preload(renderer);
       renderer.compile(lock,camera,scene);

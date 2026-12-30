@@ -239,10 +239,12 @@ test("潮湿共鸣 · 冰暗伤害与染红增幅，潮汐定时推移且礁盘�
   const {Grande,Expedition,Rift}=world("ric","north-ebisdo");
   const g=Expedition.create(),s=g.state,r=Grande.region,p=s.player,st=g.stats();
   assert.equal(st.law,"wet");
-  for(const id of ["R01","R02"]){
+  for(const id of ["R01","R06"]){
     const skill=Rift.skills[Rift.index(id)],dry=Rift.resolveDamage({...st,law:null},skill),wet=Rift.resolveDamage(st,skill);
     close(wet.raw,dry.raw*1.2);close(wet.budget,dry.budget*1.2);
   }
+  const lightSkill=Rift.skills[Rift.index("R02")],dryLight=Rift.resolveDamage({...st,law:null},lightSkill),wetLight=Rift.resolveDamage(st,lightSkill);
+  close(wetLight.raw,dryLight.raw);close(wetLight.budget,dryLight.budget);
   let dz=0;
   const run=(x,z,t)=>{p.x=x+r.x;p.z=z+r.z;s.time=t;dz=0;r.current({state:s,p,move:(a,b,d)=>dz+=d},1/60);return dz;};
   assert.equal(run(165,-128,4),0);assert.ok(run(165,-128,8)<0);

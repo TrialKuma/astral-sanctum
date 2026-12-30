@@ -3,13 +3,60 @@
 // Scratch controls are installed on trials only. Mutable hero references are
 // looked up on demand so a practice run can switch parties without restarting.
 function createCoastTrial({game,session,flags,trace,advance,dist,enterBreak,lunge,relocate,regionAt,
-  clearSpells,resetMob,kill,enqueue,removeOrb}){
+  clearSpells,resetMob,kill,enqueue,removeOrb,invalidate,scaleVitals}){
   const {world:Coast}=session;
   const {state,stats,counts,switchWeapon,target,equip,zone,news,warpToZone}=game;
   const {mobs,player:p,defeated,cooldowns}=state;
   let timeScale=1;
+  // Edit a paused trial without rebuilding the expedition or touching the
+  // ordinary balance catalogue. Initial inventory is not live inventory.
+  function applyProfile(raw){
+    const {tuning,profile,rift}=session,next=tuning.validate(raw);
+    const before=stats(),changeHp=next.startHp!==profile.startHp;
+    const fraction=changeHp?next.startHp/100:p.hp/before.maxHp;
+    const changeOrbs=tuning.elements.some(key=>next[key]!==profile[key]);
+    if(next.worldTier!==profile.worldTier){
+      state.worldTier=next.worldTier;
+      for(const m of mobs){
+        if(m.comboDummy||m.eventMob||!m.maxHp)continue;
+        const red=m.maxSt?m.red/m.maxSt:0;
+        scaleVitals(m,m.hp/m.maxHp,m.maxSt?m.st/m.maxSt:1);
+        m.red=Math.min(m.st,red*m.maxSt);
+      }
+    }
+    for(const [key,value] of Object.entries(next.bag)){
+      if(value!==profile.bag[key])state.bag[key]=value;
+    }
+    for(const i of rift.order){
+      if(profile.skills[i]===next.skills[i])continue;
+      state.unlockedSkills[i]=next.skills[i];
+      const slot=state.deck.indexOf(i);
+      if(!next.skills[i]&&slot>=0)state.deck.splice(slot,1);
+    }
+    for(const i of rift.order){
+      if(next.skills[i]&&!profile.skills[i]&&state.deck.length<state.slots&&!state.deck.includes(i))state.deck.push(i);
+    }
+    if(changeOrbs||next.orbCapacity!==profile.orbCapacity){
+      state.orbCapacity=next.orbCapacity;
+      if(changeOrbs){
+        while(state.orbs.length)removeOrb(state.orbs.length-1);
+        for(const e of tuning.startingOrbs(next))enqueue(e,"gm");
+      }else while(state.orbs.length>state.orbCapacity){
+        removeOrb(Math.max(0,state.orbs.findIndex(e=>e!=="prism")));
+      }
+    }
+    // The spawn belongs to restart only. Retain hot edits when switching
+    // away and back to this hero, never persist them as tomorrow's template.
+    Object.assign(profile,next,{zone:profile.zone});
+    invalidate();
+    const after=stats();
+    if(p.hp>0&&(changeHp||after.maxHp!==before.maxHp))p.hp=Math.min(after.maxHp,Math.max(1,after.maxHp*fraction));
+    if(!p.swing?.pending&&after.attackInterval<before.attackInterval)p.shotCd=Math.min(p.shotCd,after.attackInterval);
+    if(after.rollCooldown<before.rollCooldown)p.rollCd=Math.min(p.rollCd,after.rollCooldown);
+    return after;
+  }
   return {
-    flags,
+    flags,applyProfile,
     get profile(){return session.profile;},
     resetDay(){return session.career?.refreshDay(true);},
     grantMaterials(){if(session.career)for(const id of Object.keys(state.materials))state.materials[id]+=50;},
@@ -111,6 +158,17 @@ function createCoastTrial({game,session,flags,trace,advance,dist,enterBreak,lung
       return true;
     },
     warp(zone) { return warpToZone(zone,true); },
+    unlockTravel() {
+      // Map access without issuing seals, defeating bosses or firing arrival rewards.
+      let changed=!session.allTravelUnlocked;
+      session.allTravelUnlocked=true;
+      for(const {id} of Coast.waypoints) {
+        if(state.beacons[id])continue;
+        state.beacons[id]=true;
+        changed=true;
+      }
+      return changed;
+    },
     encounter(id,action) {
       const m=mobs.find(mob=>mob.site.id===id);
       if (!m) return false;
@@ -144,6 +202,22 @@ function visitCoastPreview({campaign,world:Coast},state,zone,visit){
   if(!campaign?.run||!campaign.kit||!visit)return false;
   const {region}=campaign;
   const {player,court}=state;
+  // Only the existing named, isolated playtest slots may open a den. Start
+  // beyond aggro range and let the normal simulation handle the approach.
+  const den=visit.startsWith("at-wild-")&&Coast.bySite.get(visit.slice(3));
+  if(den?.wild){
+    for(const [dx,dz] of [[0,12],[12,0],[-12,0],[0,-12],[0,10],[10,0],[-10,0],[0,-10]]){
+      const x=den.x+dx,z=den.z+dz;
+      if(!Coast.walkable(x,z)||Coast.district(x,z).id!==den.home||!Coast.clear({x,z},den))continue;
+      if(state.mobs.some(m=>!m.dead&&!m.site.resource&&Math.hypot(m.x-x,m.z-z)<=m.site.notice+2))continue;
+      state.previewHome=den.home;
+      state.reach?.leave();
+      Object.assign(player,{x,z,dirX:-Math.sign(dx),dirZ:-Math.sign(dz)});
+      state.arch?.settle();court?.sync();
+      return false;
+    }
+    return false;
+  }
   const reach=visit.startsWith("reach-")&&Coast.reaches?.byId.get(visit.slice(6));
   if(reach){
     state.previewHome=reach.id;

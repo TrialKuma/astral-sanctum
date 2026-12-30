@@ -6,43 +6,144 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#122c30">
   <title>格朗德 · 水幕回响</title>
-  <link rel="stylesheet" href="./coast/coast.css">
-  <link rel="stylesheet" href="./coast/gm.css?v=26a">
+  <link rel="stylesheet" href="./coast/loading.css?v=34a&rev=d5e1ba36d8f8">
+  <link rel="stylesheet" href="./coast/coast.css?rev=06eab659f97e">
+  <link rel="stylesheet" href="./coast/gm.css?v=35c&rev=7ebf48fdcb36">
   <link rel="stylesheet" href="./coast/shore.css?v=27a">
   <link rel="stylesheet" href="./coast/build.css?v=28a">
   <link rel="stylesheet" href="./coast/editor.css?v=26a">
   <link rel="stylesheet" href="./coast/formula.css?v=14a">
-  <link rel="stylesheet" href="./coast/insignia.css?v=28a">
-  <link rel="stylesheet" href="./coast/grande.css?v=30b">
-  <link rel="stylesheet" href="./coast/battle-hud.css?v=28a">
+  <link rel="stylesheet" href="./coast/insignia.css?v=28a&rev=ef6bf7d800c8">
+  <link rel="stylesheet" href="./coast/grande.css?v=36a&rev=d9c5382499bb">
+  <link rel="stylesheet" href="./coast/battle-hud.css?v=36a&rev=8fa4033a2c84">
 <link rel="stylesheet" href="./coast/v09.css?v=30c">
   <link rel="stylesheet" href="./coast/settings.css?v=14a">
+  <link rel="stylesheet" href="./coast/field-symbols.css?v=33a&rev=4d7ba718c0d2">
+  <link rel="stylesheet" href="./coast/field-book.css?v=lu5&rev=a5a0997c0b31">
+  <link rel="stylesheet" href="./coast/wayposts.css?v=wp1&rev=4dacfb1b195d">
+  <link rel="stylesheet" href="./coast/atlas.css?v=lu14&rev=81abde855477">
+  <link rel="stylesheet" href="./coast/minimap.css?v=nav1&rev=ef0eee952940">
+  <link rel="stylesheet" href="./coast/coordinates.css?v=nav1&rev=5eb382df22d3">
 </head>
 <body class="playing">
-<main id="app">
+<section id="loading" data-phase="entry" aria-label="载入游戏">
+  <picture aria-hidden="true">
+    <source media="(max-aspect-ratio: 1/1)" type="image/avif" srcset="./coast/assets/loading/harbor-tall.avif">
+    <source media="(max-aspect-ratio: 1/1)" srcset="./coast/assets/loading/harbor-tall.webp">
+    <source type="image/avif" srcset="./coast/assets/loading/harbor-wide.avif">
+    <img src="./coast/assets/loading/harbor-wide.webp" alt="" decoding="async" fetchpriority="high" draggable="false"
+      onerror="this.onerror=null;this.parentElement.querySelectorAll('source[type]').forEach(source=>source.remove())">
+  </picture>
+  <h1 class="voyage-title">
+    <svg class="voyage-rose" viewBox="0 0 196 76" aria-hidden="true" fill="none">
+      <defs>
+        <linearGradient id="rose-metal" x2="0" y2="1">
+          <stop stop-color="#fffbe3"/><stop offset=".53" stop-color="#ffd88b"/><stop offset="1" stop-color="#ba7833"/>
+        </linearGradient>
+        <path id="rose-wing" d="M2 38h27l5-2 5 2h33M24 38l-4 2-4-2 4-2zm22 0c17-1 23-10 30-16M48 38c15 1 21 8 28 14"/>
+        <g id="rose-needle">
+          <path d="M98 1l5.6 31L98 38l-5.6-6Z" fill="url(#rose-metal)"/>
+          <path d="M98 4v32l4-4Z" fill="#a8692d"/>
+        </g>
+      </defs>
+      <g stroke="url(#rose-metal)" stroke-width="1">
+        <use href="#rose-wing"/><use href="#rose-wing" transform="translate(196) scale(-1 1)"/>
+        <circle cx="98" cy="38" r="25"/>
+        <circle cx="98" cy="38" r="21.8" stroke-dasharray="1 3.28" opacity=".76"/>
+        <path d="M79 19l38 38m0-38L79 57" stroke-width="1.2"/>
+      </g>
+      <use href="#rose-needle"/><use href="#rose-needle" transform="rotate(90 98 38)"/>
+      <use href="#rose-needle" transform="rotate(180 98 38)"/><use href="#rose-needle" transform="rotate(270 98 38)"/>
+      <circle cx="98" cy="38" r="7.2" fill="#103742" stroke="#ffe3a0" stroke-width="1.5"/>
+      <path d="M98 32l4 6-4 6-4-6z" fill="#95ffea"/>
+    </svg>
+    <b>格朗德</b><span>水幕回响</span>
+  </h1>
+  <div class="voyage-meter">
+    <div class="voyage-line">
+      <strong id="loading-place" hidden></strong>
+      <span id="loading-step" role="status">正在载入游戏…</span>
+      <span id="loading-percent" aria-hidden="true"></span>
+      <button id="loading-retry" type="button" hidden>重新载入</button>
+    </div>
+    <div id="loading-track" role="progressbar" aria-label="载入进度" aria-valuemin="0" aria-valuemax="100" aria-describedby="loading-step">
+      <i aria-hidden="true"></i>
+    </div>
+  </div>
+</section>
+<main id="app" inert>
   <section id="sea" aria-label="格朗德猎场">
     <canvas id="terrain" tabindex="-1" aria-label="群岛三维场景"></canvas>
     <div class="bt-veil" aria-hidden="true"></div>
     <div class="map-north" aria-hidden="true">N<i></i></div>
-    <div class="scale-mark" aria-hidden="true"><i></i>20 m</div>
+    <div class="scale-mark" aria-hidden="true"><i></i><span>20 m</span></div>
     <div id="districts" aria-hidden="true"></div>
     <canvas id="map-points" aria-hidden="true"></canvas>
     <div id="tags" aria-label="地图上的目的地"></div>
     <div id="beacon-pins" role="group" aria-label="引路信标"></div>
     <nav id="chart-controls" aria-label="海图视野">
-      <button type="button" id="chart-out" aria-label="缩小地图">−</button>
-      <button type="button" id="chart-fit" aria-label="复位地图" title="复位地图">复位</button>
       <button type="button" id="chart-in" aria-label="放大地图">＋</button>
+      <button type="button" id="chart-fit" aria-label="复位地图" title="复位地图">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.3"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></svg>
+      </button>
+      <button type="button" id="chart-out" aria-label="缩小地图">−</button>
     </nav>
     <button type="button" id="chart-close" aria-label="关闭地图" title="关闭地图 (Esc / M)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5 19 19M19 5 5 19"/></svg>
     </button>
     <nav id="atlas" aria-label="地图切换">
-      <button type="button" id="sail">世界地图</button>
+      <button type="button" id="chart-region" aria-expanded="false" aria-controls="chart-menu" title="选择地区">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 10c0 5.3-7.5 12-7.5 12S4.5 15.3 4.5 10a7.5 7.5 0 1 1 15 0Z"/><circle cx="12" cy="10" r="2.8"/></svg>
+        <span id="chart-name"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+      </button>
+      <button type="button" id="sail">
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="chart-globe"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.5" ry="9.5"/><path d="M3 9h18M3 15h18"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="chart-fold"><path d="M2 5.5 8 3l8 2.5L22 3v15.5L16 21l-8-2.5L2 21ZM8 3v15.5m8-13V21"/></svg>
+        <span id="chart-scope">世界地图</span>
+      </button>
       <button type="button" id="depart" hidden></button>
+      <section id="chart-menu" aria-label="选择地区" hidden>
+        <header><strong>地区定位</strong><small>仅浏览地图，不传送</small></header>
+        <div id="chart-places"></div>
+      </section>
     </nav>
+    <div id="coordinate-marker" role="img" aria-label="我的标记" hidden>
+      <svg viewBox="0 0 31 40" aria-hidden="true"><path class="flag" d="M6 37V4m0 1q5-4 12 0t10-1l-5 7 5 7q-4 4-11 1T6 18Z"/><path d="m6 33 4 4-4 4-4-4Z"/></svg>
+    </div>
+    <div id="coordinate-target" aria-hidden="true" hidden></div>
+    <span id="coordinate-hover" aria-hidden="true" hidden></span>
+    <aside id="chart-coordinates" aria-label="地图坐标" hidden>
+      <form id="coordinate-search" hidden>
+        <label for="coordinate-input">查找坐标</label>
+        <button id="coordinate-cancel" type="button" aria-label="收起坐标查找">×</button>
+        <input id="coordinate-input" type="text" enterkeyhint="search" maxlength="200" autocomplete="off" spellcheck="false"
+          placeholder="输入 X, Z 或粘贴地点" aria-describedby="coordinate-feedback">
+        <button id="coordinate-go" type="submit">查看</button>
+        <span id="coordinate-feedback" role="status"></span>
+      </form>
+      <div id="coordinate-choice" hidden>
+        <div><strong id="coordinate-name"></strong><small id="coordinate-note"></small></div>
+        <button id="coordinate-confirm" type="button">标记这里</button>
+        <button id="coordinate-clear" type="button" hidden>清除标记</button>
+        <button id="coordinate-dismiss" type="button" aria-label="取消选点">×</button>
+      </div>
+      <div id="coordinate-strip">
+        <button id="coordinate-copy" type="button" aria-label="复制地点坐标" title="复制地点坐标">
+          <b>X</b><span></span><b>Z</b><span></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h2"/></svg>
+        </button>
+        <button id="coordinate-find" type="button" aria-label="查找坐标" title="查找坐标" aria-expanded="false" aria-controls="coordinate-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg>
+          <span>查找</span>
+        </button>
+        <button id="coordinate-mine" type="button" title="查看我的标记" aria-label="查看我的标记" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 22V3m0 1q4-3 9 0 4 2 7-1l-3 6 3 4q-4 3-8 1t-8 0Z"/></svg>
+        </button>
+      </div>
+    </aside>
+    <output id="coordinate-message" hidden></output>
     <output id="map-hint" hidden></output>
-    <div id="field-labels"></div>
+    <div id="field-labels" role="presentation"></div>
     <div id="numbers" aria-hidden="true"></div>
 
     <div id="play-hud">
@@ -53,6 +154,8 @@
       <button id="show-map" title="打开地图 (M) · 左右转向，上拖至肩后和第一视角，下拖拉远" aria-label="打开地图，左右拖动转向，向上拖到第一视角，向下拖动拉远" aria-controls="atlas" aria-expanded="false">
         <canvas id="mini-map" width="280" height="280" aria-hidden="true"></canvas>
       </button>
+      <button id="map-coordinates" type="button" title="复制当前位置" aria-label="复制当前位置" hidden><b>X</b><span></span><b>Z</b><span></span></button>
+      <output id="map-distance" aria-label="个人标记距离" aria-live="off" hidden></output>
       <nav id="tools" aria-label="猎场工具">
         <div id="hero-rail">
           <div id="field-party" role="group" aria-label="切换同行角色" hidden></div>
@@ -60,18 +163,46 @@
             <svg viewBox="0 0 28 28"><circle cx="14" cy="8.5" r="5"/><path d="M4 24c0-5.2 4.6-8 10-8s10 2.8 10 8Z"/></svg>
           </button>
         </div>
+        <button id="city-guide" type="button" hidden aria-label="卢斯盖特城内引路" aria-haspopup="dialog" aria-controls="reach-lift">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2v2m0 6v3m0 5v4M4 4H18l3 3-3 3H4zM19 13H6l-3 2.5L6 18h13z"/></svg><span>引路</span>
+        </button>
+        <button id="bag-open" title="背包 (B)" aria-label="背包" aria-haspopup="dialog" aria-controls="field-book"><i class="field-icon" data-icon="bag" aria-hidden="true"></i></button>
         <button id="open-settings" title="设置" aria-label="设置" aria-haspopup="dialog" aria-controls="settings-view">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.9 2h4.2l.62 2.63 2.13 1.24 2.58-.79 2.1 3.64-1.96 1.86v2.84l1.96 1.86-2.1 3.64-2.58-.79-2.13 1.24L14.1 22H9.9l-.62-2.63-2.13-1.24-2.58.79-2.1-3.64 1.96-1.86v-2.84L2.47 8.72l2.1-3.64 2.58.79 2.13-1.24Z"/><circle cx="12" cy="12" r="3.7"/></svg>
         </button>
       </nav>
-      <div id="quest" hidden><b></b><button type="button" id="field-law" aria-expanded="false" aria-controls="field-effects" hidden></button><aside id="field-effects" aria-label="当前状态效果" tabindex="0" hidden></aside><span></span></div>
-      <button class="place-use" id="beacon-use" aria-label="信标传送" hidden>传送</button>
-      <button class="place-use" id="forge-use" hidden>锻造</button>
-      <button id="station" hidden></button>
-      <button id="speak" hidden></button>
-      <div id="hunt-route">
-        <div id="bearing" hidden><i>➤</i><span></span></div>
-        <button id="resonate-use" hidden></button>
+      <div id="mission-stack">
+        <div id="quest" hidden>
+          <div id="task-strip">
+            <div id="mission-list" role="group" aria-label="进行中的任务">
+              <button id="main-task" type="button" class="mission-row" data-task="story">
+                <i class="field-icon" data-icon="quest" aria-hidden="true"></i>
+                <b id="quest-title"></b><span id="quest-goal"></span>
+              </button>
+            </div>
+            <button id="journal-open" type="button" aria-label="打开任务列表" aria-controls="field-book" aria-haspopup="dialog" title="任务 (L)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3H20v14.5H6.5a2 2 0 0 0 0 4H20M4.5 19.5V5a2 2 0 0 1 2-2M19 17.5v4M9 8h7M9 12h5"/></svg>
+            </button>
+          </div>
+          <button type="button" id="field-law" aria-expanded="false" aria-controls="field-effects" hidden></button>
+          <aside id="field-effects" aria-label="当前状态效果" tabindex="0" hidden></aside>
+        </div>
+        <div id="hunt-route">
+          <button id="route-map" type="button" hidden><i class="field-icon" data-icon="warp" aria-hidden="true"></i><span>查看地图</span></button>
+          <div id="bearing" hidden><i aria-hidden="true"></i><span></span></div>
+          <button id="resonate-use" hidden></button>
+        </div>
+        <div id="road-closure" role="status" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.8 10V7a5.2 5.2 0 0 1 10.4 0v3"/><rect x="4" y="10" width="16" height="12" rx="2"/><path d="M12 15v2"/></svg>
+          <b></b><span></span>
+        </div>
+      </div>
+      <div id="arch-transit" hidden><strong role="status"></strong><span></span></div>
+      <div id="field-actions" role="group" aria-label="附近的交互">
+        <button id="speak" hidden><i class="field-icon" aria-hidden="true"></i><span></span></button>
+        <button class="place-use" id="forge-use" hidden><i class="field-icon" data-icon="forge" aria-hidden="true"></i><span>锻造</span></button>
+        <button class="place-use" id="beacon-use" aria-label="信标传送" hidden><i class="field-icon" data-icon="warp" aria-hidden="true"></i><span>信标传送</span></button>
+        <button id="station" hidden><i class="field-icon" data-icon="warp" aria-hidden="true"></i><span></span></button>
       </div>
       <div id="awakening-banner" role="status" hidden><i aria-hidden="true" hidden></i><strong id="awaken-title"></strong><span id="awaken-sub"></span></div>
       <div id="status-msg" role="status"></div>
@@ -105,12 +236,30 @@
         <small aria-hidden="true"></small>
       </button>
     </div>
-    <div id="loading" role="status">正在载入格朗德猎场…</div>
+    <output id="passage-wait" role="status" hidden></output>
   </section>
 </main>
+<dialog id="field-book" aria-labelledby="book-heading">
+  <header>
+    <nav aria-label="行装">
+      <button data-page="quest"><i class="field-icon" data-icon="quest" aria-hidden="true"></i>任务</button>
+      <button data-page="bag"><i class="field-icon" data-icon="bag" aria-hidden="true"></i>背包</button>
+    </nav>
+    <h2 id="book-heading"></h2>
+    <button id="book-close" aria-label="关闭">×</button>
+  </header>
+  <div id="book-body"></div>
+  <footer></footer>
+</dialog>
 <dialog id="reach-lift" aria-labelledby="reach-title">
   <header><b id="reach-title"></b><button type="button" aria-label="关闭">×</button></header>
   <div></div>
+</dialog>
+<dialog id="coordinate-dialog" aria-labelledby="coordinate-dialog-title">
+  <strong id="coordinate-dialog-title">复制地点</strong>
+  <p>请选择下方文字，再使用设备的复制功能。</p>
+  <textarea id="coordinate-text" readonly rows="3" aria-label="地点坐标" autofocus></textarea>
+  <form method="dialog"><button type="button" id="coordinate-select">全选</button><button>完成</button></form>
 </dialog>
 <dialog id="settings-view" aria-labelledby="settings-title">
   <header>
@@ -146,6 +295,10 @@
     <div class="setting-row">
       <span>战斗震屏</span>
       <button id="screen-shake" class="toggle" type="button" aria-label="战斗震屏" aria-pressed="true"></button>
+    </div>
+    <div class="setting-row">
+      <span>小地图坐标</span>
+      <button id="show-coordinates" class="toggle" type="button" aria-label="小地图坐标" aria-pressed="true"></button>
     </div>
     <div id="apply-detail" hidden>
       <p>切换画质会重新载入并回到营地，进度保留。</p>
@@ -206,8 +359,8 @@
       </nav>
       <div class="gm-scroll" id="gm-scroll">
         <section id="gm-profile-pane" role="tabpanel" aria-labelledby="gm-tab-profile">
-          <div class="gm-section-title"><h3>开局配置</h3><span id="gm-draft"></span></div>
-          <p class="gm-help">保存后停在第 0 秒，可查看初始读数或继续试跑。试跑进度独立于普通存档。</p>
+          <div class="gm-section-title"><h3>开局配置</h3><button type="button" id="gm-draft" disabled>应用到当前试跑</button></div>
+          <p class="gm-help">原地应用保留位置和进度。保存并重开会更新开局模板，从第 0 秒开始。两种操作都不影响普通存档。</p>
           <form id="gm-profile" novalidate></form>
           <div class="gm-file-tools">
             <button type="button" id="gm-defaults">载入默认值</button>
@@ -237,7 +390,11 @@
           </fieldset>
           <fieldset><legend>战斗开关</legend><div class="gm-switches" id="gm-switches"></div></fieldset>
           <fieldset><legend>猎场与目标</legend>
-            <div class="gm-command-row"><label>区域 <select id="gm-zone"></select></label><button type="button" data-gm="warp">传送至营地</button></div>
+            <div class="gm-command-row">
+              <label>区域 <select id="gm-zone"></select></label>
+              <button type="button" data-gm="warp">传送至营地</button>
+              <button type="button" data-gm="unlockTravel">全开传送点</button>
+            </div>
             <label class="gm-target-select">指令目标 <select id="gm-enemy"></select></label>
             <div class="gm-command-row" id="gm-encounter">
               <button type="button" data-enemy="locate">前往目标</button><button type="button" data-enemy="reset">重置目标</button>
@@ -262,37 +419,53 @@
     <p class="gm-feedback" id="gm-feedback" role="status"></p>
     <footer class="gm-foot">
       <button type="button" id="gm-leave">返回普通游戏</button>
-      <button type="button" id="gm-resume">继续试跑</button>
-      <button type="submit" form="gm-profile" id="gm-apply" class="gm-primary">保存并重开试跑</button>
+      <button type="button" id="gm-apply">保存并重开试跑</button>
+      <button type="submit" form="gm-profile" id="gm-resume" class="gm-primary">继续试跑</button>
     </footer>
   </div>
 </dialog>
 <script src="./vendor/three.file.min.js"></script>
 <script src="./vendor/gltf.file.js"></script>
-<script src="./coast/autumn.js?v=11b"></script>
-<script src="./coast/harbor-street.js?v=30c"></script>
-<script src="./coast/platform.js?v=26a"></script>
-<script src="./coast/config/tables-data.js"></script>
-<script src="./coast/config/table-codec.js?v=30b"></script>
-<script src="./coast/world.js?v=30a"></script>
+<script src="./coast/autumn.js?v=lu15&rev=5005365525fc"></script>
+<script src="./coast/tide-light.js?rev=461e4f0556e2"></script>
+<script src="./coast/harbor-street.js?v=36a&rev=1cd333639886"></script>
+<script src="./coast/platform.js?v=26a&rev=00e118ff2f9c"></script>
+<script src="./coast/config/tables-data.js?rev=01bacf27eaa9"></script>
+<script src="./coast/config/table-codec.js?v=wild1&rev=6fe0b34938f4"></script>
+<script src="./coast/world.js?v=lu14&rev=af33c3b7a4af"></script>
 <script src="./coast/presentation.js?v=25a"></script>
-<script src="./coast/region-entry.js?v=29a"></script>
-<script src="./coast/plorant.js?v=31a"></script>
-<script src="./coast/plorant-actors.js?v=25a"></script>
-<script src="./coast/plorant-view.js?v=31a"></script>
-<script src="./coast/north-ebisdo.js?v=25a"></script>
-<script src="./coast/north-ebisdo-actors.js?v=25a"></script>
-<script src="./coast/north-ebisdo-scene.js?v=30e"></script>
+<script src="./coast/region-entry.js?v=lu14&rev=0ebdae724106"></script>
+<script src="./coast/plorant.js?v=lu14&rev=8e3b1b3ad3ba"></script>
+<script src="./coast/plorant-actors.js?v=32&rev=0b6f6e2cccae"></script>
+<script src="./coast/plorant-view.js?v=lu14&rev=838e44d83fdc"></script>
+<script src="./coast/north-ebisdo.js?v=25a&rev=820ac613dc78"></script>
+<script src="./coast/north-ebisdo-actors.js?v=25a&rev=0d84a15dceff"></script>
+<script src="./coast/north-ebisdo-scene.js?v=33a&rev=d3d3548c5a0c"></script>
+<script src="./coast/lusgate/lift.js?v=lu14&rev=ebdf03079d78"></script>
+<script src="./coast/lusgate/survey.js?v=lu14&rev=4ffff38ee01c"></script>
+<script src="./coast/lusgate/homes.js?v=lu14&rev=db43d53b6616"></script>
+<script src="./coast/lusgate/tour.js?v=lu14&rev=369bae764155"></script>
+<script src="./coast/lusgate/terrain.js?v=lu14&rev=b196395993b2"></script>
+<script src="./coast/lusgate/bridle.js?v=lu14&rev=598bd4a263c5"></script>
+<script src="./coast/lusgate/walk.js?v=lu14&rev=d333fc5df097"></script>
+<script src="./coast/lusgate/life.js?v=lu14&rev=822903d2cad8"></script>
+<script src="./coast/lusgate/wind.js?v=lu14&rev=34c2ac7721b4"></script>
+<script src="./coast/field-wind.js?v=lu15&rev=3fdaef6563e4"></script>
+<script src="./coast/lusgate/cloth.js?v=lu14&rev=9211466201c8"></script>
+<script src="./coast/lusgate/meadow.js?v=lu14&rev=a725e6d6bd39"></script>
+<script src="./coast/lusgate/shore-grove.js?v=lu14&rev=7140c198ef56"></script>
+<script src="./coast/lusgate/region.js?v=lu14&rev=e1cb2d0bd2d1"></script>
+<script src="./coast/lusgate/camera.js?v=lu14&rev=cc2084fa095a"></script>
 <script src="./coast/meridian/plan.js?v=20a"></script>
 <script src="./coast/meridian/court.js?v=20a"></script>
-<script src="./coast/grande.js?v=27a"></script>
-<script src="./coast/spells.js?v=25a"></script>
-<script src="./coast/guild-kit.js"></script>
-<script src="./coast/guild-models.js?v=25a"></script>
-<script src="./coast/guild-land.js?v=18a"></script>
-<script src="./coast/guild-frontier.js?v=18a"></script>
+<script src="./coast/grande.js?v=wild1&rev=a86732845c5a"></script>
+<script src="./coast/spells.js?v=25a&rev=9d990b920f67"></script>
+<script src="./coast/guild-kit.js?v=lu15&rev=a621ba01caaf"></script>
+<script src="./coast/guild-models.js?v=25a&rev=78585ae2e9cb"></script>
+<script src="./coast/guild-land.js?v=lu14&rev=dac15e5c1806"></script>
+<script src="./coast/guild-frontier.js?v=lu15&rev=aeb456a7a844"></script>
 <script src="./coast/guild-guide.js?v=12i"></script>
-<script src="./coast/guild.js?v=30e"></script>
+<script src="./coast/guild.js?v=lu15&rev=0d6dc04586ab"></script>
 <script src="./coast/meridian/uv.js?v=30a"></script>
 <script src="./coast/meridian/craft.js?v=atelier4c"></script>
 <script src="./coast/meridian/rooms/finishes.js?v=atelier4"></script>
@@ -300,97 +473,117 @@
 <script src="./coast/meridian/hall.js?v=atelier4c"></script>
 <script src="./coast/meridian/finishes.js?v=atelier4"></script>
 <script src="./coast/meridian/guild-view.js?v=30a"></script>
-<script src="./coast/reaches/sites.js?v=30a"></script>
-<script src="./coast/reaches/design.js?v=31-layout4"></script>
-<script src="./coast/reaches/link.js?v=31-layout4"></script>
-<script src="./coast/assets/harbor-layout.js?v=31a"></script>
+<script src="./coast/reaches/sites.js?v=30a&rev=9837ba778f03"></script>
+<script src="./coast/reaches/design.js?v=31-layout4&rev=d0e3499afd2e"></script>
+<script src="./coast/reaches/link.js?v=31-layout4-cape&rev=a73b722bafd4"></script>
+<script src="./coast/assets/harbor-layout.js?v=36a&rev=d8dc359b008d"></script>
 <script src="./coast/assets/plorant/homes-layout.js?v=31a"></script>
-<script src="./coast/assets/north-layout.js?v=31a"></script>
-<script src="./coast/north-homes.js?v=31a"></script>
-<script src="./coast/assets/guild-layout.js?v=31a"></script>
-<script src="./coast/guild-homes.js?v=31a"></script>
-<script src="./coast/homes.js?v=31a"></script>
-<script src="./coast/chart.js?v=31a"></script>
-<script src="./coast/tuning.js?v=25a"></script>
-<script src="./coast/model.js?v=25a"></script>
-<script src="./coast/scenery.js?v=25a"></script>
-<script src="./coast/armament.js?v=25a"></script>
-<script src="./coast/delivery.js?v=25a"></script>
+<script src="./coast/assets/north-layout.js?v=31a&rev=64720d9c8504"></script>
+<script src="./coast/north-homes.js?v=31a&rev=5e90d0d479cf"></script>
+<script src="./coast/assets/guild-layout.js?v=35c&rev=697d2a0a5da9"></script>
+<script src="./coast/guild-hall.js?v=36a&rev=7e7356d88efc"></script>
+<script src="./coast/guild-homes.js?v=lu14&rev=ddb530c5f44c"></script>
+<script src="./coast/homes.js?v=lu14&rev=79ff3ec5e61a"></script>
+<script src="./coast/assets/uplands.js?v=lu14&rev=b44dc8851208"></script>
+<script src="./coast/uplands.js?v=lu14&rev=0acd2a5528ca"></script>
+<script src="./coast/wild-ore.js?v=wild3&rev=9f2300edc188"></script>
+<script src="./coast/wild-fauna.js?v=wild3&rev=d378e3e02d6e"></script>
+<script src="./coast/wild-encounters.js?v=wild3&rev=8bd591932868"></script>
+<script src="./coast/chart.js?v=wild1&rev=b2412ecfa733"></script>
+<script src="./coast/tuning.js?v=25a&rev=ddbab0a5eada"></script>
+<script src="./coast/model.js?v=lu14&rev=36b014cb3101"></script>
+<script src="./coast/scenery.js?v=lu14&rev=e7cfb91e22ba"></script>
+<script src="./coast/armament.js?v=25a&rev=4bb36c123eb3"></script>
+<script src="./coast/delivery.js?v=25a&rev=6053107586a4"></script>
 <script src="./coast/packet.js?v=25a"></script>
-<script src="./coast/ric.js?v=25a"></script>
-<script src="./coast/prism-lamp.js?v=30e"></script>
-<script src="./coast/knibbs.js?v=25a"></script>
-<script src="./coast/actors.js?v=25a"></script>
+<script src="./coast/ric.js?v=36b&rev=4745979e08b9"></script>
+<script src="./coast/prism-lamp.js?v=30e&rev=8d05ed4b38a8"></script>
+<script src="./coast/knibbs.js?v=lu14&rev=85a76b122b13"></script>
+<script src="./coast/actors.js?v=25a&rev=eb98eb5e7921"></script>
 <script src="./coast/waypoint-art.js?v=30e-iris"></script>
-<script src="./coast/fauna.js?v=30e-iris"></script>
-<script src="./coast/harvest.js"></script>
+<script src="./coast/sea-forms.js?v=sf8&rev=a61d41e000cf"></script>
+<script src="./coast/fauna.js?v=30e-iris-sf1&rev=4562e74a2970"></script>
+<script src="./coast/harvest.js?rev=4dfa0a27ce65"></script>
 <script src="./coast/stag.js"></script>
 <script src="./coast/crustacea.js"></script>
 <script src="./coast/pelagic.js"></script>
 <script src="./coast/guardians.js"></script>
-<script src="./coast/progression.js?v=28a"></script>
-<script src="./coast/supplies.js?v=30b"></script>
+<script src="./coast/progression.js?v=28a&rev=ad929fb7f131"></script>
+<script src="./coast/supplies.js?v=36a&rev=cafd615aa955"></script>
 <script src="./coast/core/runtime.js?v=25a"></script>
 <script src="./coast/core/journal.js?v=25a"></script>
-<script src="./coast/core/encounters.js?v=25a"></script>
-<script src="./coast/core/monsters.js?v=31a"></script>
+<script src="./coast/core/encounters.js?v=25a&rev=ed6f61b16a8a"></script>
+<script src="./coast/core/monsters.js?v=wild2&rev=c33dd7c49ec3"></script>
 <script src="./coast/core/orbs.js?v=25a"></script>
-<script src="./coast/core/rewards.js?v=26a"></script>
-<script src="./coast/core/events.js?v=27a"></script>
-<script src="./coast/core/trial.js?v=30a"></script>
+<script src="./coast/core/rewards.js?v=26a&rev=c03f944df028"></script>
+<script src="./coast/core/events.js?v=27a&rev=5139fc596299"></script>
+<script src="./coast/core/trial.js?v=wild1&rev=f7682c780eae"></script>
 <script src="./coast/core/state.js?v=27a"></script>
-<script src="./coast/core/party.js?v=31a"></script>
-<script src="./coast/core/attributes.js?v=25a"></script>
-<script src="./coast/core/skills.js?v=25a"></script>
-<script src="./coast/core/attacks.js?v=25a"></script>
-<script src="./coast/core/traversal.js?v=31a"></script>
-<script src="./coast/core/field-guide.js?v=31a"></script>
-<script src="./coast/combat.js?v=26a"></script>
-<script src="./coast/hunt.js?v=31a"></script>
+<script src="./coast/core/party.js?v=31a&rev=5f9633dcd608"></script>
+<script src="./coast/core/attributes.js?v=25a&rev=4772feb4b98c"></script>
+<script src="./coast/core/skills.js?v=25a&rev=a49787d41412"></script>
+<script src="./coast/core/attacks.js?v=25a&rev=7e5441529fe6"></script>
+<script src="./coast/core/traversal.js?v=wild1-cape&rev=26d72edf5d6b"></script>
+<script src="./coast/core/wayposts.js?v=wp1&rev=091e848c9792"></script>
+<script src="./coast/core/field-guide.js?v=35a&rev=387e6e4f7cb9"></script>
+<script src="./coast/combat.js?v=wild1&rev=73241eaa7e4d"></script>
+<script src="./coast/hunt.js?v=lu14-cape&rev=54926e4e999c"></script>
 <script src="./coast/vfx/fields.js?v=23a"></script>
 <script src="./coast/vfx/shaders.js?v=23a"></script>
 <script src="./coast/vfx/reliquary.js?v=25a"></script>
-<script src="./coast/vfx/radiance.js?v=23a"></script>
-<script src="./coast/vfx/arsenal.js?v=23a"></script>
-<script src="./coast/vfx/sound.js?v=25a"></script>
+<script src="./coast/vfx/radiance.js?v=23a&rev=5e7f6afc2c32"></script>
+<script src="./coast/wild-cast.js?v=wild2&rev=8f4c21214564"></script>
+<script src="./coast/vfx/arsenal.js?v=wild1&rev=0a0862f152b3"></script>
+<script src="./coast/vfx/sound.js?v=lu14&rev=68e4c77aa016"></script>
 <script src="./coast/music.js?v=26b"></script>
-<script src="./coast/vfx/elements.js?v=25a"></script>
-<script src="./coast/effects.js?v=25a"></script>
-<script src="./coast/finish.js?v=12e"></script>
+<script src="./coast/vfx/elements.js?v=25a&rev=361c8ce03724"></script>
+<script src="./coast/effects.js?v=25a&rev=7d295ecf5456"></script>
+<script src="./coast/finish.js?v=lu15&rev=8deb73609380"></script>
 <script src="./coast/denizens.js"></script>
-<script src="./coast/townsfolk.js?v=20a"></script>
+<script src="./coast/townsfolk.js?v=lu7&rev=681e274181b3"></script>
 <script src="./coast/supply-art.js?v=25a"></script>
 <script src="./coast/death-motion.js?v=12d"></script>
-<script src="./coast/world-view.js?v=30e"></script>
+<script src="./coast/atlas-wash.js?v=lu14&rev=1b9f1cf5c50b"></script>
+<script src="./coast/world-view.js?v=lu14&rev=bf5dd1fde465"></script>
 <script src="./coast/supply-view.js?v=25a"></script>
-<script src="./coast/story-view.js?v=31a"></script>
-<script src="./coast/guide-trail.js?v=25a"></script>
-<script src="./coast/ground-camera.js?v=31b"></script>
-<script src="./coast/reaches/academic.js?v=2"></script>
-<script src="./coast/reaches/bundle.js?v=33"></script>
-<script src="./coast/reaches/camera.js?v=30c"></script>
-<script src="./coast/reaches/scene.js?v=33"></script>
-<script src="./coast/homes-view.js?v=31b"></script>
+<script src="./coast/wayposts.js?v=wp1&rev=c9aeaa1c4099"></script>
+<script src="./coast/story-view.js?v=lu5&rev=37bdbe4ada88"></script>
+<script src="./coast/guide-trail.js?v=33a&rev=ac2d329663cd"></script>
+<script src="./coast/ground-camera.js?v=lu14&rev=43023336fd9c"></script>
+<script src="./coast/reaches/academic.js?v=2&rev=7bb441f92ee7"></script>
+<script src="./coast/reaches/bundle.js?v=33&rev=e1bdb91ce60d"></script>
+<script src="./coast/reaches/camera.js?v=33a&rev=60ae50bfc7cf"></script>
+<script src="./coast/reaches/scene.js?v=33-cape&rev=9d5201fe886c"></script>
+<script src="./coast/craft.js?v=36a&rev=ba4a9217fac1"></script>
+<script src="./coast/homes-view.js?v=36a&rev=2c794e7a1cef"></script>
+<script src="./coast/route-gates.js?v=lu14&rev=0644413bda67"></script>
 <script src="./coast/home-silhouette.js?v=31b"></script>
-<script src="./coast/view.js?v=31b"></script>
-<script src="./coast/gm.js?v=26a"></script>
-<script src="./coast/insignia.js?v=28a"></script>
-<script src="./coast/shore.js?v=31a"></script>
-<script src="./coast/build.js?v=28a"></script>
+<script src="./coast/assets/harbor-gravel.js?v=36a&rev=196eeca089db"></script>
+<script src="./coast/harbor-rocks.js?v=lu14&rev=1b74631d3c0e"></script>
+<script src="./coast/harbor-works.js?v=36a&rev=31e43acd5195"></script>
+<script src="./coast/saltpan.js?v=salt1&rev=d1b14b5b3a76"></script>
+<script src="./coast/view.js?v=wild2-nav1&rev=6e6d134d6885"></script>
+<script src="./coast/gm.js?v=35c&rev=ae1e856fb9cc"></script>
+<script src="./coast/insignia.js?v=28a&rev=57ccfe658d3a"></script>
+<script src="./coast/shore.js?v=36a&rev=5ad91cf6e15f"></script>
+<script src="./coast/build.js?v=28a&rev=fd4fb677d21d"></script>
 <script src="./coast/formula.js?v=23a"></script>
 <script src="./coast/editor.js?v=23a"></script>
 <script src="./coast/table-lab.js?v=30d"></script>
-<script src="./coast/prologue.js?v=30b"></script>
-<script src="./coast/minimap.js?v=31-layout4"></script>
-<script src="./coast/settings.js?v=25a"></script>
-<script src="./coast/controllers/session.js?v=25a"></script>
-<script src="./coast/controllers/input.js?v=30a"></script>
-<script src="./coast/controllers/opening.js?v=30a"></script>
-<script src="./coast/controllers/atlas.js?v=25a"></script>
-<script src="./coast/controllers/hud.js?v=31a"></script>
-<script src="./coast/controllers/guide.js?v=25a"></script>
-<script src="./coast/controllers/party.js?v=25a"></script>
-<script src="./coast/controllers/panels.js?v=30a"></script>
-<script src="./coast/app.js?v=28a"></script>
+<script src="./coast/prologue.js?v=36a&rev=59285bbc5c34"></script>
+<script src="./coast/coordinates.js?v=nav1&rev=a4b878677f66"></script>
+<script src="./coast/minimap.js?v=nav1&rev=184cb471e1fe"></script>
+<script src="./coast/settings.js?v=25a&rev=1780a56c818f"></script>
+<script src="./coast/controllers/session.js?v=35c&rev=2ce54f25e3e9"></script>
+<script src="./coast/controllers/input.js?v=lu5&rev=0360dc60356e"></script>
+<script src="./coast/controllers/opening.js?v=34a&rev=a5c0ccf198c3"></script>
+<script src="./coast/controllers/atlas.js?v=nav1&rev=842fecef340c"></script>
+<script src="./coast/controllers/hud.js?v=36a&rev=ce2509053850"></script>
+<script src="./coast/controllers/guide.js?v=35a&rev=5afd52516941"></script>
+<script src="./coast/controllers/party.js?v=25a&rev=13d6036b06c5"></script>
+<script src="./coast/controllers/field-book.js?v=36a&rev=8da5b9e89b80"></script>
+<script src="./coast/controllers/panels.js?v=33a&rev=dadc13a47702"></script>
+<script src="./coast/controllers/lusgate.js?v=lu14&rev=8d64d6070e6b"></script>
+<script src="./coast/app.js?v=lu5&rev=af236fee1af5"></script>
 </body>
 </html>

@@ -70,5 +70,37 @@ test("Both quality tiers contain distinct scanned architectural parts and weight
       if(name==="moth"||name==="toad")assert.ok(a.bones>=5);
     }
   }
-  assert.ok(fs.statSync(path.join(root,"haart-portrait.webp")).size>20000);
+});
+
+test("三人角色页和换人头像使用完整场景竖绘，学院与角色册共用哈特立绘",async()=>{
+  const sharp=require("sharp");
+  const {Expedition,GrandeWorld}=require("../tools/simulate.cjs").loadGame();
+  const {roster}=Expedition.create({hero:"haart"}).catalogue.campaign;
+  const haart=roster.find(entry=>entry.id==="haart");
+  assert.equal(GrandeWorld.get("plorant").portrait,haart.portrait);
+  for(const {name,portrait} of roster){
+    const art=await sharp(path.resolve(__dirname,"..",portrait)).metadata();
+    assert.equal(art.width*4,art.height*3,name+"的角色页需要 3:4 竖构图");
+    assert.ok(art.width>=768,name+"的立绘应保留近景细节");
+    assert.equal(art.hasAlpha,false,name+"的透明对白切图不能用在角色页");
+  }
+});
+
+test("哈特的八种对白表情按对白索引从两张透明图集中读取",async()=>{
+  const sharp=require("sharp");
+  const {Prologue}=require("../tools/simulate.cjs").loadGame();
+  const motions=["neutral","wry","concern","resolve","dry","thoughtful","weary","relieved"];
+  const scene={id:"test",lines:motions.map(emotion=>["haart","",emotion])};
+  for(const [page,atlas] of ["haart","haart-story"].entries()){
+    const sheet=sharp(path.join(root,"dialogue",atlas+".webp"));
+    const {width,height,hasAlpha}=await sheet.metadata();
+    assert.deepEqual([width,height,hasAlpha],[1024,1024,true]);
+    for(let cell=0;cell<4;cell++){
+      const index=page*4+cell,line=Prologue.readLine(scene,index,"haart");
+      assert.deepEqual([line.expression,line.atlas,line.cell],[motions[index],atlas,cell]);
+      const alpha=await sheet.clone().extract({left:cell%2*512,top:Math.floor(cell/2)*512,width:512,height:512})
+        .extractChannel("alpha").raw().toBuffer();
+      assert.ok(alpha.includes(0)&&alpha.includes(255),motions[index]+"应包含人物与透明背景");
+    }
+  }
 });

@@ -16,11 +16,11 @@ window.GrandeInsignia=(()=>{
   // Cards keep stable IDs even where different heroes share the same animation slot.
   // Keep the regional sheets separate so the original maps never prefetch them.
   const cells=["N01","N02","N03","N04","N05","N06","N07","R01","R02","R03","R04","R05","R06"];
-  const haart=["H01","H02","H03","H04"];
+  const haart=["H01","H02","H03","H04","H05","H06"];
   function portrait(i){
     const id=Rift.skills[i]?.id??i;
     const regional=haart.includes(id),sheet=regional?haart:cells;
-    const cell=Math.max(0,sheet.indexOf(id)),cols=regional?2:4,step=100/(cols-1);
+    const cell=Math.max(0,sheet.indexOf(id)),cols=regional?3:4,step=100/(cols-1);
     return `<span class="tide-art" data-miniature="${sheet[cell]}" style="--sx:${cell%cols*step}%;--sy:${Math.floor(cell/cols)*step}%" aria-hidden="true"></span>`;
   }
 

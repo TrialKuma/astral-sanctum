@@ -28,7 +28,8 @@ const GrandeProgression=(()=>{
   }
   function coreColor(a,Rift){
     if(a.elite&&a.coreSlot!=null)return Rift.palette[a.coreSlot];
-    return Rift.skills[a.unlockSkill]?.cost[0]||(Rift.palette.includes(a.element)?a.element:Rift.palette[a.materialIndex||0]);
+    const elem=a.element==="ice"&&Rift.palette.includes("light")?"light":a.element;
+    return Rift.skills[a.unlockSkill]?.cost[0]||(Rift.palette.includes(elem)?elem:Rift.palette[a.materialIndex||0]);
   }
   // Several former elite stops now share one encounter. GM previews and
   // pickups use the same number of complete material sets.
@@ -160,7 +161,7 @@ const GrandeProgression=(()=>{
       const a=currentCard(i),rec=progress[a.id],known=!!s.unlockedSkills[i];
       const here=zone();
       const ritual=sites.find(m=>m.site.home===here&&m.site.unlockSkill===i)?.site||sites.find(m=>m.site.unlockSkill===i)?.site;
-      const source=ritual?ritual.name:"初始术式";
+      const source=ritual?ritual.name:a.id==="H05"?"积灰的废晶箱":"初始术式";
       const up=costs([["scroll",f().scrollBase+f().scrollStep*(a.level-1)],[a.cost[0],f().coreBase+f().coreStep*(a.level-1)]]);
       if(!known||a.level>=a.maxLevel)up.ready=false;
       return {id:a.id,level:a.level,maxLevel:a.maxLevel,levelPercent:a.levelPercent,known,canResonate:!!marks[a.id]&&!known,source,
@@ -441,6 +442,15 @@ const GrandeProgression=(()=>{
           if(mats[c]<f().coreDrop)mats[c]+=f().coreDrop;
           if(mats.scroll<f().lordScroll)mats.scroll+=f().lordScroll;
         }
+      }
+    }
+    if(!trial&&!Grande.kit&&Grande.hero==="haart"&&s.worldEvents?.["adv-plorant"]){
+      const idx=Rift.index("H05");
+      if(valid(idx)&&!s.unlockedSkills[idx]&&!marks.H05){
+        marks.H05=true;
+        const c=Rift.skills[idx].cost[0];
+        if(mats[c]<f().coreDrop)mats[c]+=f().coreDrop;
+        if(mats.scroll<f().lordScroll)mats.scroll+=f().lordScroll;
       }
     }
     if(!ctx.switching&&!saved.handoff)entered(zone());

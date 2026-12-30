@@ -116,7 +116,7 @@ globalThis.GrandeRegion = (() => {
       size:2.12,reach:12.8,interval:1.52,warning:1.36,heavyMult:2.37,heavyCd:4.8,ranged:true,labelHeight:5.54},
     {id:"pl-haze",skin:"toad",name:"菌幕守卫·紫伞",hp:298,poise:45,power:8,unlockSkill:3,loot:"bud",amount:2,size:1.65},
     {id:"pl-scales",skin:"moth",name:"走私者的金翅蛾",hp:416,poise:63,power:10,unlockSkill:4,loot:"mana",amount:4,size:1.58},
-    {id:"pl-orbit",skin:"guard",name:"星庭守门人",hp:608,poise:79,power:11,unlockSkill:7,loot:"focus",amount:2,size:1.36}
+    {id:"pl-orbit",skin:"guard",name:"星庭守门人",hp:608,poise:79,power:11,unlockSkill:5,loot:"focus",amount:2,size:1.36}
   ];
   const encounters=[
     {id:"pl-haze",after:[["haart","连地表浅层的孢囊都被惊出来了……看来底下撬得不轻。","thoughtful"]]},
@@ -608,13 +608,13 @@ globalThis.GrandeRegion = (() => {
   }
   // A local visibility graph only runs when line of sight is lost. The token
   // avoids recomputing a chase route for every frame behind the same facade.
-  function waypoint(m,p){
+  function waypoint(m,p,radius=24){
     const x=m.x-x0,z=m.z-z0,X=p.x-x0,Z=p.z-z0;
     const old=m.plBend;
     if(old&&hypot(p.x-old.px,p.z-old.pz)<1.6&&hypot(m.x-old.x,m.z-old.z)>.3&&clear(x,z,old.x-x0,old.z-z0))return old;
     const nodes=[{x,z,d:0},{x:X,z:Z,d:Infinity}];
     for(const b of obstacles){
-      if(hypot(b.x-x,b.z-z)>24+hypot(b.w,b.d))continue;
+      if(hypot(b.x-x,b.z-z)>radius+hypot(b.w,b.d))continue;
       for(const s of [-1,1])for(const t of [-1,1]){
         const i=s*(b.w+.3),j=t*(b.d+.3),u=b.x+i*b.c+j*b.s,v=b.z-i*b.s+j*b.c;
         if(!blocked(u,v))nodes.push({x:u,z:v,d:Infinity});
@@ -639,6 +639,54 @@ globalThis.GrandeRegion = (() => {
     }
   }
 
+
+  // The campus adds gateposts to the market after the survey is built.
+  // Check street segments and shortcuts against those same player collisions.
+  function guideClear(x,z,X,Z){
+    if(!clear(x,z,X,Z))return false;
+    const gate=globalThis.GrandeWorld?.get("plorant")?.academyGate;
+    if(!gate)return true;
+    const steps=Math.ceil(hypot(X-x,Z-z)*4);
+    for(let i=1;i<=steps;i++){
+      const u=x0+x+(X-x)*i/steps,v=z0+z+(Z-z)*i/steps;
+      if(gate(u,v)||gate(u+.125,v)||gate(u-.125,v)||gate(u,v+.125)||gate(u,v-.125))return false;
+    }
+    return true;
+  }
+  let streets,lastGuide;
+  function guideWaypoint(player,target){
+    const x=player.x-x0,z=player.z-z0,X=target.x-x0,Z=target.z-z0;
+    const prev=lastGuide;
+    if(prev&&prev.X===X&&prev.Z===Z){
+      if(prev.x===x&&prev.z===z)return prev.turn;
+      const t=prev.turn;
+      if(t&&hypot(prev.x-x,prev.z-z)<.75&&hypot(t.x-player.x,t.z-player.z)>.7&&
+          guideClear(x,z,t.x-x0,t.z-z0))return t;
+    }
+    lastGuide={x,z,X,Z,turn:null};
+    if(blocked(x,z)||blocked(X,Z))return null;
+    if(guideClear(x,z,X,Z))return lastGuide.turn={x:target.x,z:target.z,distance:hypot(X-x,Z-z)};
+    if(!streets){
+      const roads=[];
+      for(const line of trails)for(let i=1;i<line.length;i++){
+        if(guideClear(...line[i-1],...line[i]))roads.push({path:[line[i-1],line[i]]});
+      }
+      streets=makeRoadGuide(roads,guideClear);
+    }
+    const turn=streets(x,z,X,Z);
+    if(turn)return lastGuide.turn={x:x0+turn.x,z:z0+turn.z,distance:turn.distance};
+    // A player on the outer hillside may see no junction at all. Rejoin
+    // the nearest street without changing a pursuer's radius or bend cache.
+    let join,nearest=Infinity;
+    for(const line of trails)for(const [u,v] of line){
+      const d=hypot(u-x,v-z);
+      if(d<nearest){nearest=d;join={x:x0+u,z:z0+v};}
+    }
+    const bend=waypoint({x:player.x,z:player.z},join,nearest+6);
+    if(!bend||!guideClear(x,z,bend.x-x0,bend.z-z0))return null;
+    const distance=hypot(player.x-bend.x,player.z-bend.z)+hypot(bend.x-join.x,bend.z-join.z)+hypot(join.x-target.x,join.z-target.z);
+    return lastGuide.turn={x:bend.x,z:bend.z,distance};
+  }
 
   // The local combat state belongs to this encounter. Advancing it uses the
   // campaign clock, including the same hit stops, slow-motion aim and pause.
@@ -959,6 +1007,8 @@ globalThis.GrandeRegion = (() => {
   function fieldLaw(p,state){
     const x=p.x-x0,z=p.z-z0;
     if(terrace(x,z)>=.62||lamps.some(l=>(l.x-x)**2+(l.z-z)**2<=lampRadius**2))return "surge";
+    const lit=state?.litMistLamp;
+    if(lit&&(lit.x-p.x)**2+(lit.z-p.z)**2<=lampRadius**2)return "surge";
     if(state?.worldEvents?.["trial-plorant"]&&(purifier.x-x)**2+(purifier.z-z)**2<=purifier.radius**2)return "surge";
     return "mist";
   }
@@ -966,7 +1016,7 @@ globalThis.GrandeRegion = (() => {
     text:"东境的孢子雾遮住了街灯。穿过三陆集市，跟随矿车的灯火走入辉光溶洞。",
     portraitWidth:22,portraitMinHeight:36,landscapeMinHeight:25.5,
     x:x0,z:z0,rx,rz,portrait,camp,trails,gate,sites,waypoints,forges,npcs,events,places,encounters,
-    height:streetHeight,terrace,depth,obstacles,contains:(x,z)=>!outside(x,z),blocked,clear,waypoint,lots,combat
+    height:streetHeight,terrace,depth,obstacles,contains:(x,z)=>!outside(x,z),blocked,clear,waypoint,guideWaypoint,lots,combat
   };
 })();
 globalThis.GrandeWorld?.register(globalThis.GrandeRegion);

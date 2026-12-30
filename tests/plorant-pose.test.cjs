@@ -29,8 +29,11 @@ function actorTest(tier){
     const runner=await r.loadRunner(decode,light),actor=runner.actor;
     const find=n=>{const obj=actor.getObjectByName(n);assert.ok(obj,n);return obj;};
     const palms=["R","L"].flatMap(d=>[1,2,3,4,5].map(i=>find("H_Finger"+d+i)));
-    const tethers=find("心灵通路 · 指间源质"),book=find("哈特蒙斯之本"),wand=find("同调星摆"),leaf=find("哈特蒙斯之本 · 星历页");
-    const starThread=find("心灵通路 · 牵星"),gem=find("同调星摆 · 晶坠"),handle=find("orbit");
+    for(const k of ["心灵通路 · 指间源质","心灵通路 · 牵星"])assert.equal(actor.getObjectByName(k),undefined);
+    const book=find("哈特蒙斯之本"),wand=find("同调星摆"),leaf=find("哈特蒙斯之本 · 星历页");
+    const gem=find("同调星摆 · 晶坠"),handle=find("orbit");
+    const joint=name=>find("H_"+name).getWorldPosition(new T.Vector3());
+    const focus=side=>joint("Hand"+side).lerp(joint("Finger"+side+"3"),.72);
     assert.ok(gem.geometry.index.count>80);assert.ok(handle.geometry.index.count>9000);
     const hand=[find("H_HandR"),find("H_WristR"),...palms.slice(0,5)];
     const q=new T.Vector3(),inverse=new T.Matrix4();
@@ -40,18 +43,19 @@ function actorTest(tier){
     assert.ok(surfaces.length>=5);
     assert.ok(bones.length>=33);
     assert.ok(leaf.geometry.index.count>90);
-    const fingertip=new T.Vector3(),line=new T.Vector3(),previous=new T.Vector3(),tip=new T.Vector3();
-    let channels=0,leaves=0,maxY=-Infinity;
+    const previous=new T.Vector3(),tip=new T.Vector3();
+    let leaves=0,maxY=-Infinity;
     actor.position.set(822.72,r.height(142.72,-44),306);
-    for(const weapon of ["wand","blade"])for(const spell of [1,3,4,7]){
+    for(const weapon of ["wand","blade"])for(const spell of [1,3,4,5,6,7]){
       const p={x:actor.position.x,z:actor.position.z,dirX:0,dirZ:1,travel:0,roll:0};
       const s={player:p,weapon,time:1};
       runner.update(s);
       p.gesture=Object.freeze({at:1,spell,yaw:0,poseTime:0,cue:Object.freeze({})});
-      const handoff=1+({1:.4,3:.5,4:.37,7:.36})[spell];
+      const handoff=1+({1:.4,3:.5,4:.37,5:.34,6:.38,7:.36})[spell];
       const delay=weapon==="wand"?.22:.155;
       const period=weapon==="wand"?1.056:.72;
-      previous.fromArray(runner.palm());
+      let released=0;
+      const side=spell===3||spell===4||spell===6?"L":"R";
       for(let i=1;i<=68;i++){
         s.time=1+i/60;
         if(s.time>=handoff&&!p.swing)p.swing=Object.freeze({at:handoff,delay,period,side:1,yaw:0});
@@ -60,12 +64,17 @@ function actorTest(tier){
         else if(i===10||i>=30)assert.equal(wand.visible,i===10,"only borrow the pendulum on ward release");
         assert.equal(book.visible,!wand.visible);
         const delta=tip.fromArray(runner.palm()).distanceTo(previous);
-        assert.ok(delta<.58,"wrist must move continuously");
-        if(spell===7&&s.time>=handoff&&s.time<handoff+.017)assert.ok(delta<.075);
+        // Different actions may hand the emitter to the other hand or the pendulum.
+        if(i>1&&(!p.swing||s.time>handoff+1/60))assert.ok(delta<.58,"casting socket must move continuously");
+        const origins=runner.sockets.gesture.cue.origins;
+        if(!p.swing&&!released)assert.ok(tip.distanceTo(focus(side))<1e-5,"gather in the casting hand");
+        if(origins?.length>released){
+          const emit=new T.Vector3().fromArray(origins[released++]);
+          assert.ok(emit.distanceTo(focus(side))<1e-5,"spell "+spell+" must launch from "+side+" fingertips");
+        }
+        if(p.swing&&weapon==="wand")assert.ok(tip.distanceTo(focus("R"))<1e-5,"basic attack comes from the right hand");
         previous.copy(tip);
-        assert.equal(starThread.visible,wand.visible);
-        assert.equal(tethers.visible,book.visible);
-        if(starThread.visible){
+        if(wand.visible){
           inverse.copy(wand.matrixWorld).invert();
           for(const joint of hand){
             q.setFromMatrixPosition(joint.matrixWorld).applyMatrix4(inverse);
@@ -73,17 +82,6 @@ function actorTest(tier){
             nearest=Math.min(nearest,Math.hypot(q.x,q.y-u,q.z));
           }
           tilt=Math.max(tilt,Math.abs(gem.parent.rotation.x));
-        }
-        if(tethers.visible||starThread.visible){
-          const cords=tethers.visible?tethers:starThread;
-          const position=cords.geometry.attributes.position;
-          const count=cords.geometry.drawRange.count/26;
-          assert.ok(count===5||count===10);channels=Math.max(channels,count);
-          for(let j=0;j<count;j++){
-            line.fromBufferAttribute(position,j*26).applyMatrix4(cords.matrixWorld);
-            fingertip.setFromMatrixPosition(palms[j].matrixWorld);
-            assert.ok(line.distanceTo(fingertip)<1e-5,"filament follows its own fingertip");
-          }
         }
         if(book.visible&&leaf.visible){
           leaves++;
@@ -101,10 +99,11 @@ function actorTest(tier){
       }
       const {origins}=runner.sockets.gesture.cue;
       assert.equal(origins?.length,spell===1?3:1,"spell "+spell);
+      assert.equal(released,origins.length);
       assert.ok(origins.flat().every(Number.isFinite));
     }
     assert.ok(nearest>.08,"wand clears open fingers and cuff, nearest "+nearest);assert.ok(tilt>.48);
-    assert.equal(channels,10);assert.ok(leaves>50);assert.ok(maxY>2);
+    assert.ok(leaves>50);assert.ok(maxY>2);
   });
 }
 for(const tier of ["light","full"])actorTest(tier);

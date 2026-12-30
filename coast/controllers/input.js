@@ -17,6 +17,7 @@ function createCoastInput(controls){
     if(runCamera.firstChild.textContent!==label)runCamera.firstChild.textContent=label;
   }
   cameraLabel();
+  by("open-settings")?.addEventListener("click",cameraLabel);
   runCamera.hidden=false;
   function changeDistance(delta){
     if(session.gmOpen)return;
@@ -32,8 +33,9 @@ function createCoastInput(controls){
     changeDistance(Math.max(-.32,Math.min(.32,e.deltaY*(e.deltaMode ? .05 : .002))));
   },{passive:false});
   let orbit=null;
-  // A mouse can grab the whole playfield with its secondary button. Touch
-  // and primary drags still use the compass and its neighbouring area.
+  // A mouse can grab the whole playfield with its secondary button. In
+  // portrait, split free space between the two thumbs independently of
+  // the compass size. Buttons keep their own pointer handlers.
   // Each pointer owns its gesture until release, even if it crosses the HUD.
   const rightDrag=e=>e.pointerType==="mouse"&&e.button===2;
   function inLookArea(e,bounds){
@@ -41,16 +43,15 @@ function createCoastInput(controls){
     const {width:w,height:h}=bounds;
     if(document.body.classList.contains("court-scope"))return y<h*.77||x>w*.48;
     if(w>h)return x>=w*.55&&y<h*.51;
-    const compass=mapButton.getBoundingClientRect();
-    return x>=Math.max(w*.47,w-compass.width*2.2)&&y<Math.min(h*.5,compass.bottom-bounds.top+compass.height*1.2);
+    return x>=w*.48;
   }
-  function startOrbit(e,box){
+  function startOrbit(e,box,owner=e.currentTarget){
     const secondary=rightDrag(e);
     if(orbit||(!current().state.running&&!session.atlas)||session.gmOpen||controls.fallen)return;
     if(e.button!==0&&(!secondary||session.atlas))return;
     if(secondary)e.preventDefault();
     const side=Math.min(box.width,box.height);
-    orbit={id:e.pointerId,owner:e.currentTarget,secondary,x:e.clientX,y:e.clientY,turned:0,lifted:0,dragged:false,
+    orbit={id:e.pointerId,owner,secondary,x:e.clientX,y:e.clientY,turned:0,lifted:0,dragged:false,
       rate:Math.PI/Math.max(196,Math.min(440,.74*side)),
       pitchSpan:Math.max(92,Math.min(210,.29*side))};
     orbit.owner.setPointerCapture(orbit.id);
@@ -81,6 +82,9 @@ function createCoastInput(controls){
   }
   function endOrbit(e){
     if(!orbit||e&&orbit.id!==e.pointerId)return;
+    // A drag that starts on a place label transfers implicit touch capture
+    // to the canvas. The old element first bubbles its own capture loss.
+    if(e?.type==="lostpointercapture"&&e.target!==orbit.owner)return;
     if(e?.type==="pointerup")turn(e);
     const {owner,id,dragged,secondary}=orbit;
     orbit=null;
@@ -153,13 +157,23 @@ function createCoastInput(controls){
       if(!e.repeat&&[" ","enter","f","escape"].includes(k)){e.preventDefault();story.advance();}
       return;
     }
-    if(k==="f"&&!session.atlas&&!game.gm&&!lab.isOpen&&!buildView.open){story.talk();return;}
+    if(k==="f"&&!session.atlas&&!session.gmOpen&&(!game.gm||s.arch?.active||by("waypost-use")?.hidden===false)&&!lab.isOpen&&!buildView.open){
+      if(!e.repeat){
+        e.preventDefault();
+        const active=by("field-actions").querySelector("button:not([hidden])");
+        if(active)active.click();
+      }
+      return;
+    }
     if(k==="f4"&&!lab.isOpen&&!buildView.open){e.preventDefault();if(!e.repeat)panels.openGrid();return;}
     if(lab.isOpen){if(k==="f3")e.preventDefault();return;}
     if(k==="f3"){e.preventDefault();if(!e.repeat)lab.open(buildView.open?build.selection():undefined);return;}
     if(buildView.open){
       if(k==="c"||k==="escape"){e.preventDefault();if(!e.repeat)buildView.close();}
       return;
+    }
+    if(!session.gmOpen&&!session.atlas&&(k==="b"||k==="l")){
+      e.preventDefault();if(!e.repeat)panels.book?.open(k==="b"?"bag":"quest");return;
     }
     if(!session.gmOpen&&!session.atlas&&k==="c"){e.preventDefault();if(!e.repeat)build.open();return;}
     if (k === "f2") {
@@ -205,19 +219,24 @@ function createCoastInput(controls){
     j.style.top = stick.y-r.top + "px";
     j.firstElementChild.style.transform = "";
   }
-  // A world label can pass under the left thumb as the camera moves. Keep
-  // a tap on the label, but hand an intentional drag to the normal stick.
+  // A world label can pass under either thumb. Keep taps on the label
+  // and route a drag according to the same split as the ground below it.
   field.addEventListener("pointerdown",e=>{
     if(rightDrag(e)&&!orbit)startOrbit(e,canvas.getBoundingClientRect());
-    if(e.pointerType==="touch"&&!stick&&!placeTouch&&e.target.closest(".npc,.place-use")&&current().state.running)
+    if(e.pointerType==="touch"&&!placeTouch&&e.target.closest(".npc,.place-use")&&current().state.running)
       placeTouch=e;
   });
   field.addEventListener("pointermove",e=>{
     const start=placeTouch;
     if(start?.pointerId!==e.pointerId||Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)<9)return;
     placeTouch=null;
-    if(!stick&&current().state.running){
-      startStick(start,canvas.getBoundingClientRect());
+    if(!current().state.running||session.atlas||session.gmOpen)return;
+    const bounds=canvas.getBoundingClientRect();
+    if(bounds.width<=bounds.height&&inLookArea(start,bounds)){
+      startOrbit(start,bounds,canvas);
+      turn(e);
+    }else if(!stick){
+      startStick(start,bounds);
       moveStick(e);
     }
   });
@@ -258,9 +277,36 @@ function createCoastInput(controls){
   const pad=by("aim-pad"),cancel=by("cancel-cast");
   const peek=by("skill-peek"),holdMs=380;
   let peekOwner=null;
+  // Use the actual slot (including its pip row), not a fraction of the
+  // playfield height. The bottom slot can be directly under another card.
+  function placePeek(){
+    if(!peekOwner||peek.hidden)return;
+    const scene=peek.offsetParent;
+    if(!scene||!peekOwner.isConnected){closePeek();return;}
+    const frame=scene.getBoundingClientRect(),button=peekOwner.getBoundingClientRect();
+    const w=peek.offsetWidth,h=peek.offsetHeight,gap=10;
+    const limit=(v,max)=>Math.max(6,Math.min(v,max-6));
+    const sx=button.left+button.width/2-frame.left,sy=button.top+button.height/2-frame.top;
+    const x=limit(sx-w/2,frame.width-w);
+    let above=button.top-frame.top-button.height*.12,left=button.left-frame.left;
+    const y=limit(sy-h/2,frame.height-h);
+    for(const key of bar.querySelectorAll("button:not([hidden])")){
+      const b=key.getBoundingClientRect();
+      if(!b.width)continue;
+      const u=b.left-frame.left,v=b.top-frame.top-b.height*.12;
+      if(u<x+w+gap&&u+b.width>x-gap)above=Math.min(above,v);
+      if(v<y+h+gap&&b.bottom-frame.top>y-gap)left=Math.min(left,u);
+    }
+    // A short landscape viewport has more room to the left of the thumb.
+    const side=left>=w+gap+6&&(above<h+gap+42||sy-above>sx-left+gap);
+    peek.style.left=(side?left-w-gap:x)+"px";
+    peek.style.top=(side?y:limit(above-h-gap,frame.height-h))+"px";
+  }
+  const peekResize=typeof ResizeObserver==="function"?new ResizeObserver(placePeek):null;
   function closePeek(){
     if(!peekOwner)return;
     peek.querySelector(".skill-note:popover-open")?.hidePopover();
+    peekResize?.disconnect();
     peekOwner.removeAttribute("aria-describedby");
     peekOwner=null;
     peek.hidden=true;
@@ -283,6 +329,10 @@ function createCoastInput(controls){
     peekOwner=a.button;
     peek.hidden=false;
     a.button.setAttribute("aria-describedby","skill-peek");
+    placePeek();
+    peekResize?.observe(peek);
+    peekResize?.observe(canvas);
+    peekResize?.observe(a.button);
   }
   function hideAim(){
     pad.hidden=cancel.hidden=true;

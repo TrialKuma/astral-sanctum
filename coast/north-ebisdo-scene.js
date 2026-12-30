@@ -39,6 +39,15 @@
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   `;
+  // The three custom water surfaces do not use Three's built-in fog.
+  // Only blend them at the gallery's horizon, before the far plane.
+  const waterMist=`
+    uniform vec4 horizon;
+    vec3 misted(vec3 water){
+      if(horizon.w<=0.)return water;
+      return mix(water,horizon.rgb,smoothstep(horizon.w*.15,horizon.w,1./gl_FragCoord.w));
+    }
+  `;
 
   // Each 32 m patch uses shared integer vertices at the border. Central
   // differences sample both sides of each seam so lighting remains continuous.
@@ -166,16 +175,17 @@
       patch.name="雨蚀岩床";patch.receiveShadow=true;patch.position.set(x,0,z);
       world.add(patch);tiles.push(patch);
     }
-    return ({atlas:map,inView})=>{
+    return ({atlas:map,inView,galleryView})=>{
+      if(galleryView)inView=galleryView;
       for(const tile of tiles)tile.visible=map||inView(r.x+tile.position.x+16,r.z+tile.position.z+16);
     };
   }
 
-  function ocean({T,world,full,clock,atlas}){
+  function ocean({T,world,full,clock,atlas,horizon}){
     const joined=!!globalThis.GrandeWorld,approach={value:1};
     const material=new T.ShaderMaterial({
       transparent:joined,depthWrite:true,
-      uniforms:{time:clock,chart:atlas,approach},
+      uniforms:{time:clock,chart:atlas,approach,horizon},
       vertexShader:`
         attribute vec2 survey;
         varying vec4 inlet;
@@ -191,6 +201,7 @@
       fragmentShader:`
         varying vec4 inlet;
         uniform float time,chart,approach;
+        ${waterMist}
         ${noise}
         void main(){
           vec2 q=inlet.xy;
@@ -213,7 +224,7 @@
           float undertow=smoothstep(.5,.93,p)*smoothstep(-6.,-.73,bank);
           float glint=pow(p,7.)*1.8;
           water+=vec3(.52,.9,.93)*(.76*foam*surface+.42*undertow+glint+.17*ripple(q*1.66,k));
-          gl_FragColor=vec4(water,alpha);
+          gl_FragColor=vec4(misted(water),alpha);
           ${output}
         }`
     });
@@ -311,7 +322,7 @@
 
   // A continuous 142 m sheet wraps around the open harbour, curves past the
   // steps and turns along the eastern headland. UV.y is height above the sea.
-  function curtain({T,world,full,clock,atlas,storm}){
+  function curtain({T,world,full,clock,atlas,storm,horizon}){
     const coastPath=r.landscape.wallPath.slice();
     // Wrap the tidal sheet behind the outlying market. Keep both mouths
     // of the cargo streams and the encounter at the far eastern tear.
@@ -338,7 +349,7 @@
     g.setAttribute("uv",new T.Float32BufferAttribute(uvs,2));
     g.setAttribute("facing",new T.Float32BufferAttribute(facing,2));
     const surface=new T.ShaderMaterial({
-      side:T.DoubleSide,uniforms:{time:clock,chart:atlas,storm},
+      side:T.DoubleSide,uniforms:{time:clock,chart:atlas,storm,horizon},
       vertexShader:`
         uniform float time,chart;
         varying vec2 sheet,tear;
@@ -356,6 +367,7 @@
       fragmentShader:`
         uniform float time,chart,storm;
         varying vec2 sheet,tear;
+        ${waterMist}
         ${noise}
         // Move the noise domain downward over the mesh. Every highlighted
         // fibre, eddy and streak consequently travels upward in world space.
@@ -405,7 +417,7 @@
           }
           water*=1.-.17*storm;
           water=mix(water,vec3(.21,.55,.66),.42*smoothstep(48.,142.,sheet.y));
-          gl_FragColor=vec4(water,1.);
+          gl_FragColor=vec4(misted(water),1.);
           ${output}
         }`
     });
@@ -523,26 +535,33 @@
     return g;
   }
   function rain({T,world,full,clock,storm,origin,updraft,drizzle}){
+    // One moving sheet samples the air at the player, never at the camera.
+    // xy is distance already travelled, zw is the current velocity in m/s.
+    const rainFlow={value:new T.Vector4()},fall={value:0},air={};
+    let last;
     const material=new T.ShaderMaterial({
       transparent:true,depthWrite:false,side:T.DoubleSide,
-      uniforms:{time:clock,storm,origin},
+      uniforms:{fall,storm,origin,rainFlow},
       vertexShader:`
         attribute vec4 seed;
         uniform vec3 origin;
-        uniform float time,storm;
+        uniform vec4 rainFlow;
+        uniform float fall,storm;
         varying vec2 streak;
         varying float opacity;
         void main(){
-          float t=time*(1.12+.44*seed.x);
-          float f=fract(seed.z-t*(.57+.28*storm));
+          float rate=1.12+.44*seed.x;
+          float f=fract(seed.z-fall*rate);
           // Modulo world coordinates keep drops stationary under camera pans.
           vec2 q=vec2(43.,72.);
-          vec2 xz=mod(seed.xy*q-origin.xz+vec2(2.63,-.76)*f,q)-q*.5;
+          vec2 xz=mod(seed.xy*q-origin.xz+rainFlow.xy,q)-q*.5;
           float size=(.42+.49*seed.y)*(1.+.43*storm);
           vec3 p=origin+vec3(xz.x,(f-.24)*23.,xz.y);
           p.y+=position.y*size;
-          p.x+=position.y*size*.129+position.x*.024;
+          // The high end of the streak trails the falling drop upwind.
+          p.xz-=rainFlow.zw*(position.y*size)/(23.*rate*(.57+.28*storm));
           vec4 view=modelViewMatrix*vec4(p,1.);
+          view.x+=position.x*.024;
           streak=position.xy;
           opacity=(.16+.23*seed.w+.11*storm)*smoothstep(.07,.32,f)*(1.-smoothstep(.7,1.,f));
           gl_Position=projectionMatrix*view;
@@ -624,13 +643,28 @@
     const rising=new T.Mesh(sprayField(T,full?724:452,1515),mist);
     rising.name="逆流阶地 · 上升水珠";rising.frustumCulled=false;rising.renderOrder=4;world.add(rising);
     const count=falling.geometry.instanceCount;
-    return ({atlas,s})=>{
+    return ({atlas,s,p})=>{
       const shelter=s?.dwelling?.current?.region==="north"||
         s?.reach?.plot?.id==="north-ebisdo"&&s.reach.inside&&
         (s.reach.level<3*s.reach.plot.H||s.reach.local.z<=2.3);
       falling.visible=fog.visible=!atlas&&!shelter;
       rising.visible=!atlas&&!shelter&&updraft.value>.001;
       falling.geometry.instanceCount=floor(count*drizzle.value);
+      const t=clock.value,flow=rainFlow.value,weather=globalThis.LusgateWind;
+      const restart=last===undefined||t<last,dt=restart?0:min(.25,t-last);
+      if(restart)flow.set(0,0,0,0);
+      last=t;
+      // Integrate storm speed too. Multiplying the entire game clock by
+      // a changing local storm factor would teleport every drop at once.
+      const rate=.57+.28*storm.value;
+      fall.value=restart?t*rate:fall.value+dt*rate;
+      if(!falling.visible||!weather?.air||!p){flow.z=flow.w=0;return;}
+      weather.air(p.x,p.z,t,1,air);
+      const speed=air.strength*(4.6+1.2*storm.value);
+      flow.z=air.x*speed;flow.w=air.z*speed;
+      if(dt>0){
+        flow.x=(flow.x+dt*flow.z)%43;flow.y=(flow.y+dt*flow.w)%72;
+      }
     };
   }
 
@@ -873,7 +907,8 @@
       m.frustumCulled=false;m.instanceMatrix.setUsage(T.DynamicDrawUsage);world.add(m);
       for(const item of batch.items)transform(item,o,0);
     }
-    return ({p,t,inView,atlas,homes})=>{
+    return ({p,t,inView,atlas,homes,galleryView})=>{
+      if(galleryView)inView=galleryView;
       for(const {mesh,items,original} of batches.values()){
         let count=0;
         for(const item of items)if(atlas||inView(item.x+r.x,item.z+r.z)){
@@ -899,7 +934,7 @@
   // Carry a broad, uneven sheet through the flood well and along the
   // mineral channel to the water wall. Keep the cross-section upright even
   // where the flow turns ninety degrees above the service window.
-  function waterway({T,world,full,clock,atlas,origin,traffic}){
+  function waterway({T,world,full,clock,atlas,origin,traffic,horizon}){
     const {flows,trade,canals}=r.landscape;
     const [inlet,,lane]=canals;
     const bridgeStart=inlet[1]+inlet[3],bridgeEnd=lane[1]-lane[3];
@@ -938,7 +973,7 @@
       g.setAttribute("normal",new T.Float32BufferAttribute(normal,3));
       g.setAttribute("stream",new T.Float32BufferAttribute(field,3));
       const mat=new T.ShaderMaterial({
-        uniforms:{time:clock,chart:atlas,origin},transparent:true,depthWrite:false,
+        uniforms:{time:clock,chart:atlas,origin,horizon},transparent:true,depthWrite:false,
         vertexShader:`
           attribute vec3 stream;
           uniform float time;
@@ -961,6 +996,7 @@
           uniform vec3 origin;
           varying vec3 trace,neLocal;
           varying float rim;
+          ${waterMist}
           ${noise}
           void main(){
             ${cover}
@@ -987,7 +1023,7 @@
             float overhead=smoothstep(2.7,5.5,neLocal.y-origin.y)*(1.-smoothstep(2.,8.,length(gap)));
             float alpha=clamp(.54+sheen*.17+edge*.28+pearls+foam*.52,.34,.943)*(1.-.63*overhead);
             if(abs(trace.x)+.072*(glaze-.5)>.994)discard;
-            gl_FragColor=vec4(c,mix(alpha,.91,chart));
+            gl_FragColor=vec4(misted(c),mix(alpha,.91,chart));
             ${output}
           }`
       });
@@ -1135,7 +1171,8 @@
     sun.color.set("#d4edff");sun.intensity=2;
     const clock={value:0},atlas={value:0},storm={value:0},updraft={value:0},origin={value:new T.Vector3()};
     const drizzle={value:0},traffic={stay:0,phase:0,climb:0,trade:0};
-    const env={T,world,full,clock,atlas,storm,origin,updraft,renderer,drizzle,traffic,sight};
+    const horizon={value:new T.Vector4(fog.color.r,fog.color.g,fog.color.b,0)};
+    const env={T,world,full,clock,atlas,storm,origin,updraft,renderer,drizzle,traffic,sight,horizon};
     const tick=[land,ocean,curtain,harbour,mirror,drift,rain,broadside,waterway,lamps,market].map(add=>add(env)).filter(Boolean);
     return {
       update(frame){
@@ -1157,6 +1194,7 @@
         origin.value.copy(focus).sub(world.position);
         const distance=camera.position.distanceTo(focus);
         const gallery=s.reach?.plot?.id==="north-ebisdo"?smooth(0,18,s.reach.level):0;
+        horizon.value.w=frame.galleryView?camera.far-12:0;
         fog.near=map?1e5:max(.2,distance-11.4-danger*3.+gallery*26);
         fog.far=map?2e5:distance+62.3-danger*12.+gallery*91;
         sun.intensity=2.18-danger*.69;hemi.intensity=1.87-danger*.33;

@@ -487,7 +487,9 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live,runtime){
     rows.push({key,group,label,unit,base,flat,add,more,raw,value,lock:locked?lock:0,note});
     st[key]=value;return value;
   }
-  row("atkMult","进攻","全局伤害倍率","×",formula.atkMult);
+  row("atkMult","进攻","全局伤害倍率","×",formula.atkMult,{
+    more:Grande?.ric&&state.player?.soulEmpowerUntil>state.time?[{name:"魂缚",value:1.15}]:[]
+  });
   row("defense","生存与行动","防御","%",1-formula.armorMult,{flat:[{name:weapon.name,value:(weapon.defenseBonus+(cfg?Math.min(cfg.weaponDefenseCap,star("defense")*cfg.weaponDefense):0))/100}],max:1,note:"防御与障壁分别减伤，相乘后统一取整。"});
   st.armorMult=1-st.defense;
   const [startAtk,startHp,startMana]=({guild:[5,25,12],plorant:[10,50,30],"north-ebisdo":[22,110,60]})[state.origin]||[0,0,0];
@@ -507,13 +509,14 @@ function coastSheet(profile,state,weapon,rules=CoastBalance.live,runtime){
   row("magic","进攻","魔力","%",growthMagic/100,{flat:[
     ...(st.startMagic?[{name:"章节起点",value:st.startMagic/100}]:[]),
     {name:weapon.name,value:st.weaponMagic/100},
-    ...(law==="surge"||law==="clear"?[{name:"魔素涌流",value:.40}]:law==="mist"?[{name:"紫雾亲和",value:.15}]:[])
+    ...(law==="surge"||law==="clear"?[{name:"魔素涌流",value:.40}]:law==="mist"?[{name:"紫雾亲和",value:.15}]:[]),
+    ...(Grande?.haart&&state.player?.mindAmpTime>0&&state.player.mindAmpStacks>0?[{name:"心智增幅",value:.08*state.player.mindAmpStacks}]:[])
   ],min:-.99,
     note:"魔力同时提高卡片的攻击力和击溃力。技能出手时锁定。"});
   st.skillMult=1+st.magic;
   st.enemyDefense=profile.enemyDefense/100;
   row("range","进攻","普攻射程","m",weapon.range,{note:weapon.name+"的有效半径"});
-  const atkRate=row("atkRate","进攻","攻速系数","×",1,{add:[...(cfg?[{name:"迅捷",value:star("speed")*cfg.weaponSpeed/100}]:[]),drop("silk",g.silk/100),drop("gale",g.gale/100),{name:"寒渊同调",value:state.weapon==="blade"&&state.player?.hasteTime>0?state.player.haste/100:0},...(law==="surge"||law==="clear"?[{name:"魔素涌流",value:.20}]:[])]});
+  const atkRate=row("atkRate","进攻","攻速系数","×",1,{add:[...(cfg?[{name:"迅捷",value:star("speed")*cfg.weaponSpeed/100}]:[]),drop("silk",g.silk/100),drop("gale",g.gale/100),{name:"领域投影·正",value:state.weapon==="blade"&&state.player?.hasteTime>0?state.player.haste/100:0},...(Grande?.hero==="knibbs"&&state.player?.intuitionTime>0?[{name:"直感戒备",value:.20}]:[]),...(law==="surge"||law==="clear"?[{name:"魔素涌流",value:.20}]:[])]});
   const interval=row("attackInterval","进攻","攻击间隔","秒",profile.attackInterval,
     {more:[{name:weapon.name,value:weapon.tempo},{name:"攻速倒数",value:1/atkRate}],min:formula.minInterval});
   const vitality=drop("bud",g.bud);

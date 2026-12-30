@@ -247,12 +247,15 @@ const TideFauna=((platform)=>{
 
   function sculpt(T,form,rank,rigOnly){
     const points=[],colors=[],finishes=[],bones=[],weights=[],triangles=[],distant=[],joints=[];
+    let uvs;
     const vec=p=>new T.Vector3(p[0],p[1],p[2]);
     function joint(p,parent=-1){
       joints.push({p,parent});return joints.length-1;
     }
     const root=joint([0,0,0]);
-    function vertex(p,col,bone=0,coat=0,glow=0){
+    function vertex(p,col,bone=0,coat=0,glow=0,uv){
+      if(uv&&!uvs)uvs=Array(points.length/3*2).fill(0);
+      if(uvs)uvs.push(uv?.[0]??0,uv?.[1]??0);
       points.push(p[0],p[1],p[2]);
       colors.push(...rgb(col));finishes.push(coat,glow);
       if(typeof bone==="number"){
@@ -346,6 +349,7 @@ const TideFauna=((platform)=>{
     const animate=form({root,grid,joint,vertex,sweep,cord,dot,ring,vanes,curve,rank,stretchLegs});
     if(rigOnly)return {joints,animate};
     const geo=new T.BufferGeometry();
+    if(uvs)geo.setAttribute("uv",new T.Float32BufferAttribute(uvs,2));
     for(const [key,list,size]of [["position",points,3],["color",colors,3],["surface",finishes,2],["skinWeight",weights,4]])
       geo.setAttribute(key,new T.Float32BufferAttribute(list,size));
     geo.setAttribute("skinIndex",new T.Uint16BufferAttribute(bones,4));
@@ -432,24 +436,30 @@ const TideFauna=((platform)=>{
     }
     const flashes=[0xff852a,0x48caff,0x39ffc1,0x89bbff,0x55f6fb,0xffb239,0xff6415,0xff9b43];
     function spawn(site){
-      const key=site.isBoss?site.type:site.kind, rank=site.resource?+(site.loot==='dew'):["reef","bonus","mine","echo"].includes(site.role)?1:0;
+      const key=site.isBoss?site.type:site.kind;
+      // Reward colours are independent of the creature/boss uniform.
+      const rank=!site.resource&&["reef","bonus","mine","echo"].includes(site.role)?1:0;
+      const {form,variant}=kinds.get(key);
       if(packs)warm(key);
       else if(!site.skin)preload();
       const id=key+"-"+rank;
       if(!shared.has(id)){
-        const rig=sculpt(T,kinds.get(key),rank,hides.has(key));
+        const rig=sculpt(T,form,rank,hides.has(key));
         rig.asset=key;
         if(hides.has(key))dress(rig);
         shared.set(id,rig);
       }
-      const {geo,joints,animate}=shared.get(id);
+      const stock=shared.get(id),rig=variant?variant(T,stock,site.loot):stock;
+      const {geo,joints,animate}=rig;
       const livery=key==="keeper"?(site.home==="wood"?4:site.home==="bell"?6:2):
         key==="skipper"?3:key==="warden"?5:rank;
       const cityType={rift:1,clock:2,guard:3,thug:4,hound:5,rat:6}[site.skin]||0;
       const feedback={livery,city:{value:new T.Vector2(cityType,0)},beacon:{value:0},impact:new T.Vector4(0,0,0,0),rim:new T.Vector4(0,0,0,0)};
       const mesh=new T.SkinnedMesh(geo,enamel(T,map,feedback,key==="tree"?sight:null)), chain=[];
-      if(key==="crystal"&&typeof GrandeMinerals!=="undefined"){
-        GrandeMinerals.inlay(T,mesh.material,detail!=="full","1.-smoothstep(.04,.29,abs(finish.x-3.))","harvest");
+      if(rig.dye){
+        feedback.dye=rig.dye.clone();
+        if(typeof GrandeMinerals!=="undefined")
+          GrandeMinerals.inlay(T,mesh.material,detail!=="full","1.-smoothstep(.04,.29,abs(finish.x-3.))","harvest",feedback.dye);
       }
       for(const {p,parent} of joints){
         const bone=new T.Bone();
@@ -458,7 +468,7 @@ const TideFauna=((platform)=>{
         (chain[parent]||mesh).add(bone);chain.push(bone);
       }
       // An already decoded hide is part of the shader variant we pre-link.
-      if(shared.get(id).texture)mesh.material.map=shared.get(id).texture;
+      if(rig.texture)mesh.material.map=rig.texture;
       mesh.bind(new T.Skeleton(chain));
       mesh.name=site.id;mesh.castShadow=mesh.receiveShadow=true;
       // The first downloaded skin adds USE_MAP to the same skinned shader.
@@ -474,20 +484,37 @@ const TideFauna=((platform)=>{
         }).catch(()=>{}); // A lost GL context can rebuild on normal use.
       }
       mesh.boundingSphere=geo.boundingSphere.clone();mesh.boundingSphere.radius+=.75;
-      actors.set(mesh,{feedback,rig:shared.get(id),chain,base:chain.map(b=>b.position.clone()),animate,last:-1});
+      const coastForm=globalThis.GrandeSeaForms?.bind(T,mesh,key,site);
+      const surface=coastForm&&rig.texture?geo:null;
+      if(surface)mesh.geometry=coastForm(surface);
+      actors.set(mesh,{feedback,rig,variant,stock,loot:site.loot,coastForm,surface,chain,base:chain.map(b=>b.position.clone()),animate,last:-1});
       return mesh;
     }
     function update(mesh,m,t,floor,pixelsPerMetre=Infinity){
       const a=actors.get(mesh), fresh=a.last<0||t<a.last||t-a.last>.32||m.step<a.step;
+      if(a.variant&&a.loot!==m.site.loot){
+        a.loot=m.site.loot;
+        a.rig=a.variant(T,a.stock,a.loot);
+        a.feedback.dye.copy(a.rig.dye);
+      }
       const rig=a.rig;
       if(!rig.texture&&hides.has(rig.asset))dress(rig);
       if(rig.texture&&!mesh.material.map){
         mesh.material.map=rig.texture;mesh.material.needsUpdate=true;
         mesh.boundingSphere.copy(rig.geo.boundingSphere);mesh.boundingSphere.radius+=.75;
       }
-      const small=pixelsPerMetre*m.site.size<(mesh.geometry===rig.low?41:37);
+      // Compare the original tier, even when it has a local painted surface.
+      const small=pixelsPerMetre*m.site.size<((a.surface||mesh.geometry)===rig.low?41:37);
       if(!small&&rig.lod&&!rig.lod.geo)rig.lod.request();
-      mesh.geometry=small?rig.low:(rig.lod?.geo||rig.geo);
+      const surface=small?rig.low:(rig.lod?.geo||rig.geo);
+      if(a.coastForm&&rig.texture){
+        if(a.surface!==surface){
+          // Classic near and far share the original full-resolution normals.
+          if(!a.surface&&surface!==rig.geo)a.coastForm(rig.geo);
+          mesh.geometry=a.coastForm(surface);
+          a.surface=surface;
+        }
+      }else mesh.geometry=surface;
       const delta=fresh?0:max(0,t-a.last);
       // When a guard break cancels a loaded blow the combat state changes
       // immediately. Carry the previous pose into the stagger for a few frames.
@@ -602,6 +629,7 @@ const TideFauna=((platform)=>{
         sweepTime:a.sweep?t-a.sweep.at:0,sweepDuration:a.sweep?.duration??0,
         kick,lag,twist,localX,localZ,cut,point,fall:smooth(.06,.91,death)});
       if(snap&&!fighter)a.chain[0].position.z+=snap*(m.site.ranged?.1:.245);
+      a.coastForm?.tickHalo?.(m,t);
       mesh.castShadow=death<.49;
       if(death>0){
         a.chain[0].position.y-=.54*smooth(.28,1,death);
@@ -619,5 +647,5 @@ const TideFauna=((platform)=>{
     }
     return {spawn,update};
   }
-  return {create,install,load,warm,get ready(){return preload();},register:(kind,fn)=>kinds.set(kind,fn),rgb,tint,blend,mix,clamp,smooth,TAU};
+  return {create,install,load,warm,loaded:key=>hides.has(key),get ready(){return preload();},register:(kind,form,variant)=>kinds.set(kind,{form,variant}),rgb,tint,blend,mix,clamp,smooth,TAU};
 })(CoastPlatform.browser);

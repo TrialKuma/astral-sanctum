@@ -290,7 +290,7 @@ for(const hero of ["knibbs","ric"])test(hero+" clears the gate with the full dec
   assert.ok(sweeps>0&&fans>0,"both specials must be seen and rolled through");
   // The standalone region uses the original four cards. No campaign finisher
   // or awakened passives. The light boss is weak to Ric's dark attacks.
-  assert.equal(breaks,hero==="knibbs"?14:5,hero+" · "+breaks);
+  assert.equal(breaks,hero==="knibbs"?12:6,hero+" · "+breaks);
   assert.equal(m.neCast,null);
   assert.ok(s.drops.some(d=>d.source===m.site.id&&d.items?.alloy>0));
   assert.ok(s.drops.some(d=>d.source===m.site.id&&d.items?.scroll>0));

@@ -70,7 +70,7 @@ function walk(site,player,r,x,z){
       assert.ok(Coast.walkable(player.x+u,player.z+v),site.name+" 岸上无路");
       player.x+=u;player.z+=v;
     }
-    if(r.active)assert.equal(Coast.district(player.x,player.z).id,site.id);
+    if(r.active)assert.equal(Coast.district(player.x,player.z).id,site.home.id);
   }
   assert.fail(site.name+" blocked approaching "+[x,z]+" at "+JSON.stringify(r.local));
 }
@@ -79,6 +79,7 @@ test("十座海上大厅的登船口接陆地，建筑不覆盖旧道路、怪�
   assert.equal(plots.length,11);
   const g=Expedition.create();
   for(const site of plots.filter(s=>!s.campus)){
+    assert.equal(site.home.id,site.id==="tide"?"port":site.id);
     const {deck}=site.plan;
     for(const x of [-2.4,0,2.4]){
       const q=site.point(x,site.end+.12);
@@ -88,10 +89,63 @@ test("十座海上大厅的登船口接陆地，建筑不覆盖旧道路、怪�
     for(let u=deck.minX+.1;u<deck.maxX;u+=1.5)for(let v=deck.minZ+.1;v<deck.maxZ;v+=1.5){
       const q=site.point(u,v);
       assert.equal(Coast.walkable(q.x,q.z),false,site.name+" 原地块");
-      assert.equal(Coast.district(q.x,q.z).id,site.id);
+      assert.equal(Coast.district(q.x,q.z).id,site.home.id);
     }
     for(const pt of [...g.state.mobs,...Coast.waypoints,...Coast.forges,...Coast.worldEvents])
       assert.equal(site.onDeck(pt.x,pt.z),false,site.name+" "+(pt.site?.id||pt.id));
+  }
+});
+
+test("东湾螺殿沿用听潮滩进度，闭锁时不挡沙岸，解锁后可原地上船",()=>{
+  const {Coast:c,Expedition}=boot({hero:"knibbs"});
+  const b=c.reaches.byId.get("tide"),g=Expedition.create(),s=g.state,p=s.player;
+  assert.ok(Math.hypot(b.landing.x-13,b.landing.z-326)<.001);
+  assert.equal(c.reaches.at(-2.478,66.1772),undefined);
+  assert.equal(c.district(-6.75021,33.74732).id,"wood");
+  for(let x=-6;x<=6;x+=.25){
+    const q=b.point(x,b.end+1);
+    assert.ok(c.walkable(q.x,q.z));
+    assert.equal(c.district(q.x,q.z).id,"port");
+  }
+  Object.assign(p,b.view);
+  const dir={x:-b.s,z:-b.c};
+  g.setRunning(true);g.setMovement(dir);
+  assert.match(g.passageHint().join(" "),/回音螺殿.*听潮滩/);
+  for(let j=0;j<100;j++)g.step(1/60);
+  assert.ok(g.roll(dir));
+  for(let j=0;j<55;j++)g.step(1/60);
+  assert.equal(s.reach.active,false);
+  assert.ok(b.local(p.x,p.z).z>=b.end-1e-5);
+  s.defeated["ne-leviathan"]=1;
+  assert.equal(g.canTravel("tide"),false);
+  s.defeated["keeper-23"]=1;
+  assert.equal(g.passageHint(),undefined);
+  for(let j=0;j<240&&!s.reach.inside;j++)g.step(1/60);
+  assert.equal(s.reach.plot,b);
+  assert.equal(s.reach.location(),"听潮厅");
+  assert.equal(g.zone(),"port");
+});
+
+test("螺殿旧档在楼梯中段换人，按旧朝向恢复并在下次保存后留在新址",()=>{
+  const {Coast:c,Expedition,storage,GrandeWorld}=boot({hero:"knibbs"});
+  const b=c.reaches.byId.get("tide"),key=GrandeWorld.worldSlot();
+  const handoff={hero:"knibbs",zone:"tide",reachId:"tide",reachHeight:2.4,
+    x:-2.478-5*Math.cos(-3.8779),z:66.1772+5*Math.sin(-3.8779),hpRatio:.8};
+  const record=JSON.stringify({version:9,campaignLedger:1,currentHero:"knibbs",handoff,
+    story:{"pl-door":true},defeated:{"ne-leviathan":1,"keeper-23":1}});
+  storage.set(key,record);
+  for(let read=0;read<2;read++){
+    const before=storage.get(key),game=Expedition.create(),r=game.state.reach;
+    assert.equal(storage.get(key),before);
+    assert.equal(game.zone(),"port");
+    assert.equal(r.plot,b);
+    assert.ok(Math.hypot(r.local.x+5,r.local.z)<1e-6);
+    assert.ok(Math.abs(r.level-2.4)<1e-6);
+    assert.equal(r.location(),"潜听梯");
+    assert.ok(game.save());
+    const saved=JSON.parse(storage.get(key)).handoff;
+    assert.equal(saved.zone,"port");assert.equal(saved.reachId,"tide");
+    assert.ok(Math.hypot(saved.x-game.state.player.x,saved.z-game.state.player.z)<1e-6);
   }
 });
 

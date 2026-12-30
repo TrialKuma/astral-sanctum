@@ -31,7 +31,17 @@ function coastFieldEffects(game){
   }
   if(game.catalogue.campaign.ric&&p.hasteTime>0){
     const ward=p.barrierTime>0?"，障壁减伤 "+game.catalogue.balance.live.formula.barrierReduction+"%":"";
-    add("haste","寒渊同调","佩剑攻速 +"+p.haste+"%","同调期间佩剑普攻附带冰属性"+ward+"。",p.hasteTime);
+    add("haste","领域投影·正","佩剑攻速 +"+p.haste+"%","正向领域期间佩剑普攻附带光属性"+ward+"。",p.hasteTime);
+  }
+  if(game.catalogue.campaign.ric&&p.chaosTime>0&&(p.chaosAtkReady||p.chaosGuardReady)){
+    const parts=[p.chaosAtkReady?"下次伤害 +45%":"",p.chaosGuardReady?"受击减免 40%":""].filter(Boolean).join(" · ");
+    add("chaos","混沌",parts,"正负领域翻转触发的平衡态增益。",p.chaosTime);
+  }
+  if(game.catalogue.campaign.hero==="knibbs"&&p.intuitionTime>0){
+    add("intuition","直感戒备","攻速 +20% · 瞬发反击","受击或翻滚闪避时自动朝最近敌人鸣枪反击并挂弱者标记。",p.intuitionTime);
+  }
+  if(game.catalogue.campaign.haart&&p.mindAmpTime>0&&p.mindAmpStacks>0){
+    add("mindAmp","心智增幅","魔力 +"+(p.mindAmpStacks*8)+"%（"+p.mindAmpStacks+"层）","从连线目标汲取的精神增幅。",p.mindAmpTime);
   }
   if(s.tide)add("tide","逆流","浪头向北推人","水幕裂口涌起逆流时，翻滚、靠近礁石或站上栈桥可避开。");
   return rows;
@@ -78,7 +88,7 @@ function createCoastHUD({current,detail,sound}){
       if(!badge.hidden){badge.hidden=true;badge.textContent="";}
       return;
     }
-    const name=({trial:"试炼",frenzy:"狂热",domain:"诡弹",haste:"寒渊"})[first.id]||first.name;
+    const name=({trial:"试炼",frenzy:"狂热",domain:"诡弹",haste:"正域",chaos:"混沌",intuition:"直感",mindAmp:"增幅"})[first.id]||first.name;
     const text=name+(first.seconds?" "+String(first.seconds).padStart(2,"0")+"s":"")+(next.length>1?" +"+(next.length-1):"");
     if(badge.textContent!==text)badge.textContent=text;
     const names=next.map(row=>row.name).join("、");
@@ -124,7 +134,7 @@ function createCoastHUD({current,detail,sound}){
       closeEffects();
     }
   });
-  const sourceNames={break:"旧版击溃",refund:"虹珠回响",altar:"激活祭坛",frenzy:"旧版元素狂热",adventure:"城邦奇遇",gm:"GM 发放"};
+  const sourceNames={break:"旧版击溃",refund:"虹珠回响",collapse:"深渊收束",altar:"激活祭坛",frenzy:"旧版元素狂热",adventure:"城邦奇遇",gm:"GM 发放"};
   const orbPips = list => list.map(k => `<i class="pip ${k}"></i>`).join("");
   let lastInventory="",orbSerial=-1,weaponArt="";
   let shownZone;
@@ -284,6 +294,14 @@ function createCoastHUD({current,detail,sound}){
     renderDeck();
     updateActions();
     updateEffects(game,speaking);
+    const road=by("road-closure");
+    const hint=!speaking&&!s.travel&&s.fallenAt==null&&!s.reach?.active&&!s.dwelling?.inside&&!s.court?.inside&&game.passageHint?.();
+    road.hidden=!hint;
+    if(hint){
+      const [title,condition]=hint;
+      if(road.children[1].textContent!==title)road.children[1].textContent=title;
+      if(road.lastElementChild.textContent!==condition)road.lastElementChild.textContent=condition;
+    }
 
     // 觉醒大横幅与消息流
     if(now>bannerUntil&&s.awakenings?.length&&!speaking){

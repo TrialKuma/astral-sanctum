@@ -221,15 +221,15 @@ test("【震荡】预算精确吃击溃力、魔力与系统弱点倍率（2× �
   s.cards.R05.lit.weakBreak=true;
   const st=g.stats(),wheel=g.activeSkill(i);
   assert.equal(wheel.shock,true);
-  assert.match(wheel.description,/冰属性伤害和震荡/);
+  assert.match(wheel.description,/光属性伤害和震荡/);
   assert.equal(st.baseBreakPower,40);
   close(st.skillMult,1.5);
   close(st.weakMult,2.17);
   close(st.resistMult,.5);
   const expectedWeak=40*.25*st.skillMult*st.skillBreakMult*st.poiseEff*st.weakMult*1.3;
-  const fullRed=r.Rift.resolveDamage(st,wheel,{target:"fire",red:999});
-  const zeroRed=r.Rift.resolveDamage(st,wheel,{target:"fire",red:0});
-  const halfRed=r.Rift.resolveDamage(st,wheel,{target:"fire",red:20});
+  const fullRed=r.Rift.resolveDamage(st,wheel,{target:"dark",red:999});
+  const zeroRed=r.Rift.resolveDamage(st,wheel,{target:"dark",red:0});
+  const halfRed=r.Rift.resolveDamage(st,wheel,{target:"dark",red:20});
   close(fullRed.budget,expectedWeak);
   close(fullRed.poise,expectedWeak);
   close(zeroRed.poise,expectedWeak*.2);
@@ -240,7 +240,7 @@ test("【震荡】预算精确吃击溃力、魔力与系统弱点倍率（2× �
   const hst=hg.stats(),ward=hg.activeSkill(h.Rift.index("H02"));
   assert.equal(ward.shock,true);
   const normalHit=h.Rift.resolveDamage(hst,ward,{target:"none",red:999});
-  const resistHit=h.Rift.resolveDamage(hst,ward,{target:"earth",red:999});
+  const resistHit=h.Rift.resolveDamage(hst,ward,{target:"light",red:999});
   close(resistHit.budget,normalHit.budget*.5);
 });
 
@@ -274,7 +274,7 @@ for(const [hero,reg,site,dyeId,shockId] of [
     m.red=m.st;m.heat=10;
     s.orbs.splice(0,10,...R.skills[si].cost);
     assert.ok(g.begin(si)&&g.cast(m.x,m.z));
-    for(let k=0;k<95;k++)g.step(1/60);
+    for(let k=0;k<165;k++)g.step(1/60);
     assert.ok(m.broken>0,shockId+" should trigger BREAK directly");
     assert.equal(m.st,0);
     assert.ok(!s.prismSources.includes("break"));

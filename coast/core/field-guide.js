@@ -8,6 +8,32 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,target,s
   const heads=new Map(s.mobs.filter(m=>!m.member).map(m=>[m.site.id,m]));
   const sentries=s.mobs.filter(m=>m.site.hazard);
   let previous=null,receipt=null,tip=null,quietUntil=0,resistedUntil=0,nextUpgradeCheck=0,nextForgeCheck=0;
+  // A lesson can be visible before the player taps, and a paid shot can
+  // still miss. Keep seeing, casting and landing the burst independent.
+  let caption=null,held=null;
+  const seen=phase=>story["practice-seen-"+phase]||story["practice-"+phase];
+  const dangerTaught=Object.keys(story).some(key=>key.startsWith("tip-danger-")&&story[key]);
+  function shown(row){
+    if(row!==caption?.row)caption=null;
+    if(tip&&row!==tip.row)tip=null;
+    if(!row)return;
+    if(row.lesson)held=row.lesson;
+    const phase=row.lesson?.phase||row.practice;
+    if(phase&&!seen(phase)){
+      story["practice-seen-"+phase]=true;
+      if(!row.lesson)caption={row,until:s.time+3.6};
+      save();
+    }else if(row===tip?.row&&!story[tip.key]){
+      story[tip.key]=true;
+      quietUntil=s.time+9;
+      save();
+    }
+  }
+  function prompt(lead,phase,text){
+    if(caption?.row.practice===phase&&caption.row.lead===lead&&s.time<caption.until)return caption.row;
+    if(seen(phase)||s.firstBreak||phase==="stock"&&(seen("paint")||seen("basic")))return {lead};
+    return {lead,practice:phase,cue:phase,text};
+  }
   const near=(m,r)=>!!m&&!m.dead&&dist(p,m)<=r;
   function hit(m,action,result,broken,basic){
     if(basic||m.site.resource||m.practice||!result.damage)return;
@@ -15,6 +41,11 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,target,s
     if(result.affinity!=="weak"||m.site.home!=="port"||
        story.firstBurst||story.skipPractice||session.campaign.hero!=="knibbs"||d.chime)return;
     if(!broken){
+      // A player who fired unaided already knows the first cast.
+      if(action.id==="N01"&&(m===crab||m===ray)&&!seen("paint")){
+        story["practice-paint"]=true;
+        if(m.hp>0)save();
+      }
       previous={m,life:m.used,card:action.id,number:result.damage,crit:result.critFactor,super:result.superFactor,at:s.time};
       return;
     }
@@ -44,37 +75,41 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,target,s
   }
   function harbor(){
     const skill=learning();
-    if(!skill)return;
+    if(!skill||seen("burst")&&!held)return;
     const i=session.rift.index(skill.id),ready=canCast(i);
     // Walking straight west bypasses either stop. The ray can still provide
     // the second half of the lesson if the crab was killed early.
     const m=near(ray,18)?ray:crab;
     if(!near(m,46)||m.site.element!=="ice"||m===crab&&(d["dock-salt"]||p.x<m.site.x-18))return;
     const range=dist(p,m);
-    if(m===crab&&!d["harvest-0"]&&near(tree,17)&&range>13&&(!ready||dist(p,tree)<=stats().range)){
-      return {lead:tree.site.id,cue:ready?"":"stock",text:ready?"":"靠近金叶榉，自动普攻攒珠"};
+    if(m===crab&&!seen("paint")&&!seen("basic")&&!s.firstBreak&&!d["harvest-0"]&&
+       near(tree,17)&&range>13&&(!ready||dist(p,tree)<=stats().range)){
+      return ready?{lead:tree.site.id}:prompt(tree.site.id,"stock","靠近金叶榉，自动普攻攒珠");
     }
     const mark={lead:m.site.id};
     const flying=s.fields.some(f=>f.sk.id===skill.id&&!f.count);
     if(flying||s.aim||p.roll||s.activeEvent)return mark;
     if(!m.broken&&m.red>0){
-      return {...mark,cue:"basic",text:"普攻打空红条，留住火珠"};
+      return prompt(m.site.id,"basic","普攻打空红条，留住火珠");
     }
-    if(!ready)return {...mark,cue:"stock",text:"靠近后，普攻攒火珠"};
+    if(!ready)return prompt(m.site.id,"stock","靠近后，普攻攒火珠");
     const phase=m.broken>0?"burst":"paint";
     // A prompt may never advertise a shot that a normal tap couldn't take.
     // Leave a moment for the break animation to land before stopping time.
-    if(story["practice-"+phase]||range>Math.min(8,skill.range)||target(skill.range)!==m||
+    const pending=held?.phase===phase&&held.target===m&&held.i===i;
+    if((seen(phase)&&!pending)||range>Math.min(8,skill.range)||target(skill.range)!==m||
        m.broken>0&&(m.breakDuration-m.broken<.28||m.broken<.7))return mark;
-    return {...mark,lesson:{phase,i,target:m}};
+    return {...mark,lesson:pending?held:{phase,i,target:m}};
   }
   function resolve(lesson,skip,begin,cast){
-    if(!s.running||!lesson||!learning())return false;
+    if(!s.running||!lesson||!learning()||held&&held!==lesson)return false;
+    const {i,phase,target:m}=lesson,offer=harbor()?.lesson;
+    held=null;
+    if(!offer||offer.i!==i||offer.target!==m||offer.phase!==phase)return false;
     if(skip){
       story.skipPractice=true;save();return true;
     }
-    const {i,phase,target:m}=lesson,offer=harbor()?.lesson;
-    if(!offer||offer.i!==i||offer.target!==m||offer.phase!==phase||!begin(i))return false;
+    if(!begin(i))return false;
     // Go through normal aim, payment, projectile travel and combat. The
     // target and all clocks are unchanged since the offer was made.
     const key="practice-"+phase;
@@ -156,9 +191,7 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,target,s
   }
   function hint(route,key,title,note,focus){
     if(story["tip-"+key]||s.time<quietUntil)return;
-    story["tip-"+key]=true;
-    tip={until:s.time+3.6,zone:zone(),id:route[2],row:{title,text:note,cue:focus||"note"}};
-    quietUntil=s.time+9;
+    tip={key:"tip-"+key,until:s.time+3.6,zone:zone(),id:route[2],row:{title,text:note,cue:focus||"note"}};
     return tip.row;
   }
   function advise(route,npc){
@@ -182,9 +215,9 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,target,s
     if(s.aim||s.activeEvent)return;
     if(s.time<quietUntil)return waypoint(route,m||npc);
     const local=(key,title,note,focus)=>hint(route,key,title,note,focus);
-    if(!story["tip-danger-"+here]){
+    if(!story["tip-danger"]&&!dangerTaught){
       const guard=sentries.find(b=>b.site.home===here&&near(b,21));
-      if(guard)return local("danger-"+here,guard.site.sector,"强敌可绕行，强化后再战");
+      if(guard)return local("danger",guard.site.sector,"强敌可绕行，强化后再战");
     }
     if(!story["tip-resist"]&&resistedUntil>s.time)
       return local("resist","抵抗","同系伤害低，换个属性");
@@ -224,5 +257,5 @@ function createCoastFieldGuide({session,state:s,zone,stats,dist,canCast,target,s
       return local("full","珠满","先放技能，再攒新珠","stock");
     return waypoint(route,m||npc);
   }
-  return {hit,advise,assist,resolve};
+  return {hit,advise,assist,resolve,shown};
 }

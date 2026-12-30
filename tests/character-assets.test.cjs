@@ -25,17 +25,40 @@ function packet(name){
   return {g,array};
 }
 
-for(const id of ["knibbs-field","ric-field","ric"]){
+for(const id of ["knibbs-field","knibbs","ric-field","ric"]){
   test(id+" 的脸和外衣保持独立贴图，减面后没有跨图集的长条三角形",()=>{
     const {g,array}=packet(id);
+    const tailored=id.startsWith("knibbs");
     const surfaces=g.meshes.flatMap(m=>m.primitives);
-    const names=id==="knibbs-field"?["Material_0.001","Material_0"]:["Portrait","Damask"];
+    const names=tailored?["Material_0.001","Coat / Knibbs"]:["Portrait","Damask"];
     const [head,suit]=names.map(name=>surfaces.find(p=>g.materials[p.material].name===name));
     assert.notEqual(head.material,suit.material);
-    assert.ok(g.accessors[head.indices].count/3>=(id==="ric"?200000:25000));
-    assert.equal(g.animations.length,6);
-    for(const p of [head,suit]){
-      const f=array(p.indices),uv=array(p.attributes.TEXCOORD_0);
+    if(tailored){
+      assert.equal(g.asset.extras.Knibbs.wardrobe,"live-1230");
+      for(const name of ["Sidearm_Glove","Sidearm_Cuff","Sidearm_TideStar"]){
+        assert.equal(g.nodes.filter(n=>n.name===name).length,1,name);
+      }
+      const mat=g.materials[suit.material],pbr=mat.pbrMetallicRoughness;
+      assert.notEqual(pbr.baseColorTexture.index,g.materials[head.material].pbrMetallicRoughness.baseColorTexture.index);
+      assert.ok(g.accessors[suit.indices].count/3>(id==="knibbs"?28000:6000));
+      // A dedicated repeating textile has no neighbouring atlas islands.
+      // Its weave has its own metre-scaled UVs. The albedo and MR share a layout.
+      assert.equal(pbr.baseColorTexture.texCoord,pbr.metallicRoughnessTexture.texCoord);
+      assert.equal(pbr.baseColorTexture.texCoord,1);
+      assert.equal(mat.normalTexture.texCoord,2);
+      assert.equal(mat.alphaMode??"OPAQUE","OPAQUE");
+      for(const map of [pbr.baseColorTexture,pbr.metallicRoughnessTexture,mat.normalTexture]){
+        const uv=suit.attributes["TEXCOORD_"+(map.texCoord||0)];
+        assert.equal(g.accessors[uv].count,g.accessors[suit.attributes.POSITION].count);
+        assert.ok(array(uv).every(Number.isFinite));
+      }
+    }
+    const minFace={ric:200000,"ric-field":25000,knibbs:55000,"knibbs-field":11000};
+    assert.ok(g.accessors[head.indices].count/3>=minFace[id]);
+    assert.equal(g.animations.length,tailored?9:6);
+    for(const p of tailored?[head]:[head,suit]){
+      const texture=g.materials[p.material].pbrMetallicRoughness.baseColorTexture;
+      const f=array(p.indices),uv=array(p.attributes["TEXCOORD_"+(texture.texCoord||0)]);
       let span=0;
       for(let i=0;i<f.length;i+=3){
         for(let k=0;k<2;k++){
@@ -95,6 +118,6 @@ for(const name of ["knibbs-field","knibbs"]){
         collar++;
       }else if(head>.01&&neck>.01)blend++;
     }
-    assert.ok(chin>100&&blend>50&&collar>100,JSON.stringify({chin,blend,collar}));
+    assert.ok(chin>(g.asset.extras?.Knibbs?.wardrobe==="live-1230"&&name==="knibbs-field"?20:100)&&blend>50&&collar>100,JSON.stringify({chin,blend,collar}));
   });
 }

@@ -82,7 +82,18 @@ function makeGuild(){
     return turn;
   }
   for(const [x,z,w,d,,,,yaw] of [...blocks.slice(1),...stalls])footprint(x,z,w,d,yaw);
+  const frontierStart=obstacles.length;
   for(const rect of frontier?.walls||[])footprint(...rect);
+  function fitUplands(chart){
+    if(!frontier||!chart.uplands)return;
+    const rows=frontier.walls.slice(),retired=frontier.fitUplands(chart);
+    if(!retired.size)return;
+    const removed=new Set();
+    for(let i=0;i<rows.length;i++)if(retired.has(rows[i]))removed.add(obstacles[frontierStart+i]);
+    for(const list of [obstacles,...sectors.values()]){
+      for(let i=list.length-1;i>=0;i--)if(removed.has(list[i]))list.splice(i,1);
+    }
+  }
   const court=globalThis.MeridianCourt;
   if(court)for(const b of court.ground)footprint(court.x+b.x,court.z+b.z,b.w,b.d);
   // Same entrance alignment outside and inside. The red runner is west of the
@@ -90,7 +101,7 @@ function makeGuild(){
   const doorX=36,doorZ=82.83,westWall=33.82,eastWall=47.71;
   for(const r of [[westWall,78,.64,10],[eastWall,78,.64,10],[40.4,73.59,15,1.45],
     [(westWall+34.66)/2,doorZ,34.66-westWall,.58],[(37.34+eastWall)/2,doorZ,eastWall-37.34,.58],
-    [42.86,76.12,8.4,2.48],[34.38,77.42,1.22,6.18],[46.77,77.4,1.3,6.12]])footprint(...r);
+    [43.2,76.53,7.96,1.55],[34.38,77.42,1.22,6.18],[46.77,77.4,1.3,6.12]])footprint(...r);
   const inTavern=(x,z)=>x>westWall&&x<eastWall&&z>73.59&&z<doorZ;
   const carts=[[-99,92],[-124,78],[-54,10],[-82,10],[125,-6],[117,9],[104,6]];
   for(const [x,z] of carts)footprint(x-.64,z,5,2.08);
@@ -124,25 +135,87 @@ function makeGuild(){
     if(x< -85&&z>47)return j%3?"store":"timber";
     return style===2?"timber":style===1?"store":style===3?"merchant":"stone";
   });
-  // Survey the plinth once. Door sills, street instances and the separate
-  // country batch must use the same buried height, bay index and lot key.
-  let spans;
+  // Street paving follows a 1 m terrain mesh. Only masonry goes below the
+  // downhill edge. Start the complete wall scan above the uphill kerb.
+  function support(lot){
+    const {id,x,z,d,yaw}=lot,w=id==="mill"?8.26:lot.w;
+    const c=Math.cos(yaw),s=Math.sin(yaw),W=w*.5+.19,D=d*.5+.15;
+    let bottom=Infinity,top=-Infinity;
+    function sample(u,v){
+      const h=height(x+u*c+v*s,z-u*s+v*c);
+      bottom=Math.min(bottom,h);top=Math.max(top,h);
+    }
+    // Corners alone miss oblique ridges in the country. Include the
+    // terrain vertices within the actual rotated footprint as well.
+    for(const side of [-1,1]){
+      for(let i=0,n=Math.ceil(w);i<=n;i++)sample(W*(2*i/n-1),side*D);
+      for(let j=1,m=Math.ceil(d);j<m;j++)sample(side*W,D*(2*j/m-1));
+    }
+    const X=Math.abs(c)*W+Math.abs(s)*D,Z=Math.abs(s)*W+Math.abs(c)*D;
+    for(let i=Math.ceil(x-X);i<=x+X;i++)for(let j=Math.ceil(z-Z);j<=z+Z;j++){
+      const u=(i-x)*c-(j-z)*s,v=(i-x)*s+(j-z)*c;
+      if(Math.abs(u)<=W&&Math.abs(v)<=D)sample(u,v);
+    }
+    const hall=id==="hall",level=top+(hall?.29:.16);
+    lot.y=level-.045;
+    lot.foundation={w,bottom:bottom-.18,level,run:hall?1.06:.56,count:hall?2:1,pad:hall?.28:.11};
+    if(hall)fitLanding(lot,0,yaw);
+    return lot;
+  }
+  // The entrance can be on either bay, or even on the back wall.
+  // Resolve the flight only once the actual opening has been chosen.
+  function fitLanding({foundation:f,x,z,d,id},door,yaw){
+    if(!f)return;
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    const ground=(u,v)=>height(x+(door+u)*c+(d*.5+v)*s,z-(door+u)*s+(d*.5+v)*c);
+    if(id!=="hall"){
+      // A landing farther out may be lower still. Use the first flight
+      // whose last riser meets the pavement within a normal step.
+      f.count=1;
+      while(f.count<14&&f.level-ground(0,.285+.275*f.count)>.185*f.count)f.count++;
+      f.run=.285+.275*f.count;
+    }
+    f.rise=f.level-ground(0,f.run);
+    f.tread=(f.run-f.pad-.115)/f.count;
+    // The walking plane passes through the tread centres and meets the
+    // local street across its full width, including a diagonal crossfall.
+    f.surface=(u,v,jamb)=>{
+      const step=Math.max(0,(v-f.pad)/f.tread-.5),last=f.count-1;
+      const y=f.level-f.rise*Math.min(step,last)/f.count;
+      const tail=ease((v-f.pad-f.tread*(last+.5))/(.115+f.tread*.5));
+      const side=ease((Math.abs(u)-jamb-.1)/.22);
+      const street=ground(u,v);
+      return Math.max(street,y+(street-y)*Math.max(tail,side));
+    };
+    // The exposed sides of a high flight are retaining walls. Allow a
+    // step across the low end without admitting a climb up the stonework.
+    f.flank=(u,v,jamb)=>{
+      const edge=Math.abs(u)-jamb;
+      return v>0&&v<f.run&&edge>.1&&edge<.32&&f.surface(0,v,jamb)-ground(u,v)>.29;
+    };
+  }
+  let spans,plots;
   function streetLots(){
     return spans??=blocks.map((row,variant)=>{
       const [x,z,w,d,h,style,,yaw]=row,id=modelIds[variant];
-      const c=Math.cos(yaw),s=Math.sin(yaw),ground=height(x,z);
+      const ground=height(x,z);
       if(id==="bar")return {row,id,x:doorX+4.8,z:78,w:14.4,h:12.16,d:9.72,yaw,y:ground-.09,variant};
-      let drop=ground;
-      for(const u of [-w/2,0,w/2])for(const v of [-d/2,0,d/2])
-        drop=Math.min(drop,height(x+u*c+v*s,z-u*s+v*c));
-      drop-=.09;
-      const H=id==="clock"?26.7:id==="hall"?19.5:id==="works"?15.1:id==="arcade"?14.6:
+      if(id==="clock")return {row,id,x,z,w,h:26.79,d,yaw,y:ground-.09,variant};
+      const H=id==="hall"?19.5:id==="works"?15.1:id==="arcade"?14.6:
         id==="store"?h*.98:id==="stone"?h*1.37:h*1.18;
-      return {row,id,x,z,w,h:H+ground-drop,d,yaw,y:drop,variant};
+      return support({row,id,x,z,w,h:H+.09,d,yaw,variant});
     });
   }
   function homeLots(){
-    return streetLots().concat((frontier?.blocks||[]).map((row,variant)=>({...row,row,variant})));
+    return plots??=streetLots().concat((frontier?.blocks||[]).map((row,variant)=>{
+      // The country renderer holds the original object as its lot key.
+      // Leave the foundations of ramparts, watchtowers and stalls alone.
+      if(["timber","stone","store","merchant","inn","mill","works","arcade"].includes(row.id)){
+        row.h-=height(row.x,row.z)-row.y-.08;
+        support(row);
+      }
+      return {...row,row,variant};
+    }));
   }
   const treeId=(x,z)=>z<-30||x>90?"cypress":"arbor";
   // Compute the same working set at boot and on a later teleport. Load the
@@ -155,13 +228,19 @@ function makeGuild(){
     ...green.map(([x,z])=>({id:treeId(x,z),x,z})),
     ...frontier?.blocks||[]
   ];
-  function modelsNear(x,z,hx=48,hz=58){
+  function modelsNear(x,z,hx=48,hz=58,chart=false){
     const ids=new Set();
     const dx=hx+28,dz=hz+27;
     for(const lot of addresses)
       if(Math.abs(lot.x-x)<dx&&Math.abs(lot.z-z)<dz)ids.add(lot.id);
-    frontier?.addNearbyPlants(ids,x,z,dx,dz);
-    if(ids.has("bar"))ids.add("interior");
+    if(chart){
+      // The coast can just clip the edge of a district map. Its fields
+      // use the map foliage, not the full-size trees or indoor scans.
+      for(const id of ["grove","pines","crag"])ids.add(id);
+    }else{
+      frontier?.addNearbyPlants(ids,x,z,dx,dz);
+      if(ids.has("bar"))ids.add("interior");
+    }
     return ids;
   }
   function random(seed) {
@@ -428,6 +507,22 @@ function makeGuild(){
     }
     return {group,box,face,turn,cyl,pipe,dial,shimmer,finish};
   }
+  // Two unit meshes share the existing masonry sheet and the same instance
+  // batches as the facade. Split long walls so the stones keep their scale.
+  function foundationStone(T,course){
+    const m=masonry(T),corners=[[-.5,.5],[.5,.5],[.5,-.5],[-.5,-.5]];
+    for(let side=0;side<4;side++){
+      const [x,z]=corners[side],[u,v]=corners[(side+1)%4];
+      const at=(t,y)=>[x+(u-x)*t,y,z+(v-z)*t];
+      for(let j=0,n=course?3:1;j<n;j++){
+        const a=j/n,b=(j+1)/n;
+        m.face([at(a,0),at(b,0),at(b,1),at(a,1)],"#fff",course?1:2,
+          [0,course?.60:.18,1,course?.60:.18,1,0,0,0]);
+      }
+    }
+    m.face(corners.map(([x,z])=>[x,1,z]),"#fff",2);
+    return m.finish(false).children[0];
+  }
 
   function barrel(m,x,y,z,s=1) {
     const profile=[[0,.48],[.07,.49,iron],[.26,.55,wood],[.34,.565,iron],[.65,.592,wood],
@@ -549,7 +644,7 @@ function makeGuild(){
     }
     return m.finish();
   }
-  function garland(m,x,z,len,color,r) {
+  function garland(m,flags,x,z,len,color,r) {
     const path=t=>[x+t*len,height(x,z)+3.94-1.36*Math.sin(PI*t),z+.63*Math.sin(PI*t)];
     for(const t of [0,1]){
       const [x,y,z]=path(t);
@@ -563,8 +658,56 @@ function makeGuild(){
       if(j%3===1) {
         m.pipe([a,b,d],[a,b-.24,d],.025,iron,4);
         m.turn(a,b-.61,d,[[0,.08],[.14,.21,color],[.39,.21,light],[.46,.1,gold]],6);
-      } else m.face([u,[a,b-.54-r()*.4,d+.051],v],j%2?color:gold);
+      } else flags.push({u,v,tip:[a,b-.54-r()*.4,d+.051],tint:j%2?color:gold});
     }
+  }
+  // The lamps, poles and ropes stay in the static street batch. Split each
+  // original triangle halfway down, interpolating the same atlas coordinates.
+  function pennants(T,flags){
+    const cloth=masonry(T),sample={},fold=[1,2,4,6];
+    for(const f of flags){
+      const {u,v,tip,tint}=f,half=p=>p.map((n,i)=>(n+tip[i])*.5);
+      const l=half(u),r=half(v);
+      cloth.face([u,l,r,v],tint,0,[0,1,.5,1,1,.5,1,0]);
+      cloth.face([l,tip,r],tint,0,[.5,1,1,1,1,.5]);
+      f.span=(u[1]+v[1])*.5-tip[1];
+      f.lean=tip[2]-(u[2]+v[2])*.5;
+      const dx=v[0]-u[0],dz=v[2]-u[2],len=Math.hypot(dx,dz);
+      f.nx=-dz/len;f.nz=dx/len;
+    }
+    const mesh=cloth.finish().children[0],g=mesh.geometry;
+    mesh.name="工会街市 · 三角旗";
+    const pos=g.attributes.position,rest=pos.array.slice();
+    pos.setUsage(T.DynamicDrawUsage);g.attributes.normal.setUsage(T.DynamicDrawUsage);
+    g.boundingSphere.radius+=.5;
+    let last;
+    mesh.sway=time=>{
+      const wind=globalThis.LusgateWind;
+      if(!wind?.air||time===last)return;
+      last=time;
+      for(let j=0;j<flags.length;j++){
+        const {tip,span,lean,nx,nz}=flags[j],k=j*7;
+        wind.air(origin+tip[0],tip[2]-lean,time,.8,sample);
+        const {x,z,strength}=sample;
+        // Air skimming along the line has less purchase than a crosswind.
+        // The lower fold trails the first. Raise each half as it swings.
+        const force=strength*(.26+.74*Math.abs(nx*x+nz*z));
+        const wave=time*7.7+tip[0]*1.23+tip[2]*.64;
+        const a=force*(.35+.05*Math.sin(wave)),b=force*(.54+.11*Math.sin(wave-1.1));
+        // The authored tips already lean towards +Z. Preserve each half's
+        // centre-line length even when a gust first straightens that lean.
+        const bias=2*z*lean/span;
+        const d=span*.5*a,h=span*.5*(1-Math.sqrt(1-a*(a+bias)));
+        for(const offset of fold){
+          const i=k+offset;
+          pos.setXYZ(i,rest[3*i]+x*d,rest[3*i+1]+h,rest[3*i+2]+z*d);
+        }
+        const end=d+span*.5*b;
+        pos.setXYZ(k+5,tip[0]+x*end,tip[1]+h+span*.5*(1-Math.sqrt(1-b*(b+bias))),tip[2]+z*end);
+      }
+      pos.needsUpdate=true;g.computeVertexNormals();
+    };
+    return mesh;
   }
   function gate(T,world) {
     // The clockwork fractures outwards from a dark central core.
@@ -636,14 +779,20 @@ function makeGuild(){
   }
   // Place only baked architecture. A template has one geometry and material
   // across all street fronts and shares one instance batch in both cameras.
-  function build(T,scene,library,sight){
+  function build(T,scene,library,sight,causeway,fieldWind){
     const world=new T.Group(),street=new T.Group(),city=new T.Group();
     world.name="尼布斯拉姆 · 内陆商道";world.position.x=origin;world.add(street,city);scene.add(world);
     plan.low=library.detail==="light";
     const scans=library.guild,homes=Coast.homes,room=homes&&globalThis.GuildHomes?.envelope(T,homes);
-    const api={masonry,barrel,crystal,lamp,stock,random,library,cutaway,model:scans.model,eachPlant:frontier.eachPlant,homes,room};
-    let land,fields,lamps,pulse,hearth,interior;
-    const pieces=[],buildings=GuildKit.batches(T,city,scans.model,homes);
+    let course,slab;
+    function model(id,w,h,d){
+      if(id==="course")return course??=foundationStone(T,true);
+      if(id==="slab")return slab??=foundationStone(T,false);
+      return scans.model(id,w,h,d);
+    }
+    const api={masonry,barrel,crystal,lamp,stock,random,library,cutaway,model,causeway,eachPlant:frontier.eachPlant,homes,room,fieldWind};
+    let land,fields,lamps,pulse,hearth,interior,bunting;
+    const pieces=[],buildings=GuildKit.batches(T,city,model,homes,fieldWind?.cityTree);
     const place=buildings.add;
     function survey(){
       const washes=[0xffffff,0xf4e8d5,0xebeafa,0xfceacf,0xf1e6f1,0xd5efea];
@@ -665,9 +814,10 @@ function makeGuild(){
     }
     function streetLife(){
       fixture(longStair(T),71,-50,38);
-      const decor=masonry(T),r=random(1214);
+      const decor=masonry(T),r=random(1214),flags=[];
       for(const [x,z] of lights)lamp(decor,x,height(x,z),z,.93,false,false);
-      for(const [x,z,d] of [[-87,-6,14],[-66,-7,14],[-90,10,17],[22,88,10],[88,-8,11]])garland(decor,x,z,d,jewel[Math.floor(7*r())],r);
+      for(const [x,z,d] of [[-87,-6,14],[-66,-7,14],[-90,10,17],[22,88,10],[88,-8,11]])garland(decor,flags,x,z,d,jewel[Math.floor(7*r())],r);
+      bunting=pennants(T,flags);fixture(bunting,0,0,101);
       const [cx,cz]=plan.camp;
       const y=height(cx,cz)+.065;
       decor.turn(cx,y,cz,[[0,2.43],[0,2.32,gold],[0,2.27,iron],[0,2.21,light]],64);
@@ -679,15 +829,18 @@ function makeGuild(){
         const m=masonry(T);fallbackLamp(m,0,0,0,1,false,false);return m.finish().children[0];
       });
     }
-    let lastColumn,lastRow,lastScale,atlasLoaded=false;
+    let lastColumn,lastRow,lastScale,lastAtlas,atlasLoaded=false,overview=false;
     return (s,atlas,dt,hx=23,hz=24,focus,observation,inFrame,atEye=false)=>{
       const p=s.player,centre=observation||(atlas&&focus?focus:p),x=centre.x-origin,z=centre.z;
-      world.visible=atlas?(!s.localAtlas||s.localZone==="guild"):Math.abs(x)<plan.rx+hx+67&&Math.abs(z)<plan.rz+hz+67;
+      // The map legend changes under a moving pointer. Keep the visible
+      // farms and coastline until the camera clears the whole headland.
+      const margin=atlas?98:67,whole=atlas&&(!s.localAtlas||s.localZone==="guild");
+      world.visible=whole||Math.abs(x)<plan.rx+hx+margin&&Math.abs(z)<plan.rz+hz+margin;
       if(!world.visible)return;
       const column=Math.floor(x/12),row=Math.floor(z/12),scale=Math.ceil(Math.max(hx,hz)/12);
-      if(!atlasLoaded&&(atlas||column!==lastColumn||row!==lastRow||scale!==lastScale)){
-        lastColumn=column;lastRow=row;lastScale=scale;atlasLoaded=atlas;
-        scans.prepare(atlas?undefined:modelsNear(x,z,Math.max(hx,48),Math.max(hz,58))).catch(err=>{
+      if(!atlasLoaded&&(whole||atlas!==lastAtlas||column!==lastColumn||row!==lastRow||scale!==lastScale)){
+        lastColumn=column;lastRow=row;lastScale=scale;lastAtlas=atlas;atlasLoaded=whole;
+        scans.prepare(whole?undefined:modelsNear(x,z,Math.max(hx,48),Math.max(hz,58),atlas)).catch(err=>{
           console.error(err);lastColumn=lastRow=undefined;atlasLoaded=false;
         });
       }
@@ -699,7 +852,11 @@ function makeGuild(){
         survey();
       }
       room?.update(p,atlas);
-      land(x,z,hx,hz,atlas,s.time);
+      land(x,z,hx,hz,atlas,s.time,inFrame);
+      if(atlas&&!overview){
+        overview=true;
+        scene.dispatchEvent({type:"atlas-terrain"});
+      }
       const pending=fields?.(x,z,hx,hz,atlas,s.time);
       city.visible=atlas||Math.abs(x)<190+hx&&Math.abs(z)<161+hz;
       street.visible=city.visible&&!atlas;
@@ -722,6 +879,7 @@ function makeGuild(){
       if(atlas)return pending;
       if(!pulse)streetLife();
       for(const b of pieces)b.part.visible=Math.abs(b.x-x)<hx+b.r+6&&Math.abs(b.z-z)<hz+b.r+9;
+      if(bunting.visible)bunting.sway(s.time);
       lamps?.(x,z,hx,hz);pulse(s);hearth.material.opacity=.52+.12*Math.sin(s.time*1.68);
     };
   }
@@ -894,7 +1052,7 @@ function makeGuild(){
     return update;
   }
 
-  return {build,curtain,height,obstacles,blocked,clear,approach,waypoint,pickup,inTavern,modelsNear,homeLots};
+  return {build,curtain,height,obstacles,blocked,clear,approach,waypoint,pickup,inTavern,modelsNear,homeLots,fitLanding,fitUplands};
 }
 globalThis.GrandeCity=makeGuild();
 if(typeof window!=="undefined")window.GrandeCity=globalThis.GrandeCity;

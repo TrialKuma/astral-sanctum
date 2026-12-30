@@ -18,7 +18,8 @@ function guildModels(T,detail,platform=CoastPlatform.browser){
         // A stale CDN entry can still use the individual offline packet.
       }
     }
-    try{await assets.script("./coast/assets/city/"+detail+"/"+id+".js");}
+    const revision=(id==="roof"||id==="interior")&&/^https?:$/.test(platform.location?.protocol)?"?v=tavern-1230":"";
+    try{await assets.script("./coast/assets/city/"+detail+"/"+id+".js"+revision);}
     catch(cause){throw Error("城市模型无法载入 "+id,{cause});}
     const [nv,nt,text,source]=GuildPackets[id];delete GuildPackets[id];
     const b=assets.base64(text);

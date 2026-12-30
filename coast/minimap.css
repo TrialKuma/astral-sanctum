@@ -1,0 +1,135 @@
+/* Reserve the readout in the same safe column as the compass. The existing
+   tool rail, party portraits and waypost guide follow --map-bottom. */
+#play-hud{
+  --read-height:clamp(25px,min(3.6cqh,3.8cqw),29px);
+  --read-width:max(96px,var(--compass));
+  --read-top:calc(var(--map-top) + var(--compass) + 4px);
+  --coord-row:0px;
+  --pin-row:0px;
+  --map-bottom:calc(var(--map-top) + var(--compass) + var(--coord-row) + var(--pin-row))
+}
+#play-hud:has(> #map-coordinates:not([hidden])){--coord-row:calc(var(--read-height) + 4px)}
+#play-hud:has(> #map-distance:not([hidden])){--pin-row:24px}
+#map-coordinates,#map-distance{
+  position:absolute;right:var(--edge);z-index:8;
+  display:flex;align-items:center;justify-content:center;white-space:nowrap;
+  color:#fff5db;border:1px solid #cbaa78a8;border-radius:14px;
+  background:linear-gradient(#183541f5,#0b202df5);
+  box-shadow:0 1px 4px #07162291,inset 0 1px #effcff0f;
+  font:650 clamp(11px,min(1.04cqw,1.8cqh),14px)/1.1 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none
+}
+#map-coordinates{
+  top:var(--read-top);width:var(--read-width);height:var(--read-height);
+  gap:.28em;padding:0 3px;cursor:copy
+}
+#map-coordinates > *{pointer-events:none}
+#map-coordinates b{font-size:.84em;font-weight:750;color:#efd099}
+#map-coordinates span+b{border-left:1px solid #a6babe61;margin-left:.24em;padding-left:.62em}
+#map-coordinates:hover,#map-coordinates:focus-visible{background:#1a4552;border-color:#ffe7a6}
+#map-coordinates:focus-visible{outline:2px solid #ffdc97;outline-offset:1px}
+#map-coordinates:active{background:#10212e;color:white}
+#map-distance{
+  top:calc(var(--read-top) + var(--coord-row));
+  right:calc(var(--edge) + var(--read-width) / 2);transform:translateX(50%);
+  height:20px;min-width:60px;padding:0 7px;gap:5px;
+  font-size:12px;border-color:#ff966cb5;pointer-events:none
+}
+#map-distance::before{
+  content:"";width:9px;height:11px;
+  background:radial-gradient(circle at 50% 40%,#fff1c8 18%,#ff966c 24%);
+  clip-path:polygon(50% 0,100% 43%,50% 100%,0 43%)
+}
+@container sea (aspect-ratio > 6/5) and (width >= 360px){
+  #play-hud:has(> #map-distance:not([hidden])){--pin-row:max(0px,calc(var(--read-height) + 4px - var(--coord-row)))}
+  #map-coordinates:not([hidden]) + #map-distance{
+    top:var(--read-top);right:calc(var(--edge) + var(--read-width) + 5px);
+    height:var(--read-height);transform:none
+  }
+}
+@container sea (width<=735px) or (height<=540px){
+  #play-hud{--read-height:24px}
+  #map-coordinates{font-size:11px;gap:.2em}
+  #map-coordinates span+b{margin-left:.16em;padding-left:.36em}
+  #map-distance{font-size:11px;gap:3px;padding-inline:5px}
+}
+@container sea (height<=540px){
+  #play-hud{--read-height:21px;--read-width:max(90px,var(--compass))}
+  .aiming :is(#map-coordinates,#map-distance){visibility:hidden}
+}
+/* Two portraits can reach the coordinate row on a short desktop. */
+@container sea (aspect-ratio > 6/5) and (540px < height <= 720px){
+  #hero-rail:has(#field-party button+button){
+    bottom:min(calc(50% - var(--sheet)/2),calc(100% - var(--map-bottom) - 8px - 2*var(--face) - 2*var(--gap) - var(--sheet)))
+  }
+}
+@container sea (aspect-ratio<=6/5) and (height>540px){
+  #hero-rail{--portrait-end:calc(100% - var(--map-bottom) - 64px - var(--sheet))}
+  #hero-rail:has(#field-party button:only-child){
+    bottom:min(calc(45% - var(--sheet)/2),calc(var(--portrait-end) - var(--face) - var(--gap)))
+  }
+  #hero-rail:has(#field-party button+button){
+    bottom:min(calc(45% - var(--sheet)/2),calc(var(--portrait-end) - 2*var(--face) - 2*var(--gap)))
+  }
+}
+@container sea (height<390px) and (aspect-ratio>6/5){
+  #hero-rail:has(#field-party button:only-child){
+    flex-direction:row-reverse;bottom:auto;top:max(calc(50% - var(--sheet)/2),calc(var(--map-bottom) + 6px))
+  }
+}
+@container sea (height<=230px) and (aspect-ratio>6/5){
+  #hero-rail:has(#field-party button+button){top:calc(var(--map-bottom) + var(--face)/2 + 6px)}
+  #field-party{flex-direction:row}
+}
+/* On phones the city directory shares the tool row, leaving bearings clear. */
+@container sea (width<=640px) and (aspect-ratio > 6/5){
+  #tools #city-guide:not([hidden]){
+    top:calc(var(--map-top) + 46px);right:calc(var(--edge) + var(--compass) + 51px)
+  }
+}
+@container sea (height<296px) and (aspect-ratio > 6/5){
+  #tools #open-settings,#tools #bag-open{width:32px}
+  #tools #bag-open{top:var(--map-top);right:calc(var(--edge) + var(--compass) + 42px)}
+  #tools #city-guide:not([hidden]){top:var(--map-top);right:calc(var(--edge) + var(--compass) + 78px)}
+}
+@container sea (height<296px) and (aspect-ratio>6/5) and (width<480px){
+  #tools #city-guide:not([hidden]){top:calc(var(--map-top) + 24px);width:27px;height:27px}
+}
+/* A portrait stage may be letterboxed inside a landscape phone. Keep
+   settings and the bag in its right column, away from the quest journal. */
+@container sea (height<=540px) and (aspect-ratio<=6/5){
+  #play-hud{--compact-tool:clamp(24px,11cqw,35px)}
+  #tools #open-settings,#tools #bag-open,#tools #city-guide:not([hidden]){
+    top:calc(var(--map-bottom) + 5px);width:var(--compact-tool);height:var(--compact-tool)
+  }
+  #tools #open-settings{right:var(--edge)}
+  #tools #bag-open{right:calc(var(--edge) + var(--compact-tool) + 4px)}
+  #tools #city-guide:not([hidden]){right:calc(var(--edge) + var(--compact-tool)*2 + 8px)}
+  #hero-rail{
+    flex-direction:row-reverse;bottom:auto;
+    top:max(calc(55% - var(--sheet)/2),calc(var(--map-bottom) + var(--compact-tool) + 10px))
+  }
+  #hero-rail:has(#field-party button+button){
+    top:max(44%,calc(var(--map-bottom) + var(--face) + var(--compact-tool) + 12px));
+    bottom:auto;transform:translateY(-50%)
+  }
+}
+@container sea ((height<=540px) and (aspect-ratio<=6/5)) or ((height<296px) and (width<480px)){
+  #tools #city-guide:not([hidden]){padding:0;aspect-ratio:1}
+  #tools #city-guide span{display:none}
+  #tools #city-guide svg{width:65%}
+}
+@container sea (width<300px) or (height<296px){
+  #play-hud{--read-width:82px;--read-height:19px}
+  #map-coordinates{font-size:10px}
+}
+@container sea (width<168px){
+  #play-hud{--read-width:74px;--compact-tool:22px}
+  #map-coordinates{gap:1px;padding:0}
+  #map-coordinates span+b{margin-left:0;padding-left:2px}
+  #hero-rail:has(#field-party button+button){top:calc(var(--map-bottom) + var(--compact-tool) + var(--face)/2 + 10px)}
+  #field-party{flex-direction:row}
+}
+@container sea (max-height:700px){
+  #play-hud:has(#skill-peek:not([hidden])) :is(#map-coordinates,#map-distance){visibility:hidden}
+}

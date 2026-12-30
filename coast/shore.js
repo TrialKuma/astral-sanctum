@@ -121,16 +121,20 @@ const DamageReadout=(()=>{
       if(e.gains?.length){
         n.className="notice hit-gain";
         n.setAttribute("aria-label",e.text);
-        n.style.color="";n.style.fontSize="";
+        // Measure the actual playfield. A narrow phone and a portrait
+        // window on a desktop both keep the original compact receipts.
+        const size=w>h?Math.max(13,Math.min(26,Math.round(Math.min(w/78,h/46)))):13;
+        n.style.color="";n.style.fontSize=size+"px";
         n.replaceChildren();
         let width=0;
         for(const part of e.gains){
           const line=document.createElement("b");
           line.innerHTML=part.material?TideMarks.material(part.material):TideMarks.attribute(part.key);
           line.append(part.value);n.append(line);
-          width=Math.max(width,18+part.value.length*8);
+          const units=Array.from(part.value).reduce((v,c)=>v+(c.charCodeAt(0)>255?1.04:c==="%"?.92:.68),0);
+          width=Math.max(width,(1.58+units)*size);
         }
-        return n.readout={event:e,w,h,half:width/2,hh:e.gains.length*9,gain:true};
+        return n.readout={event:e,w,h,half:Math.ceil(width/2),hh:Math.ceil(e.gains.length*size*.75),gain:true};
       }
       n.textContent=e.text;
       if(e.text==="BREAK"){
@@ -244,7 +248,7 @@ const DamageReadout=(()=>{
     pin(n,px,py,boxes);
   }
   const visibleHits=new Map(),maxHits=4,fresh=[];
-  function layout(layer,rectangles,hero,w,h,top){
+  function layout(layer,rectangles,hero,w,h,top,receipt=hero){
     const nodes=layer.children;
     // Existing numbers own their screen pixels until they expire. Reserve
     // those rectangles before placing anything that arrived this frame.
@@ -274,7 +278,7 @@ const DamageReadout=(()=>{
       if(n.lane)rectangles.push(n.lane);
       else fresh.push(n);
     }
-    for(const n of fresh)place(n,hero,rectangles,w,h,top);
+    for(const n of fresh)place(n,n.readout.gain?receipt:hero,rectangles,w,h,top);
     fresh.length=0;
   }
   return {layout};
@@ -287,24 +291,12 @@ function makeShoreHUD(view){
   const timers=new Map(),locals=by("play-hud").getElementsByClassName("npc");
   function landmarks(g,top,dock,w){
     const s=g.state,p=s.player,blocked=!s.running||s.aim||s.travel||g.inCombat();
-    // Only the screen edge constrains an interaction. A moving gauge, a
-    // second speaker or an appearing countdown cannot displace a tap target.
-    const place=(id,a,h)=>{
-      const btn=by(id);btn.hidden=blocked||!a;
-      if(btn.hidden)return;
-      const pt=project(a,h);
-      if(pt.behind||view.shoulder>.65&&(pt.x<0||pt.x>w||view.visiblePin(a)===false)){
-        btn.hidden=true;return;
-      }
-      const x=Math.min(w-34,Math.max(34,Math.round(pt.x)));
-      const y=Math.max(top+32,Math.min(layer.clientHeight-4,Math.round(pt.y)-3));
-      track(btn,x,y);
-      dock.push([x,y-15,33,15]);
-    };
-    place("beacon-use",Coast.waypoints.find(a=>s.beacons[a.id]&&Math.hypot(p.x-a.x,p.z-a.z)<2.35),4.38);
-    place("forge-use",g.nearForge(),2.42);
+    // Fixed interaction slots remain tappable while the camera turns.
+    const away=blocked||s.dwelling?.inside||s.reach?.active||s.court?.inside;
+    by("beacon-use").hidden=!!away||!Coast.waypoints.some(a=>s.beacons[a.id]&&Math.hypot(p.x-a.x,p.z-a.z)<2.35);
+    by("forge-use").hidden=!!away||!g.nearForge();
     for(const b of locals){
-      if(b.hidden||!b.anchor)continue;
+      if(b.hidden||!b.anchor||b.classList.contains?.("in-action"))continue;
       const ax=Math.round(b.anchor.x),y=Math.round(b.anchor.y);
       if(ax<0||ax>w||y<0||y>layer.clientHeight){b.style.visibility="hidden";continue;}
       b.style.visibility="";
@@ -374,16 +366,18 @@ function makeShoreHUD(view){
   let lastDock="",lastCard,zones=[];
   function dockBounds(w,h){
     const bar=by("skillbar"),roll=by("roll"),basic=by("basic"),party=by("field-party"),talk=by("speak");
-    const quest=by("quest"),route=by("bearing"),resonate=by("resonate-use");
-    const key=[w,h,bar.dataset.loadout,party.childElementCount,talk.hidden,talk.textContent,quest.hidden,quest.textContent,
+    const quest=by("quest"),route=by("bearing"),resonate=by("resonate-use"),beads=by("beads");
+    const actions=[by("beacon-use"),by("forge-use"),by("station"),by("bag-open"),by("route-map"),by("road-closure")];
+    const key=[w,h,beads.childElementCount,by("road-closure").textContent,...actions.map(b=>b.hidden),bar.dataset.loadout,party.childElementCount,talk.hidden,talk.textContent,quest.hidden,quest.textContent,
       route.hidden,route.textContent,resonate.hidden,resonate.textContent].join("/");
     if(key===lastDock&&bar.firstElementChild===lastCard)return zones;
     lastCard=bar.firstElementChild;
     const frame=layer.getBoundingClientRect();
     const controls=[...bar.querySelectorAll("button:not([hidden])")];
-    controls.push(basic,roll,by("build-open"),by("open-settings"),by("show-map"));
+    controls.push(basic,roll,by("build-open"),by("open-settings"),by("show-map"),beads);
     if(party.childElementCount)controls.push(party);
     if(!talk.hidden)controls.push(talk);
+    for(const el of actions)if(el.hidden===false)controls.push(el);
     for(const el of [quest,route,resonate])if(!el.hidden)controls.push(el);
     zones=[];
     for(const el of controls){
@@ -397,6 +391,34 @@ function makeShoreHUD(view){
     }
     lastDock=controls.length===zones.length?key:"";
     return zones;
+  }
+  // The wider elite crest can slip behind the map or the orb rack even
+  // when the creature's head is visible. Only adjust a clipped plate.
+  // Other world labels must never push it around as the crowd moves.
+  function eliteSlot(x,y,above,below,w,h,dock){
+    const left=84,right=71;
+    const clampX=u=>Math.max(left,Math.min(w-right,u));
+    const cx=clampX(x),cy=Math.max(above,Math.min(h-below,y));
+    const overlaps=(u,v,b)=>u+right>b[0]-b[2]&&u-left<b[0]+b[2]&&v+below>b[1]-b[3]&&v-above<b[1]+b[3];
+    if(!dock.some(b=>overlaps(cx,cy,b)))return [cx,cy];
+    let best=Infinity,px=cx,py=cy;
+    const candidates=[cx];
+    for(const [u,v,a,b] of dock){
+      if(Math.abs(v-y)>b+above+90)continue;
+      for(const t of [u-a-right,u+a+left])if(t>=left&&t<=w-right&&Math.abs(t-cx)<90)candidates.push(t);
+    }
+    for(const u of candidates){
+      for(const sign of [1,-1]){
+        let v=cy,hit;
+        while((hit=dock.find(b=>overlaps(u,v,b)))){
+          v=sign>0?Math.ceil(hit[1]+hit[3]+above+1):Math.floor(hit[1]-hit[3]-below-1);
+          if(v<above||v>h-below||Math.abs(v-y)>90)break;
+        }
+        const score=(u-x)**2+(v-y)**2;
+        if(!hit&&score<best){best=score;px=u;py=v;}
+      }
+    }
+    return [px,py];
   }
   const head={rat:1.1,thug:2.15,hound:1.72,clock:2.25,guard:2.48,rift:2.47,crate:1.73,barrel:1.6,amethyst:1.74,lamp:3.14,canister:1.85,stag:3.02,crab:1.88,bellcrab:2.15,ray:2.1,brute:2.87,snail:2.03,keeper:3.5,skipper:2.7,warden:3.97,tree:3.77,crystal:2.35};
   function prize(g,m){
@@ -412,23 +434,68 @@ function makeShoreHUD(view){
   }
   function make(hero,site){
     const node=document.createElement("div");
-    node.className=hero?"vessel pilot":site.isBoss?"vessel boss":site.resource?"vessel resource":"vessel";
+    node.className=hero?"vessel pilot":site.isBoss?"vessel boss":site.elite?"vessel elite":site.resource?"vessel resource":"vessel";
     node.innerHTML="<strong></strong><div><span class='echo'></span><i></i><b></b></div><em><i></i></em><small></small>";
     layer.append(node);
     const pin={node,echo:node.querySelector(".echo"),prize:node.children[0],hp:node.querySelector("div i"),count:node.querySelector("b"),
       extra:node.children[2],label:node.lastElementChild};
     if(site&&!site.resource){
-      pin.prize.insertAdjacentHTML("afterend",'<span class="crest-anchor">'+TideMarks.crest(site.element,true)+'</span>');
-      pin.crest=node.querySelector(".sigil");
+      // Share the HP rail's visibility, clipping and lifetime. The fill
+      // scales independently, so a hit never stretches the element badge.
+      pin.anchor=document.createElement("span");
+      pin.anchor.className="crest-anchor";
+      pin.anchor.innerHTML=TideMarks.crest(site.element,true);
+      node.children[1].append(pin.anchor);
+      pin.crest=pin.anchor.firstElementChild;
     }
     return pin;
   }
   const hero=make(true);
+  let docked=false;
   // Separate the player's gauge from the field of enemy nameplates. Neither
   // changes sides or asks another label to move as an opponent passes.
   const track=(el,x,y)=>{el.style.transform="translate("+Math.round(x)+"px,"+Math.round(y)+"px) translate(-50%,-100%)";};
   const fill=(el,x)=>{el.style.transform="scaleX("+Math.min(1,Math.max(0,x))+")";};
   const put=(el,s)=>{if(el.textContent!==s)el.textContent=s;};
+  // The camp is a walk-in healing area, separate from the nearby travel crystal.
+  // Pin its actual centre even before the first healing tick or at full health.
+  let springPin;
+  function markSpring(game,stat,boxes,body,w,h,top){
+    const s=game.state,p=s.player,centre=Coast.warps?.[game.zone?.()];
+    if(!centre||s.dwelling?.inside||s.reach?.active||s.court?.inside||s.travel||s.fallenAt!=null)return false;
+    const [x,z]=centre,d=Math.hypot(p.x-x,p.z-z),inside=d<Coast.spring.radius;
+    if(d>32)return false;
+    const spot={x,z};
+    if(!inside&&view.visiblePin?.(spot)===false)return false;
+    const close=inside&&docked;
+    const at=close?{x:w/2,y:h-68}:project(spot,1.46);
+    if(at.behind||at.x<0||at.x>w||at.y>h||at.y<top-12)return false;
+    const recovering=inside&&p.hp<stat.maxHp&&!game.gm?.flags.stopRegen;
+    const status=inside?(game.gm?.flags.stopRegen?"回复暂停":recovering?"回复中":"已满血"):Math.round(d)+" m";
+    const compact=d>18,half=compact?16:status.length>4?70:64;
+    const cx=Math.round(Math.max(half+4,Math.min(w-half-4,at.x)));
+    let cy=Math.round(at.y-12);
+    if(!close&&Math.abs(cx-body[0])<body[2]+half+5&&Math.abs(cy-body[1])<body[3]+19)cy=Math.round(body[1]-body[3]-21);
+    const clear=y=>y>=top+15&&y<h-15&&!boxes.some(b=>Math.abs(cx-b[0])<b[2]+half&&Math.abs(y-b[1])<b[3]+15);
+    if(!clear(cy)){
+      const free=[cy-32,cy+32,cy-64,cy+64].find(clear);
+      if(free==null)return false;
+      cy=free;
+    }
+    if(!springPin){
+      springPin=document.createElement("span");
+      springPin.className="spring-pin";
+      springPin.innerHTML='<i aria-hidden="true"></i><b>回血点</b><em></em>';
+      layer.append(springPin);
+    }
+    springPin.hidden=false;
+    springPin.classList.toggle("compact",compact);
+    springPin.classList.toggle("healing",recovering);
+    put(springPin.lastElementChild,status);
+    track(springPin,cx,cy+14);
+    boxes.push([cx,cy,half,16]);
+    return true;
+  }
   function health(pin,fraction){
     fill(pin.hp,fraction);
     // One CSS transition on damage, no lag on healing, spawn or a reset.
@@ -464,21 +531,25 @@ function makeShoreHUD(view){
   }
   function pinHeight(a){
     const fixed=a.resource&&a.home==="guild";
-    const h0=(head[a.skin]||head[a.kind]||2.5)*(fixed?1:a.size);
+    const lift=globalThis.GrandeSeaForms?.pinLift?.(a)||0;
+    const h0=((head[a.skin]||head[a.kind]||2.5)+lift)*(fixed?1:a.size);
     return window.GrandeRegion?.pinHeight?.(a)??a.labelHeight??(h0+(fixed ? .09 : .23));
   }
   let farGoal=false,portTurn;
-  function guide(game,advice,stats){
+  function guide(game,stats){
     const s=game.state,{player:p,guide:goal}=s,dir=by("bearing");
-    if(s.dwelling?.inside){dir.hidden=true;view.setTrail?.(null);return;}
+    if(!s.tracking||s.dwelling?.inside||s.court?.inside||s.reach?.active||s.fallenAt!=null||s.travel){
+      farGoal=false;dir.hidden=true;view.setTrail?.(null);return;
+    }
     const distance=goal?Math.hypot(goal.x-p.x,goal.z-p.z):0;
     const home=goal?.site?.home||goal?.zone||goal?.home;
     const inZone=!home||home===game.zone();
-    // The bearing must not depend on a nameplate flickering across a screen
-    // edge. Use a small dead band when a close-up trail takes over.
-    if(!goal||distance<10)farGoal=false;
-    else if(distance>13)farGoal=true;
-    dir.hidden=!farGoal||!!s.aim||!!advice?.lead;
+    // Avoid chattering on the edge of a dialogue or combat radius.
+    const stop=goal?.pickup?game.catalogue.campaign.tables.formulas.pickupRadius:
+      goal?.site?Math.max(2.8,stats.range):2.8;
+    if(!goal||distance<=stop)farGoal=false;
+    else if(goal.pickup||distance>stop+.45)farGoal=true;
+    dir.hidden=!farGoal||!!s.aim;
     let bend;
     if(goal){
       const area=globalThis.GrandeWorld?GrandeWorld.at(p):window.GrandeRegion;
@@ -486,7 +557,7 @@ function makeShoreHUD(view){
         if(home==="port"&&typeof makePortGuide==="function"){
           portTurn??=makePortGuide(Coast);
           bend=portTurn(p,goal);
-        }else bend=area?area.waypoint?.(p,goal):window.GrandeCity?.waypoint(p,goal);
+        }else bend=area?(area.guideWaypoint||area.waypoint)?.(p,goal):window.GrandeCity?.waypoint(p,goal);
       }
       if(!dir.hidden){
         const dx=(bend||goal).x-p.x,dz=(bend||goal).z-p.z;
@@ -495,17 +566,9 @@ function makeShoreHUD(view){
       }
     }
     if(!view.setTrail)return bend;
-    const point=advice?.spot||goal;
-    const blocked=!point||!s.running||s.aim||s.travel||s.fallenAt!=null||s.recoverUntil!=null||
-      s.court?.inside||game.gm||!window.Grande||!advice?.lead&&game.inCombat();
-    if(blocked){view.setTrail(null);return bend;}
-    // A null turn means a wall interrupted the search. Keep the compass
-    // bearing, but don't draw a walkable line across an impassable gap.
-    const trail=!!goal&&inZone&&bend!==null&&!goal.aggressive&&distance>(goal.site?stats.range:2.8);
-    const ring=!point.dead&&(!point.aggressive||!!advice?.lead)&&Math.hypot(point.x-p.x,point.z-p.z)<24;
-    const radius=point.site?Math.max(1.14,Math.min(2.45,point.site.size*1.38)):1.15;
-    view.setTrail(ring||trail?{id:s.goalId||point.site?.id||point.id,player:p,
-      waypoint:bend||goal,target:point,radius,ring,trail}:null);
+    const visible=!dir.hidden&&s.running&&s.recoverUntil==null&&!game.gm&&!game.inCombat()&&
+      inZone&&bend!==null&&!goal.aggressive&&(view.shoulder||0)<.65;
+    view.setTrail(visible?{player:p,waypoint:bend||goal}:null);
     return bend;
   }
   function field(game,advice){
@@ -513,15 +576,20 @@ function makeShoreHUD(view){
     if(!w||!h)return;
     const catalog=game.catalogue,recipe=catalog?.campaign?.tables.formulas;
     const tiny=h<295,spell=s.aim&&!s.aim.cancel?Rift.skills[s.aim.i]:null;
-    // At eye height the runner's feet are below (or behind) the lens.
-    // Blend to a stable HUD anchor without projecting the body through it.
+    // Keep the world projection for the runner's footprint only. Shoulder
+    // and first-person views share one stable gauge in the bottom HUD.
     const close=view.shoulder||0,stat=game.stats();
-    const foot=close<1?project(p,0):{x:0,y:0};
-    if(close){
-      foot.x+=(w*.5-foot.x)*close;
-      foot.y+=(h*.78-(tiny?32:39)-foot.y)*close;
+    const projected=close<1?project(p,0):null;
+    docked=close>(docked ? .32 : .48)||projected?.behind||projected?.y>h-(docked?58:38);
+    const foot=docked?{x:w*.5,y:h*.78}:projected;
+    const compact=w<532,barWidth=docked?(compact?Math.min(192,Math.round(w*.38)):Math.round(Math.min(318,w*.29))):92;
+    const anchor=docked?{x:compact?16+barWidth/2:w*.5,y:h-Math.max(16,Math.min(46,h*.044))}:
+      {x:foot.x,y:Math.min(h-6,foot.y+(tiny?32:39))};
+    hero.node.classList.toggle("docked",!!docked);
+    if(docked&&hero.width!==barWidth){
+      hero.width=barWidth;
+      hero.node.style.setProperty("--gauge",barWidth+"px");
     }
-    const anchor={x:foot.x,y:Math.min(h-6,foot.y+(tiny?32:39))};
     const hp=p.hp<=0?0:Math.max(1,Math.floor(p.hp+1e-6));
     put(hero.count,hp+" / "+Math.max(1,Math.floor(stat.maxHp+1e-6)));
     hero.node.classList.toggle("low",p.hp/stat.maxHp<.31);
@@ -533,9 +601,9 @@ function makeShoreHUD(view){
     const nearest=nearestOpponent(game,p),target=game.target(),list=[],seen=new Set();
     const line=spell?.shape==="line"?{...Rift.aim(spell,p,s.aim.x,s.aim.z),x:p.x,z:p.z}:null;
     const top=tiny?29:h<500?41:56;
-    const height=close===1?24:Math.max(18,(foot.y-project(p,2.78).y)*(1-close)+24*close);
+    const height=docked?24:Math.max(18,(foot.y-project(p,2.78).y)*(1-close)+24*close);
     const right=view.groundVector(1,0);
-    const px=close===1?18:(view.screenPoint(p.x+right.x,view.ground(p.x,p.z),p.z+right.z).x-foot.x)*(1-close)+18*close;
+    const px=docked?18:(view.screenPoint(p.x+right.x,view.ground(p.x,p.z),p.z+right.z).x-foot.x)*(1-close)+18*close;
     const dock=dockBounds(w,h).slice();
     const body=[foot.x,foot.y-height/2,Math.max(19,px*.86),height/2+6];
     const clocks=new Map();
@@ -561,26 +629,29 @@ function makeShoreHUD(view){
       if(pt.y<3&&(close<=.65||project(m,0).y<=top))continue;
       list.push({m,a,pt,vitals,combat,priority});
     }
-    hero.node.hidden=!!s.dwelling?.inside&&close>.92;
+    hero.node.hidden=false;
     track(hero.node,anchor.x,anchor.y);
-    dock.push([anchor.x,anchor.y-12,50,16]);
+    dock.push([anchor.x,anchor.y-12,barWidth*.5+4,docked?22:16]);
     landmarks(game,top,dock,w);
     const rectangles=[...dock,body],announced=new Set();
     for(const {m,a,pt,vitals,combat,priority} of list){
       if(!pins.has(m))pins.set(m,make(false,a));
       const t=pins.get(m),el=t.node;
       el.dataset.mob=a.id;
-      // HP, affinity, colour and BREAK belong to each body. Only the payout
-      // is shared, and follows the first surviving member in the viewport.
-      const pack=!!m.group,showReward=!pack||!announced.has(m.group);
-      if(pack){announced.add(m.group);el.dataset.member=String(m.member);}
+      const pack=!!m.group,focused=line?Rift.contains(spell,line,m):m===target;
+      // A quiet creature has no floating badge. Wounds, windups and
+      // breaks keep the whole rail visible across target changes.
+      const idle=!a.resource&&!a.elite&&!a.isBoss&&!a.leader&&!focused&&!vitals&&
+        !m.warn&&!m.aggressive&&m.hp>=m.maxHp&&!(m.st<m.maxSt||m.red>0||m.broken>0);
+      const showReward=!idle&&!a.elite&&(!pack||!announced.has(m.group));
+      if(pack){if(showReward)announced.add(m.group);el.dataset.member=String(m.member);}
+      el.classList.toggle("idle",idle);
       t.prize.hidden=!showReward;
       el.classList.toggle("pack",pack);
       if(t.crest){
         if(t.crest.dataset.element!==a.element){
-          const anchor=t.crest.parentNode;
-          anchor.innerHTML=TideMarks.crest(a.element,true);
-          t.crest=anchor.firstElementChild;t.factor=null;
+          t.anchor.innerHTML=TideMarks.crest(a.element,true);
+          t.crest=t.anchor.firstElementChild;t.factor=null;
         }
         const factor=Rift.affinity(stat,spell,a.element);
         if(factor!==t.factor){
@@ -591,47 +662,56 @@ function makeShoreHUD(view){
           t.crest.setAttribute("aria-label",TideMarks.elementName(a.element)+(mark?mark==="up"?" · 克制":" · 抵抗":""));
         }
       }
-      const {qty}=game.reward(m),skill=!s.unlockedSkills[a.unlockSkill]&&Rift.skills[a.unlockSkill];
-      const key=[game.hero,s.worldTier,a.loot,qty,skill?.id,a.eliteReward,a.loot==="silk"?s.bag.silk:""].join("-");
-      if(el.dataset.reward!==key||t.rules!==CoastBalance.live||t.recipe!==recipe){
-        t.rules=CoastBalance.live;
-        t.recipe=recipe;
-        const gains=qty?game.gainStats(a.loot,qty):[];
-        const label=gains.map(v=>TideMarks.attribute(v.key)+v.value).join(" ");
-        const drops=recipe?GrandeProgression.materialDrops(a,catalog.rift,recipe):[];
-        const bonus=drops.length>0||skill||!qty;
-        t.prizeHalf=bonus?(label?84:62):0;
-        t.prize.replaceChildren();
-        if(label)t.prize.innerHTML=label;
-        if(bonus){
-          const item=document.createElement("u");
-          if(drops.length){
-            const materials=drops.flatMap(([,items])=>Object.entries(items));
-            // If an imprint or stat is also awarded, show just the material
-            // icons here. The pickup still shows the exact quantity.
-            const compact=!!(skill||label);
-            item.innerHTML=materials.map(([id,n])=>TideMarks.material(id)+(compact?"":"×"+n)).join(compact?"":" ");
-            item.setAttribute("aria-label",materials.map(([id,n])=>GrandeProgression.money[id]+" × "+n).join(" · "));
-            if(skill)item.append(skill.name);
-          }else{
-            item.innerHTML=TideMarks.attribute("resource");
-            item.append(skill?skill.name:a.name);
-          }
-          t.prize.append(item);
+      if(a.elite){
+        if(!t.elite){
+          t.elite=true;
+          el.setAttribute("aria-label",a.name+" · 精英");
         }
-        t.split=!!(m.group||bonus||gains.length>1||gains[0]?.value.length>3||String(m.maxHp).length>3);
-        el.classList.toggle("separate-reward",t.split);
-        t.prize.style.color=a.elite?"#ffe399":"#f1e4cb";
-        el.dataset.reward=key;
-        el.setAttribute("aria-label",a.name+" · "+prize(game,m));
+      }else if(showReward){
+        const {qty}=game.reward(m),skill=!s.unlockedSkills[a.unlockSkill]&&Rift.skills[a.unlockSkill];
+        const key=[game.hero,s.worldTier,a.loot,qty,skill?.id,a.loot==="silk"?s.bag.silk:""].join("-");
+        if(el.dataset.reward!==key||t.rules!==CoastBalance.live||t.recipe!==recipe){
+          t.rules=CoastBalance.live;
+          t.recipe=recipe;
+          const gains=qty?game.gainStats(a.loot,qty):[];
+          const label=gains.map(v=>TideMarks.attribute(v.key)+v.value).join(" ");
+          const drops=recipe?GrandeProgression.materialDrops(a,catalog.rift,recipe):[];
+          const bonus=drops.length>0||skill||!qty;
+          t.prizeHalf=bonus?(label?84:62):0;
+          t.prize.replaceChildren();
+          if(label)t.prize.innerHTML=label;
+          if(bonus){
+            const item=document.createElement("u");
+            if(drops.length){
+              const materials=drops.flatMap(([,items])=>Object.entries(items));
+              // If an imprint or stat is also awarded, show just the material
+              // icons here. The pickup still shows the exact quantity.
+              const compact=!!(skill||label);
+              item.innerHTML=materials.map(([id,n])=>TideMarks.material(id)+(compact?"":"×"+n)).join(compact?"":" ");
+              item.setAttribute("aria-label",materials.map(([id,n])=>GrandeProgression.money[id]+" × "+n).join(" · "));
+              if(skill)item.append(skill.name);
+            }else{
+              item.innerHTML=TideMarks.attribute("resource");
+              item.append(skill?skill.name:a.name);
+            }
+            t.prize.append(item);
+          }
+          t.split=!!a.resource&&(bonus||gains.length>1||gains[0]?.value.length>3||String(m.maxHp).length>3);
+          el.classList.toggle("separate-reward",t.split);
+          t.prize.style.color="#f1e4cb";
+          el.dataset.reward=key;
+          el.setAttribute("aria-label",a.name+" · "+prize(game,m));
+        }
       }
       const phase=m.broken?"break":m.red>0?"heat":"normal";
       if(el.dataset.phase!==phase)el.dataset.phase=phase;
-      el.classList.toggle("focused",line?Rift.contains(spell,line,m):m===target);
+      el.classList.toggle("focused",focused);
       // A detached core switches from body HP to hit counts, then back again.
       const pool=vitals?.maxHp??m.maxHp;
       if(t.pool!==pool){t.pool=pool;t.lastHp=undefined;}
-      put(t.count,String(m.hp));health(t,m.hp/pool);
+      t.count.hidden=!a.resource;
+      if(a.resource)put(t.count,String(m.hp));
+      health(t,m.hp/pool);
       t.extra.hidden=!m.maxSt;
       if(m.maxSt){
         const recovery=m.broken?1-(vitals?.remaining??m.broken/(m.breakDuration||CoastBalance.live.combat.breakTime)):0;
@@ -648,15 +728,28 @@ function makeShoreHUD(view){
       el.classList.toggle("danger",!!m.warn);
       // Reserve the reward and health rails for the whole life of a target,
       // including during a hit. Only new numbers consume these bounds.
-      const half=Math.max(pack?23:a.isBoss?48:a.resource?34:42,showReward?t.prizeHalf:0,Math.min(w*.45,info.length*5.5));
-      const x=pt.x,left=pack?6:t.crest?11:0,below=info?20:4;
-      const rail=pack?22:a.isBoss?38:m.maxSt?34:25,above=rail+(t.split&&showReward?16:0);
+      const half=Math.max(idle?10:a.isBoss?75:a.elite?67:pack?23:a.resource?34:42,
+        showReward?t.prizeHalf:0,Math.min(w*.45,info.length*5.5));
+      const left=idle?0:pack?6:t.crest?12:0,below=info?20:4;
+      const rail=idle?18:a.elite?26:pack?22:a.isBoss?38:m.maxSt?34:25;
+      const above=rail+(t.split&&showReward?16:0);
       // At street level the target can fill the screen. Keep its bars
       // below the orb strip even if its head is out of frame.
-      const end=close>.65?Math.max(pt.y-3,top+above+3):pt.y-3;
+      const y=close>.65?Math.max(pt.y-3,top+above+3):pt.y-3;
+      let x=pt.x,end=y;
+      // The moth lifts its feelers as the pollen label opens below both
+      // gauges. Reserve the label in screen pixels only for this windup.
+      if(m.warn&&a.wild&&a.kind==="lanternmoth"){
+        end-=Math.min(below+5,Math.max(0,y-top-above-3));
+      }
+      if(a.elite)[x,end]=eliteSlot(x,y,above,below,w,h,dock);
       el.classList.toggle("protected",!!priority);
+      // The sigil overhangs the rail. Don't leave its lower edge in the
+      // viewport after the last HP pixel has scrolled out above the frame.
+      if(t.anchor)t.anchor.hidden=idle||!(pool>0)||Math.round(end)<=(m.maxSt?6:0);
       track(el,x,end);
-      rectangles.push([x-left,end+(below-above)*.5,half+left,(above+below)*.5]);seen.add(m);
+      seen.add(m);
+      if(!idle||info)rectangles.push([x-left,end+(below-above)*.5,half+left,(above+below)*.5]);
       if(m===target){
         // Also keep new numbers clear of the impact itself.
         const foot=project(m,0),extent=Math.max(16,px*a.size);
@@ -664,10 +757,15 @@ function makeShoreHUD(view){
       }
     }
     for(const [m,t] of pins)if(!seen.has(m)){t.node.remove();pins.delete(m);}
+    if(!markSpring(game,stat,rectangles,body,w,h,top)&&springPin)springPin.hidden=true;
     drawClocks(clocks,rectangles,w,h);
-    nextStop(game,seen,w,h);
-    DamageReadout.layout(by("numbers"),rectangles,body,w,h,top);
-    return guide(game,advice,stat);
+    if(!s.tracking)nextStop(game,seen,w,h);
+    else if(nearby)nearby.hidden=true;
+    // The close camera docks HP to the bottom. Its synthetic foot point
+    // would put a pickup on top of the facing arrow, below the weapon.
+    const receipt=docked?[w*.5,h*.59,Math.max(19,Math.min(w*.078,h*.085))]:body;
+    DamageReadout.layout(by("numbers"),rectangles,body,w,h,top,receipt);
+    return guide(game,stat);
   }
   return {field,prize};
 }

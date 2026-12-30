@@ -96,12 +96,15 @@ globalThis.GrandeSupplies=(()=>{
     function voice(knibbs,ric,haart,face="thoughtful"){
       return [game.hero,({knibbs,ric,haart})[game.hero],face];
     }
+    const courtDoor=clerk&&{x:Grande.guildX+court.x,z:court.z+18,home:"guild",name:"悬潮天衡院"};
+    function errand(){
+      if(!clerk||found[seal.id]||!s.story[clerk.id]&&!found[hasTime]&&!found[hasRoute])return;
+      const step=!found[hasTime]?"一楼东 · 潮汐机房":!found[hasRoute]?"二楼西 · 航图书库":"三楼南廊 · 回执箱";
+      return {key:"receipt",icon:"read",route:["小满号的回执",step,"court-duty"],point:courtDoor};
+    }
     function objective(){
       if(!clerk||!s.court?.inside)return;
-      if(found[seal.id]||!s.story[clerk.id]&&!found[hasTime]&&!found[hasRoute])
-        return ["悬潮天衡院",s.court.location()];
-      return ["小满号的回执",!found[hasTime]?"一楼东 · 潮汐机房":
-        !found[hasRoute]?"二楼西 · 航图书库":"三楼南廊 · 回执箱"];
+      return errand()?.route.slice(0,2)||["悬潮天衡院",s.court.location()];
     }
     function letter(){
       return [
@@ -150,7 +153,7 @@ globalThis.GrandeSupplies=(()=>{
         pending="";
       }
     }
-    function open(id){
+    function open(id,notify=true){
       const a=chests.find(b=>b.id===id);
       if(!a||found[id]||!reachable(a))return;
       const final=a.kind==="seal";
@@ -161,14 +164,14 @@ globalThis.GrandeSupplies=(()=>{
       found[id]=true;
       game.save();
       fx("release",a.x,a.z,{radius:1.14,color:"#ffe59c",life:.65});
-      game.news(reward);
+      if(notify)game.news(reward);
       if(final){
         readAt=s.time+lidTime;
         return {id:"receipt-open",items};
       }
       return {items};
     }
-    return {clerk,chests,visible,blocks,nearby,label,open,converse,operate,afterFocus,unlocked,objective,
+    return {clerk,chests,visible,blocks,nearby,label,open,converse,operate,afterFocus,unlocked,objective,errand,
       canTalk:()=>reachable(clerk),canRead,receipt};
   }
 

@@ -242,7 +242,20 @@ window.HarborStreet=(()=>{
     });
   }
 
+  // Authored in art/portcraft.py. Pass local units both to the mesh fitter
+  // and to foot placement. Preserve the outermost corner's distance from
+  // the tower even at the smallest scale.
+  function treads(scale){
+    const half=.986/scale,mx=half/.894;
+    const mz=(Math.sqrt(4.01**2+.894**2-half**2)-2.31)/1.70;
+    const steps=Array.from({length:5},(_,j)=>({
+      front:2.31+(.360+.335*j)*mz,top:.6315-.163*j
+    }));
+    return {half,mx,mz,steps,radius:2.918,deck:.649};
+  }
+
   function dress(T,root,p){
+    if(p.zone==="port"&&p.model==="tideLight")return TideLamp.dress(T,root,p.scale,treads(p.scale));
     if(p.zone!=="port"||!(p.model==="chartHouse"||p.model==="sailShop"))return;
     const variant=abs(round(p.x*5+p.z*11))%5;
     if(p.model==="chartHouse")return residence(T,root,p,variant);
@@ -281,23 +294,34 @@ window.HarborStreet=(()=>{
     const sandstone=[0xc09c79,0xbea585,0xe2be93,0xd9bc96,0xd7af84,0xcba37c,0xb6987d];
     const edging=[0x817c76,0x927d6d,0x687078,0x75818a,0x796e60];
     const pick=palette=>palette[Math.floor(rand()*palette.length)];
-    const point=(x,z,dy=.014)=>[x,surfaceAt(x,z)+dy,z];
-    const corner=(r,a)=>{
+    const {plaza}=CoastArt;
+    const point=(x,z,dy=.014)=>[x,Math.hypot(x-cx,z-cz)<plaza.radius+.38?
+      Coast.height(port,x,z)+.15:surfaceAt(x,z)+dy,z];
+    const corner=(r,a,lift=plaza.top)=>{
       const x=cx+r*cos(a),z=cz+r*sin(a);
-      return [x,max(surfaceAt(x,z)+.028,Coast.height(port,x,z)+.105),z];
+      return [x,Coast.height(port,x,z)+lift,z];
     };
     const square=area(cx,cz);
     let inner=Coast.spring.radius+.022;
     // Three sizes of voussoir, with an inlaid border around the spring.
     for(const step of CoastArt.courses){
       const outer=inner+step,n=round(tau*inner/(step<.25?.414:.702));
-      const trim=step<.25,phase=rand()*.8;
+      const trim=step<.25,phase=rand()*.8,curb=outer===plaza.radius;
+      const slices=trim?1:2,joint=.008/inner;
       for(let j=0;j<n;j++){
-        const a=(j+phase)*tau/n,b=a+tau/n;
-        if(step===.43&&rand()>.88)continue;
-        const coat=trim?edging:sandstone;
-        square.face(pick(coat),[corner(inner,a+.002),corner(outer-.014,a+.002),
-          corner(outer-.014,b-.002),corner(inner,b-.002)]);
+        const start=(j+phase)*tau/n+joint,span=(tau/n-2*joint)/slices;
+        const tint=pick(trim?edging:sandstone);
+        // Keep the chord error smaller than the mortar joint, so the long
+        // stones never cross a shorter course where their phases differ.
+        for(let k=0;k<slices;k++){
+          const a=start+k*span,b=a+span,A=corner(outer-.016,a),B=corner(outer-.016,b);
+          square.face(tint,[corner(inner,a),A,B,corner(inner,b)]);
+          if(curb){
+            const r=outer+.018,C=corner(r,a,plaza.bed),D=corner(r,b,plaza.bed);
+            square.face(tint,[A,C,D,B],.93);
+            square.face(tint,[C,corner(r,a,-.04),corner(r,b,-.04),D],.78);
+          }
+        }
       }
       inner=outer;
     }
@@ -306,6 +330,31 @@ window.HarborStreet=(()=>{
       const tower=p.model==="tideLight",shop=p.model==="sailShop",o=area(p.x,p.z);
       const step=(dx,dz,dy=.017)=>point(p.x+p.scale*(dx*cos(p.yaw)+dz*sin(p.yaw)),
         p.z+p.scale*(dz*cos(p.yaw)-dx*sin(p.yaw)),dy);
+      const home=p.model==="chartHouse"&&Coast.homes?.room(p.x,p.z);
+      if(home?.harbor){
+        // The floor and porch have their own surfaces. Start outside both
+        // so the reveal never exposes a strip of street over the floorboards.
+        const {w,d,jamb,apron}=home.spec;
+        for(const side of [-1,1]){
+          const l=w+.06,r=l+.31,course=2*d/11;
+          for(let j=0;j<11;j++){
+            const z=-d+j*course,t=z+course-.025;
+            o.face(pick(stones),[step(l*side,z),step(r*side,z),step(r*side,t),step(l*side,t)]);
+          }
+          const gap=jamb+.45,width=(r-gap)/6;
+          for(let j=0;j<6;j++){
+            const a=side*(gap+j*width),b=a+side*(width-.024);
+            const front=d+.09,end=front+.42;
+            o.face(pick(edging),[step(a,front),step(b,front),step(b,end),step(a,end)]);
+          }
+        }
+        const z=apron+.025;
+        for(let j=-3;j<3;j++){
+          const a=j*.42,b=a+.398;
+          o.face(pick(sandstone),[step(a,z),step(b,z),step(b,z+.34),step(a,z+.34)]);
+        }
+        continue;
+      }
       const w=tower?1.78:shop?3.21:3.47;
       const count=tower?6:12;
       const a=tower?2.63:shop?1.83:2.25;
@@ -346,7 +395,7 @@ window.HarborStreet=(()=>{
         const steps=Math.ceil(len/.73),ux=dx/len,uz=dz/len;
         for(let k=0;k<steps;k++){
           const [x,z]=mix(a,b,(k+.5)/steps),d=Math.hypot(x-cx,z-cz);
-          if(d<inner+.304)continue;
+          if(d<plaza.radius-.55)continue;
           const near=d<21||frontages.some(p=>(x-p.x)**2+(z-p.z)**2<96);
           if(!near)continue;
           const w=len/steps*.478,o=area(x,z);
@@ -354,20 +403,25 @@ window.HarborStreet=(()=>{
           // of the loose pebbles, which would twist adjacent slab corners.
           const q=(u,v,h=.016)=>{
             const x0=x+u*ux-v*uz,z0=z+u*uz+v*ux;
-            return [x0,Coast.height(port,x0,z0)+.146+trailId*.005+h,z0];
+            const lift=CoastArt.roadLift(trailId,Math.hypot(x0-cx,z0-cz));
+            return [x0,Coast.height(port,x0,z0)+lift+.021+h,z0];
           };
           for(const side of [-1,1]){
-            if(rand()<.12&&d>10)continue;
+            if(rand()<.12&&d>plaza.apron)continue;
             const l=1.252*side,r=(1.517+.065*rand())*side;
             o.face(pick(edging),[q(-w,l),q(w,l),q(w,r),q(-w,r)]);
-            if(d<15)o.face(pick(stones),[q(-w,r),q(w,r),q(w,r+.126*side),q(-w,r+.126*side)]);
+            if(d<15){
+              const v=d<=plaza.apron?1.69*side:r+.126*side,tint=pick(stones),A=q(-w,v),B=q(w,v);
+              o.face(tint,[q(-w,r),q(w,r),B,A]);
+              if(d<=plaza.apron)o.face(tint,[A,B,q(w,v,-.33),q(-w,v,-.33)],.74);
+            }
           }
           for(let i=0;i<5;i++){
-            if(d>10&&rand()>.28)continue;
+            if(d>plaza.apron&&rand()>.28)continue;
             const l=-1.224+i*.491,r=l+.465;
             o.face(pick(sandstone),[q(-w,l),q(w,l),q(w,r),q(-w+.017,r)]);
           }
-          if(k%13===4&&d<14){
+          if(k%13===4&&d<14&&d>plaza.radius+.75){
             o.face(0x343d48,[q(-w,1.245,.027),q(w,1.245,.027),q(w,1.539,.027),q(-w,1.539,.027)]);
             for(let i=0;i<5;i++){
               const u=(i-2)*w*.37;
@@ -384,5 +438,5 @@ window.HarborStreet=(()=>{
     scene.add(root);
     return root;
   }
-  return {ground,dress};
+  return {ground,dress,treads};
 })();

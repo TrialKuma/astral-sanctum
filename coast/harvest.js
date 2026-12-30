@@ -45,8 +45,40 @@
     };
   });
 
-  register("crystal",({root,joint,grid,vertex,dot,vanes,rank})=>{
-    const shard=joint([0,.17,0],root),gem=rank?0x48d6ff:0x39efa4,base=rank?0x153961:0x045251;
+  // Each cut has a deep foot and a clearer body. Use the settled reward,
+  // including route copies whose names and source deposits can disagree.
+  const stones={
+    mana:[0x091d73,0x2388ff],dew:[0x024a30,0x24ed73],bud:[0x720620,0xff2334],
+    focus:[0x742c03,0xffb31b],salt:[0x361162,0xb565ff],
+    keen:[0x821740,0xf66bbd],dodge:[0x054a54,0x32e8e1],guard:[0x662b23,0xed7531],
+    resist:[0x30145e,0x8072f0],swift:[0x3c5211,0xbad837]
+  };
+  const pearl=[0x434556,0xd6e0f3];
+  function cut(T,stock,loot){
+    const stone=Object.hasOwn(stones,loot)?stones[loot]:pearl;
+    const cuts=stock.cuts??=new Map();
+    if(cuts.has(stone))return cuts.get(stone);
+    const foot=TideFauna.rgb(stone[0]),body=TideFauna.rgb(stone[1]);
+    const {color,surface}=stock.geo.attributes,paint=color.clone();
+    // Only the prisms carry depth, body and white reflection weights. Copy
+    // the original rock and leaf colours untouched, even without the inlay.
+    for(let i=0;i<color.count;i++)if(surface.getX(i)===3){
+      const dark=color.getX(i),lit=color.getY(i),white=color.getZ(i);
+      for(let j=0;j<3;j++)paint.array[3*i+j]=foot[j]*dark+body[j]*lit+white;
+    }
+    function layer(src){
+      const g=new T.BufferGeometry();
+      for(const [name,attr] of Object.entries(src.attributes))g.setAttribute(name,name==="color"?paint:attr);
+      g.setIndex(src.index);g.boundingSphere=src.boundingSphere;
+      return g;
+    }
+    const {joints,animate,asset}=stock;
+    const rig={joints,animate,asset,geo:layer(stock.geo),low:layer(stock.low),dye:new T.Color().fromArray(body)};
+    cuts.set(stone,rig);
+    return rig;
+  }
+  register("crystal",({root,joint,grid,vertex,dot,vanes})=>{
+    const shard=joint([0,.17,0],root);
     for(let j=0;j<14;j++){
       const a=j*2.4,dx=cos(a),dz=sin(a),r=.57+.158*sin(j*13);
       dot([dx*r,.06,dz*r],[.27,.15+.1*cos(a),.28],blend(0x354d58,0x977e52,.5+.42*cos(j)),root,0,0,8);
@@ -60,9 +92,10 @@
         const f=[0,.27,.57,.705,.81,1][row],r=w*[.7,.93,.98,1,.94,.008][row];
         const px=x*(1+f*1.12)+r*(cos(phi)*(1-u)+cos(phi+TAU/6)*u);
         const pz=z*(1+f*1.12)+r*(sin(phi)*(1-u)+sin(phi+TAU/6)*u);
-        const shade=blend(base,gem,f*(.85+.3*cos(phi*2+2)));
-        vertex([px,height*f,pz],blend(shade,0xe9fffc,row===5?.97:row===4?.35+.25*sin(j):col===2?.29:.025),
-          shard,3,.085+f*.19);
+        const face=.84+.29*cos(phi*2+2)+.12*sin(phi*3+i);
+        const white=row===5?.89:row===4?.16+.14*sin(j):col===2?.085:.004;
+        const crown=row===4?1.15:1;
+        vertex([px,height*f,pz],[(1-f)*face,f*face*crown*(1-white),white],shard,3,.085+f*.19,[u,f]);
       });
     }
     return (b,{time,kick,localX,localZ,fall})=>{
@@ -71,5 +104,5 @@
       b[shard].rotation.x=kick*.14*localZ;
       b[shard].position.y-=fall*.86;
     };
-  });
+  },cut);
 })();

@@ -4,10 +4,12 @@ const {readFileSync}=require("node:fs");
 const {join}=require("node:path");
 const vm=require("node:vm");
 
-// Load the shipped rig and its actual offline packets. Strip only image
-// bindings in this renderer-free test, so it does not need a browser.
+// Load the shipped rig and its actual offline packets. Stub only image
+// decoding in this renderer-free test, so it does not need a browser.
 async function loadHero(ric,field){
   const ctx=vm.createContext({console,TextDecoder,TextEncoder,performance,AbortController,URL,
+    Blob,Request,Headers,fetch,AbortSignal,ArrayBuffer,Uint8Array,DataView,setTimeout,clearTimeout,
+    createImageBitmap:async()=>({width:4,height:4,close(){}}),
     document:{createElement:()=>({}),head:{append(tag){include(tag.src);tag.onload();}}}});
   ctx.window=ctx.self=ctx;
   function include(name){
@@ -18,43 +20,30 @@ async function loadHero(ric,field){
     include(name+".js");
   }
   const {T,load}=vm.runInContext("({T:RiftFileThree,load:"+(ric?"loadRic":"loadKnibbs")+"})",ctx);
-  vm.runInContext(`const read=CoastGLTFLoader.prototype.parseAsync;
-    CoastGLTFLoader.prototype.parseAsync=async function(...args){
-      const result=await read.apply(this,args);
-      result.scene.traverse(o=>{if(o.isMesh)o.material.map={};});
-      return result;
-    };`,ctx);
-  const rig=await load(encoded=>{
-    const bytes=Buffer.from(encoded,"base64"),len=bytes.readUInt32LE(12);
-    const g=JSON.parse(bytes.toString("utf8",20,len+20));
-    for(const {pbrMetallicRoughness:pbr} of g.materials){
-      delete pbr.baseColorTexture;
-      delete pbr.metallicRoughnessTexture;
-    }
-    const json=JSON.stringify(g);
-    assert.ok(Buffer.byteLength(json)<=len);
-    bytes.fill(32,20,len+20);bytes.write(json,20);
-    const b=vm.runInContext("new Uint8Array("+bytes.length+")",ctx);
-    b.set(bytes);
-    return b;
-  },field);
+  const rig=await load(encoded=>new Uint8Array(Buffer.from(encoded,"base64")),field);
   return {...rig,T};
 }
 
 for(const ric of [false,true])for(const field of [true,false]){
-  test((ric?"雷克":"尼布斯")+(field?"轻量":"精细")+"档握姿与道具同步，释放、翻滚时还原张手",async()=>{
+  test((ric?"雷克":"尼布斯")+(field?"轻量":"精细")+"档握姿与道具同步，释放、翻滚时保持单手和袖口连接",async()=>{
     const {T,actor,update,sockets}=await loadHero(ric,field);
     const node=name=>actor.getObjectByName(name);
     const p={x:0,z:0,dirX:0,dirZ:1,travel:0,moving:false,roll:0,shotCd:0};
     const s={player:p,weapon:"blade",time:1};
-    const hand=node("handR"),cuff=node("Turned_cuff");
+    const hand=node("handR"),glove=node("Sidearm_Glove"),cuff=node(glove?"Sidearm_Cuff":"Turned_cuff");
+    if(glove){
+      assert.equal(glove.parent,hand);
+      assert.equal(cuff.parent,node("forearmR"));
+      assert.ok(!node("Clasp_wand")&&!node("Clasp_blade"));
+      assert.equal(node("Sidearm_TideStar").parent,node("gear_wand"));
+    }
     const options=ric?["blade","spear","wand"]:["wand","blade"];
     const jacket=node("Violet_jacquard");
     const open=[];
-    if(!ric)actor.traverse(o=>{
+    if(!ric&&!glove)actor.traverse(o=>{
       if(o.material?.name==="Material_0.002"&&o.geometry.boundingBox.max.x<0)open.push(o);
     });
-    if(!ric)assert.equal(open.length,2);
+    if(!ric&&!glove)assert.equal(open.length,2);
     if(ric){
       assert.ok(node("Tailored_yoke")&&node("Filigree"));
       assert.ok(jacket.userData.sleeveIndices>0&&jacket.userData.sleeveIndices<jacket.geometry.index.count);
@@ -63,12 +52,29 @@ for(const ric of [false,true])for(const field of [true,false]){
       s.time+=1/60;
       if(p.moving)p.travel+=.1;
       update(s);actor.updateMatrixWorld(true);
-      assert.equal(cuff.visible,!!slot);
+      if(glove){
+        assert.ok(glove.visible&&cuff.visible);
+        const centre=o=>o.getWorldPosition(new T.Vector3());
+        assert.ok(centre(cuff).distanceTo(centre(hand))<1e-5);
+        assert.equal(node("Scabbard_Grip").visible,slot!=="blade");
+        assert.equal(node("Scabbard_Body").visible,true);
+        if(slot==="wand"){
+          const gun=node("Sidearm_TideStar");
+          assert.ok(centre(gun).distanceTo(centre(glove))<1e-5);
+          assert.ok(gun.matrixWorld.elements.every((v,i)=>Math.abs(v-glove.matrixWorld.elements[i])<1e-5));
+        }else if(slot==="blade"){
+          const blade=node("gear_blade");
+          assert.ok(centre(glove).distanceTo(centre(blade))<.03);
+          const axis=new T.Vector3(0,Math.cos(1.20),-Math.sin(1.20)).transformDirection(glove.matrixWorld);
+          assert.ok(axis.dot(new T.Vector3(0,1,0).transformDirection(blade.matrixWorld))>.999);
+        }
+      }else assert.equal(cuff.visible,!!slot);
       if(ric)assert.equal(jacket.geometry.drawRange.count,slot?jacket.userData.sleeveIndices:jacket.geometry.index.count);
       else for(const part of open)assert.equal(part.visible,!slot);
       for(const key of options){
         const prop=node("gear_"+key),fist=node("Clasp_"+key);
         assert.equal(prop.visible&&prop.parent.visible,key===slot);
+        if(glove)continue;
         assert.equal(fist.visible&&fist.parent.visible,key===slot);
         if(key!==slot)continue;
         // The proximal joint stays on the sleeve, the distal joint is
@@ -108,9 +114,11 @@ for(const ric of [false,true])for(const field of [true,false]){
 for(const field of [true,false])test("尼布斯"+(field?"轻量":"精细")+"档持枪跑动、急停和举枪时，腕轴与枪口随前臂运动",async()=>{
   const {T,actor,update,sockets}=await loadHero(false,field);
   const node=k=>actor.getObjectByName(k),point=k=>node(k).getWorldPosition(new T.Vector3());
-  const glove=node("Clasp_wand"),gun=node("gear_wand");
+  const glove=node("Sidearm_Glove")||node("Clasp_wand"),gun=node("gear_wand");
   const p={x:0,z:0,dirX:0,dirZ:1,travel:0,roll:0,shotCd:0};
   const s={player:p,weapon:"wand",time:0};
+  const boots=[],v=new T.Vector3();
+  if(node("Sidearm_Glove"))actor.traverse(o=>{if(o.name.startsWith("Tailor_boot"))boots.push(o);});
   const pitch=[],reach=[];
   let last;
   for(let f=0;f<=190;f++){
@@ -121,10 +129,20 @@ for(const field of [true,false])test("尼布斯"+(field?"轻量":"精细")+"档�
       weapon:s.weapon,yaw:0,distance:1.6,height:1.05};
     if(f===128)Object.freeze(Object.assign(p.swing,{impactAt:s.time,pending:false,connected:true,pulse:Object.freeze({})}));
     update(s);actor.updateMatrixWorld(true);
+    if(boots.length&&f>=5&&f<13){
+      // A correctly placed ankle can still roll its toe through the floor.
+      for(const boot of boots){
+        let bottom=Infinity;
+        for(let i=0;i<boot.geometry.attributes.position.count;i+=4){
+          bottom=Math.min(bottom,boot.getVertexPosition(i,v).applyMatrix4(boot.matrixWorld).y);
+        }
+        assert.ok(bottom>-.016,boot.name+" 起步陷地，帧 "+f+" 高度 "+bottom);
+      }
+    }
     const arm=point("handR").sub(point("forearmR")).normalize();
     // The open hand is hidden. Check the actual closed glove and the bore
     // independently so a wrist pinned to a stationary barrel cannot pass.
-    const palm=new T.Vector3(...glove.userData.axis).transformDirection(glove.matrixWorld);
+    const palm=new T.Vector3(...(glove.userData.axis||[0,.95801586,.28671521])).transformDirection(glove.matrixWorld);
     const bore=new T.Vector3(0,1,0).transformDirection(gun.matrixWorld);
     assert.ok(arm.angleTo(palm)<.33,"腕关节反折，帧 "+f);
     if(last)assert.ok(last.angleTo(bore)<.27,"枪口跳变，帧 "+f);
@@ -243,8 +261,8 @@ for(const ric of [false,true])test((ric?"雷克":"尼布斯")+"逐招核对临�
     [4,.1,.1,null],[3,.12,.12,"blade"],[1,.10,.1,"spear",3,.06],
     [5,.12,.078,"wand",4,.135],[6,.2,.2,null],[7,.35,.35,null]
   ]:[
-    [0,.32,.10,"wand"],[2,.11,.11,"blade"],[3,.12,.12,null],[5,.13,.09,"wand",5,.095],
-    [4,.10,.1,null],[6,.15,.15,"wand"],[7,.34,.12,"wand",6,.19]
+    [0,.32,.10,"wand"],[2,.11,.11,"wand"],[3,.12,.12,null],[5,.13,.09,"wand",5,.095],
+    [4,.10,.1,null],[6,.15,.15,"wand"],[7,.22,.12,"wand",2,.38]
   ];
   let at=0;
   for(const [spell,delay,release,prop,hits=1,interval] of cases){
@@ -284,8 +302,8 @@ for(const ric of [false,true])test((ric?"雷克":"尼布斯")+"逐招核对临�
         if(count===5)assert.ok(angle>.7);
         azimuth=angle;
       }
-      if(!ric&&spell===6)assert.ok(point("handL").distanceTo(point("handR"))<.21);
-      if(!ric&&spell===7)assert.ok(cue.axes[0][1]>.9);
+      if(!ric&&(spell===6||spell===7))assert.ok(point("handL").distanceTo(point("handR"))<.21);
+      if(!ric&&spell===7)assert.ok(cue.axes[0][2]>.75,"源证弹由左轮向水平前方轰射而非朝天信号弹");
       if(ric&&spell===1)assert.equal(node("gear_spear").children.filter(c=>c.visible).length,3-count);
     }
     assert.equal(count,shots);

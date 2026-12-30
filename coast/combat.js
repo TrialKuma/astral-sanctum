@@ -3,11 +3,12 @@
 // One combat system per expedition. Hero data may change between actions,
 // while a released shot keeps the stats and trajectory it launched with.
 const CoastCombat=(()=>{
-  const centers={crab:.82,bellcrab:1.04,stag:1.26,snail:.88,ray:1.04,brute:1.48,keeper:1.55,skipper:1.1,warden:1.86};
+  const centers={crab:.82,bellcrab:1.04,stag:1.26,snail:.88,ray:1.04,brute:1.48,keeper:1.55,skipper:1.1,warden:1.86,
+    windram:1.12,lanternmoth:1.6,shaleclaw:.78,tidebill:1.43};
   const MIND_LINK_RANGE=6.8,MIND_LINK_MAX=5,MIND_LINK_DURATION=6;
 
   function create(context){
-    const {session,state,p,mobs,trial,encounter,mechanics,dist,available,stats,fx,kill,save,floor,onHit}=context;
+    const {session,state,p,mobs,trial,encounter,mechanics,dist,available,inSight,incapacitated,stats,invalidate,fx,kill,save,floor,onHit}=context;
     // Contact cues are world-space snapshots, independent of animation sockets.
     function contact(m,source,crit,superCrit,broken,swing){
       const i=source?.i??-1, line=source?.sk?.shape==="line";
@@ -44,12 +45,18 @@ const CoastCombat=(()=>{
       const {campaign}=session;
       return !!(campaign&&(campaign.hero==="haart"||campaign.haart));
     }
-    function applyMindLink(m){
+    function applyWeakMark(m,duration=8){
+      if(!m||m.site?.resource||!available(m))return false;
+      m.weakMarkUntil=Math.max(m.weakMarkUntil||0,state.time+duration);
+      return true;
+    }
+    function applyMindLink(m,unlimited=false){
       if(m.site.resource||!available(m))return [];
       const until=state.time+MIND_LINK_DURATION;
       m.mindLinkUntil=Math.max(m.mindLinkUntil||0,until);
-      const peers=mobs.filter(b=>b!==m&&!b.site.resource&&available(b)&&dist(m,b)<=MIND_LINK_RANGE)
-        .sort((a,b)=>dist(m,a)-dist(m,b)).slice(0,MIND_LINK_MAX);
+      const list=mobs.filter(b=>b!==m&&!b.site.resource&&available(b)&&dist(m,b)<=MIND_LINK_RANGE)
+        .sort((a,b)=>dist(m,a)-dist(m,b));
+      const peers=unlimited?list:list.slice(0,MIND_LINK_MAX);
       for(const b of peers)b.mindLinkUntil=Math.max(b.mindLinkUntil||0,until);
       return peers;
     }
@@ -65,7 +72,11 @@ const CoastCombat=(()=>{
       // An attack keeps its caster through a handoff. A mid-flight swap
       // cannot add a link to another hero’s spell or strip one from Haart.
       const links=!isLinkEcho&&isHaart(st)&&!m.site.resource;
-      if(links)applyMindLink(m);
+      if(links)applyMindLink(m,action.id==="H01");
+      if(action.id==="N02"&&!m.site.resource){
+        m.shield=m.enraged=m.haste=0;
+        if(m.buffs)m.buffs=null;
+      }
       const echoLink=()=>{
         if(!links||(!basic&&deferSkillLink))return;
         const peers=activeMindLinked(m).slice(0,MIND_LINK_MAX);
@@ -73,7 +84,7 @@ const CoastCombat=(()=>{
           if(basic){
             const dLink=dist(m,b)||1;
             fx("pulse",m.x,m.z,{weapon:"wand",linked:b,
-              origin:[m.x,floor(m.x,m.z)+strikeHeight(m),m.z],
+              origin:[m.x,(floor?floor(m.x,m.z):0)+strikeHeight(m),m.z],
               X:b.x,Z:b.z,y:strikeHeight(b),
               ux:(b.x-m.x)/dLink,uz:(b.z-m.z)/dLink,
               side:-1,duration:.11,life:.22});
@@ -83,11 +94,18 @@ const CoastCombat=(()=>{
       };
       const defense=m.site.resource?0:st.enemyDefense;
       const isBrk=m.broken>0;
+      const isMarked=!m.site.resource&&m.weakMarkUntil>state.time;
       const crit=m.simCrit!=null?m.simCrit!=="normal":!m.practice&&session.random()<rift.critChance(st,action);
       const superCrit=m.simCrit!=null?m.simCrit==="super":crit&&session.random()<st.sCritRate;
-      const options={power,poise,defense,target:m.site.element,broken:isBrk,crit,superCrit,red:m.red};
+      const options={power,poise,defense,target:m.site.element,broken:isBrk,weakMarked:isMarked,crit,superCrit,red:m.red};
       // A hit that triggers BREAK still resolves against the pre-hit defense.
       const result=rift.resolveDamage(st,action,options);
+      if(action.id==="N02"&&!m.site.resource)applyWeakMark(m,8);
+      if(action.id==="R05"&&!m.site.resource){
+        m.soulBindUntil=Math.max(m.soulBindUntil||0,state.time+5);
+        p.soulEmpowerUntil=Math.max(p.soulEmpowerUntil||0,state.time+5);
+        invalidate?.();
+      }
       if(m.site.regionSite)mechanics(m)?.beforeHit?.(m,action,result,encounter);
       const {damage,attack,elementFactor:mWeak,breakFactor:mBrk,critFactor,superFactor}=result;
       if(trial){
@@ -215,7 +233,46 @@ const CoastCombat=(()=>{
       const s=m.site,kind=s.isBoss?s.type:s.kind;
       return Math.min(1.98,(centers[kind]||1)*s.size);
     }
-    const shared={hit,isHaart,trickPath,refract};
+    p.onBarrierReflect=src=>{
+      if(isHaart())applyMindLink(src);
+    };
+    p.onIntuitionTrigger=()=>{
+      if(session.campaign?.hero!=="knibbs"||!(p.intuitionTime>0)||p.intuitionCd>0||incapacitated?.())return false;
+      const reach=Math.max(stats().range||4.2,9.5);
+      const candidates=mobs.filter(m=>!m.site.resource&&available(m)&&(!inSight||inSight(m))&&dist(p,m)<=reach);
+      if(!candidates.length)return false;
+      candidates.sort((a,b)=>(b.aggressive?1:0)-(a.aggressive?1:0)||dist(p,a)-dist(p,b));
+      const victim=candidates[0],d=dist(p,victim)||1,ux=(victim.x-p.x)/d,uz=(victim.z-p.z)/d;
+      p.intuitionCd=1.2;
+      const st=stats(),y=strikeHeight(victim);
+      fx("pulse",p.x,p.z,{weapon:"wand",path:"hitscan",miss:false,X:victim.x,Z:victim.z,ux,uz,y,side:1,duration:0,impactAt:state.time,life:.16});
+      hit(victim,st.weapon,{power:1.2,poise:1.2,source:{kind:"pulse",x:p.x,z:p.z,side:1},sheet:st});
+      applyWeakMark(victim,8);
+      return true;
+    };
+    p.onRollEvade=p.onIntuitionTrigger;
+    p.onPuppetStrike=(attacker,victim)=>{
+      if(!victim||!available(victim)||victim.site.resource)return;
+      const dmg=Math.max(1,Math.round(Math.max((attacker.site.power||10)*1.8,((attacker.puppetSheet?.baseAtk)||20)*((attacker.puppetSheet?.skillMult)||1)*1.25)));
+      const poiseDmg=Math.max(12,Math.round((victim.maxSt||40)*.22));
+      victim.hp=Math.max(0,victim.hp-dmg);
+      victim.flash=.16;victim.lastExchange=state.time;victim.healCarry=0;
+      victim.aggressive=true;victim.returning=false;
+      const d=dist(attacker,victim)||1;
+      fx("pulse",attacker.x,attacker.z,{weapon:"wand",linked:victim,
+        origin:[attacker.x,(floor?floor(attacker.x,attacker.z):0)+strikeHeight(attacker),attacker.z],
+        X:victim.x,Z:victim.z,y:strikeHeight(victim),ux:(victim.x-attacker.x)/d,uz:(victim.z-attacker.z)/d,
+        side:1,duration:.09,life:.2});
+      fx("number",victim.x,victim.z,{text:"倒戈 "+dmg,color:"#ffd972",size:14,life:.68});
+      if(!victim.hp){kill?.(victim);return;}
+      if(victim.maxSt>0&&!(victim.broken>0)){
+        victim.red=Math.max(0,(victim.red||0)-poiseDmg);
+        if(!victim.red)victim.heat=0;
+        victim.st=Math.max(0,victim.st-poiseDmg);
+        if(victim.st<=1e-7)enterBreak(victim);
+      }
+    };
+    const shared={hit,isHaart,applyMindLink,applyWeakMark,trickPath,refract};
     const skills=createCoastSkills(context,{...shared,linkRange:MIND_LINK_RANGE});
     const attacks=createCoastAttacks(context,{...shared,strikeHeight,centers});
     return {...skills,...attacks,enterBreak};

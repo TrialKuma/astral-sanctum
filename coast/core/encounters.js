@@ -25,7 +25,8 @@ function createCoastEncounters({session,state,atlas,mechanics,dist,clearSpells,s
     m.heat = m.red = 0;
     m.practice=m.waitForSkill=m.comboDummy=false;m.simCrit=null;
     m.broken = 0;
-    m.slow=m.rooted=m.pulledUntil=m.mindLinkUntil=0;
+    m.slow=m.rooted=m.pulledUntil=m.mindLinkUntil=m.weakMarkUntil=m.soulBindUntil=m.puppetUntil=m.puppetNextHit=0;
+    m.puppetSheet=null;
     m.flash = 0;
     m.tagResume=0;m.reaction=m.fall=m.slide=null;m.contactIndex=0;
     m.windup = 0;
@@ -144,7 +145,7 @@ function createCoastEncounters({session,state,atlas,mechanics,dist,clearSpells,s
     for(const m of mobs){
       if(m.eventMob)continue;
       const site=m.site,code=unlocked[site.id];
-      const skill=site.regionSite?regionalSkill(site.home,site.id,session.campaign):code?session.rift.index(code):undefined;
+      const skill=code?session.rift.index(code):site.regionSite?regionalSkill(site.home,site.id,session.campaign):undefined;
       if(skill!=null)site.unlockSkill=skill;
       else delete site.unlockSkill;
     }

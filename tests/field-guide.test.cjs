@@ -94,6 +94,59 @@ test("one objective covers earning, painting, breaking with basics and applying 
   assert.ok(!again.advise(Prologue.task(again))?.lesson);
 });
 
+test("stock and basic captions end after one showing, with no replay on resource changes or a reload",()=>{
+  const {game,platform,s,p,cue,site}=harbor();
+  game.completeDialogue(Prologue.next(game));
+  const tree=cue(),crab=site("dock-salt");
+  assert.equal(tree.cue,"stock");
+  game.guideShown(tree);
+  s.time+=1;
+  assert.equal(cue().text,tree.text);
+  s.time+=3;
+  assert.equal(cue().text,undefined);
+  assert.equal(cue().lead,"harvest-0");
+  Object.assign(p,{x:crab.x,z:crab.z+5});
+  assert.equal(cue().text,undefined);
+  s.orbs.push("fire");
+  assert.equal(cue().lesson.phase,"paint");
+  s.orbs.length=0;
+  assert.equal(cue().text,undefined);
+  crab.red=40;
+  const basic=cue();
+  assert.equal(basic.cue,"basic");
+  game.guideShown(basic);
+  s.time+=4;
+  assert.equal(cue().text,undefined);
+  crab.red=0;
+  assert.equal(cue().text,undefined);
+  const again=Expedition.create({platform}),fresh=again.state;
+  const ice=fresh.mobs.find(m=>m.site.id==="dock-salt");
+  Object.assign(fresh.player,{x:ice.x,z:ice.z+5});
+  for(const red of [40,0]){
+    ice.red=red;
+    assert.equal(again.advise(Prologue.task(again)).text,undefined);
+  }
+});
+
+test("a manual weak opener counts, and old saves with a paid opener do not teach stock again",()=>{
+  const {game,platform,s,p,site,wait,cue}=harbor(),crab=site("dock-salt");
+  s.story.shoal=true;
+  Object.assign(p,{x:crab.x,z:crab.z+5});
+  s.orbs.push("fire");
+  assert.ok(game.begin(0)&&game.cast(s.aim.x,s.aim.z));
+  wait(()=>crab.red>0);
+  assert.equal(cue().cue,"basic");
+  const again=Expedition.create({platform}),fresh=again.state;
+  const target=fresh.mobs.find(m=>m.site.id==="west-pack");
+  Object.assign(fresh.player,{x:target.x,z:target.z+5});
+  assert.ok(fresh.story["practice-paint"]);
+  assert.equal(again.advise(Prologue.task(again)).text,undefined);
+  fresh.orbs.push("fire","fire","fire");
+  assert.equal(again.advise(Prologue.task(again)).lesson,undefined);
+  Object.assign(target,{breakDuration:6,broken:5});
+  assert.equal(again.advise(Prologue.task(again)).lesson.phase,"burst");
+});
+
 test("missing the crab is recoverable at the second ice target and neither is a forced checkpoint",()=>{
   const {game,s,p,site,cue,task}=harbor(),ray=site("west-pack");
   s.story.shoal=true;
@@ -226,6 +279,7 @@ test("context tips are short, quiet after dismissal, and never change combat sta
   assert.equal(cue()?.title,a.site.sector);
   assert.equal(cue()?.title,a.site.sector);
   assert.ok(cue().text.length<=14&&s.running);
+  game.guideShown(cue());
   s.time+=4;
   assert.notEqual(cue()?.title,a.site.sector);
   s.time+=15;
@@ -240,4 +294,21 @@ test("context tips are short, quiet after dismissal, and never change combat sta
   assert.equal(cue()?.cue,"resonate");
   assert.ok(game.resonate(game.catalogue.rift.index("N02")));
   assert.notEqual(cue()?.cue,"resonate");
+});
+
+test("only a visible field hint consumes its one showing and closing the HUD never restarts it",()=>{
+  const {s,p,game,site,cue,platform}=harbor();
+  const guard=site("cliff-watch");
+  s.story.shoal=s.story.firstBurst=true;
+  Object.assign(p,{x:guard.x,z:guard.z+12});
+  assert.equal(cue().title,guard.site.sector);
+  game.guideShown(null);
+  assert.ok(!s.story["tip-danger"]);
+  const row=cue();
+  assert.equal(row.title,guard.site.sector);
+  game.guideShown(row);
+  assert.equal(cue().text,row.text);
+  game.guideShown(null);
+  assert.notEqual(cue()?.text,row.text);
+  assert.equal(Expedition.create({platform}).state.story["tip-danger"],true);
 });

@@ -1,0 +1,58 @@
+/* A field readout, leaving the centre line, movement and orbit surfaces free. */
+#waypost-pin,#waypost-guide{
+  position:absolute;left:0;top:0;pointer-events:none;z-index:5;
+  color:#fff6df;font:600 clamp(13px,1.05cqw,17px)/1.4 system-ui,"Microsoft YaHei",sans-serif;
+  background:linear-gradient(112deg,#113638f5,#0b2031ed);border:1px solid #e8c98ca6;
+  box-shadow:0 2px 8px #04192759;text-shadow:0 1px 2px #061621;
+  border-radius:6px;white-space:nowrap
+}
+#waypost-pin{padding:4px 9px;color:#ffe5ab;font-size:clamp(12px,1cqw,16px)}
+#waypost-pin::after{
+  content:"";position:absolute;top:100%;left:50%;transform:translateX(-50%);
+  border:5px solid transparent;border-top:6px solid #eed397
+}
+#waypost-guide{
+  left:50%;top:calc(var(--inset) + 56px);transform:translateX(-50%);
+  width:max-content;max-width:42cqw;min-width:min(188px,34cqw);padding:6px 13px 8px;
+  white-space:normal;text-wrap:balance
+}
+#waypost-guide>div:first-child{display:flex;align-items:center;gap:.55em;color:#ffdc98}
+#waypost-guide i{
+  width:1em;height:1em;background:#7fffe1;
+  clip-path:polygon(0 0,100% 50%,0 100%,24% 50%)
+}
+#waypost-guide strong{margin-left:auto;color:#adffed;font-variant-numeric:tabular-nums}
+#waypost-guide>span{display:block;margin-top:2px}
+#waypost-guide .wp-meter{
+  position:relative;height:8px;margin:9px 3px 3px;
+  background:#455767;border-radius:4px;box-shadow:0 0 0 1px #041e2b
+}
+#waypost-guide em,#waypost-guide u{position:absolute;display:block;border-radius:2px}
+#waypost-guide em{background:#e9ae5c;height:100%}
+#waypost-guide u{
+  top:50%;width:5px;height:17px;transform:translate(-50%,-50%);
+  background:#fffbff;box-shadow:0 0 5px #c4aaff
+}
+#waypost-guide.wp-ready em{background:#60ecc4}
+#play-hud #field-actions #waypost-use.wp-ready{
+  background:linear-gradient(105deg,#197d6e,#124451);box-shadow:0 0 14px #64ffcca8;
+  border-color:#a4ffdc
+}
+#play-hud #field-actions #waypost-use{min-height:44px;touch-action:manipulation}
+#play-hud:has(#awakening-banner:not([hidden])) :is(#waypost-guide,#waypost-pin){visibility:hidden}
+@container sea (max-width:970px) and (aspect-ratio > 6/5){
+  #waypost-guide{left:55%;max-width:31cqw;min-width:0;padding:5px 8px;font-size:12px;top:calc(var(--inset) + 45px)}
+}
+@container sea (aspect-ratio <= 6/5){
+  #waypost-guide{top:max(26%,calc(var(--map-bottom) + clamp(40px,10.2cqw,50px) + 14px));max-width:82cqw;font-size:14px}
+  #play-hud:has(#waypost-guide:not([hidden])) #status-msg:not(:empty){
+    top:auto;bottom:22%;left:50%;transform:translateX(-50%);max-width:78cqw;pointer-events:none
+  }
+}
+@container sea (height <= 430px) and (aspect-ratio > 6/5){
+  #play-hud:has(#status-msg:not(:empty)) #waypost-guide{visibility:hidden}
+}
+@container sea (width <= 640px) and (aspect-ratio > 6/5){
+  #waypost-guide{left:53%;max-width:32cqw;top:calc(var(--inset) + 32px);font-size:11px}
+  #waypost-guide .wp-meter{margin:6px 2px 2px}
+}

@@ -3,7 +3,7 @@
 // Only the playable world loads this registry. The atelier and the bestiary
 // continue to work with one local survey, without loading the other scenes.
 globalThis.GrandeWorld=(()=>{
-  const origins={plorant:[-1480,322],"north-ebisdo":[-198,-340]};
+  const origins={plorant:[-1480,322],"north-ebisdo":[-198,-340],lusgate:[-876,632]};
   const regions=new Map();
   function register(r){
     if(!Object.hasOwn(origins,r.id)||regions.has(r.id))throw Error("地图注册冲突 · "+r.id);
@@ -11,7 +11,7 @@ globalThis.GrandeWorld=(()=>{
     // Extend the roads after scattering the scenery. Moving an exit should
     // never reroll the buildings or move a fight in an existing journal.
     if(r.id==="plorant")r.trails.push([r.camp,[151,-78],[155,-89],[178,-88]]);
-    else r.trails.push([r.camp,[-144,164]]);
+    else if(r.id==="north-ebisdo")r.trails.push([r.camp,[-144,164]]);
   }
   const get=id=>regions.get(id);
   function at(p){
@@ -24,13 +24,44 @@ globalThis.GrandeWorld=(()=>{
   function islands(){
     return Array.from(regions.values(),r=>{
       const {id,name,icon,x,z,rx,rz,camp,trails,text}=r;
-      return {id,name,icon,x,z,rx,rz,camp,trails,text,survey:r};
+      // A sampled shoreline fits through the worker boundary. This keeps
+      // the northern channels in the atlas without loading an entire town.
+      let shoreGrid;
+      if(r.landscape?.coast){
+        const cells=96;
+        shoreGrid=new Uint8Array((cells+1)**2);
+        for(let j=0;j<=cells;j++)for(let k=0;k<=cells;k++){
+          const h=r.landscape.coast((2*k/cells-1)*rx,(2*j/cells-1)*rz);
+          shoreGrid[j*(cells+1)+k]=h>0?1:0;
+        }
+      }
+      return {id,name,icon,x,z,rx,rz,camp,trails,text,survey:r,shoreGrid};
     });
+  }
+  // Survey from the mill road to the western aqueduct. Stations are in
+  // guild coordinates (northing, easting, walkable width, world altitude).
+  // The same section is used when grading the outer hills of Lusgate.
+  const passStations=[
+    [246,-141,7.2,6.8],[267,-154,11,6.1],[287,-159,17,5.6],
+    [314,-149,16,6.6],[335,-146,20,9.6],[360,-157,28,16.1],
+    [386,-172,8,20.2],[405,-171,22,22.8],[430,-156,36,25.6],
+    [454,-139,23,29.5],[475,-138,28,34.8],[500,-150,18,39.3],
+    [512,-152,11,40.1],[522,-152,7.2,37.7],[531,-152,7.2,34.8]
+  ];
+  function passAt(z){
+    const s=passStations;
+    let i=1;
+    while(i<s.length-1&&s[i][0]<z)i++;
+    const a=s[i-2]||s[0],b=s[i-1],c=s[i],d=s[i+1]||c;
+    const len=c[0]-b[0],t=Math.max(0,Math.min(1,(z-b[0])/len)),u=1-t;
+    const sample=k=>b[k]+(c[k]-b[k])*t*t*(1+2*u)+len*t*u*
+      (u*(c[k]-a[k])/(c[0]-a[0])-t*(d[k]-b[k])/(d[0]-b[0]));
+    return {x:z>=512?-152:sample(1),width:Math.max(7.2,sample(2)),y:sample(3)};
   }
   // Both ends coincide with trail junctions. The walk mesh, painted atlas,
   // mini-map and the scenery worker all consume these same deck samples.
   function connect(byId,makeDeck,height){
-    return [
+    const routes=[
       ["port","north-ebisdo","北崖长栈","timber",7.2,[-72,-116],[-144,164],11],
       ["guild","plorant","紫雾商道","stone",7.6,[-302,212],[178,-88],0]
     ].map(([from,to,name,style,width,a,b,bend])=>{
@@ -49,10 +80,23 @@ globalThis.GrandeWorld=(()=>{
       }
       return {...makeDeck(from,to,name,style,width,points,start,end),world:true,levels};
     });
+    if(byId.has("lusgate")){
+      const src=byId.get("guild"),points=[],levels=[],widths=[];
+      for(let z=246;z<=522;z++){
+        const p=passAt(z),x=src.x+p.x;
+        const k=Math.max(0,Math.min(1,(z-307)/29)),w=k*k*(3-2*k);
+        levels.push((1-w)*height(src,x,z)+w*p.y);
+        widths.push(p.width);
+        points.push([x,z]);
+      }
+      const route=makeDeck("guild","lusgate","西坡驿路","stone",7.2,points,levels[0],levels.at(-1));
+      routes.push({...route,world:true,pass:true,levels,widths});
+    }
+    return routes;
   }
   function scenery(chart){
     return {islands:chart.islands.filter(i=>i.survey).map(i=>({...i,survey:true})),
-      bridges:chart.bridges.filter(b=>b.world)};
+      bridges:chart.bridges.filter(b=>b.world),uplands:globalThis.GrandeUplands};
   }
 
   function hashText(str){
@@ -106,7 +150,7 @@ globalThis.GrandeWorld=(()=>{
   const heroSkillUnlocks={
     knibbs:{"west-pack":"N02","east-pack":"N03",chime:"N04",alley:"N05",stairs:"N06",rift:"N07"},
     ric:{alley:"R02",stairs:"R03",rift:"R04","east-pack":"R05",chime:"R06"},
-    haart:{"pl-haze":"H02","pl-scales":"H03","pl-orbit":"H04"}
+    haart:{"pl-haze":"H02","pl-scales":"H03","pl-orbit":"H04","ne-reefkeeper":"H05","pl-giant":"H06"}
   };
   function convertOrbs(orbs,from,to){
     const order=["fire","ice","wind","earth","light","dark"];
@@ -117,7 +161,7 @@ globalThis.GrandeWorld=(()=>{
   }
 
   function canReachZone(id,story={},defeated={},stage=1,opened=false,currentZone="port",zoneRank=5){
-    if(id===currentZone)return true;
+    if(id===currentZone||get(id)?.openTravel)return true;
     if(story.freePlay){
       if(["port","guild","plorant","north-ebisdo"].includes(id))return true;
       return zoneRank<=Math.max(2,stage)&&(id!=="star"||opened);
@@ -133,10 +177,40 @@ globalThis.GrandeWorld=(()=>{
     return zoneRank<=islandStage&&(id!=="star"||opened);
   }
 
+  // A camp can be over 400 metres from the watershed. Save the actual
+  // crossing position on open roads and their walkable shoulders.
+  function passHandoff(player,hero,zone,maxHp){
+    if(!player||!(player.hp>0)||!Number.isFinite(player.x+player.z)||typeof Coast==="undefined")return;
+    const {x,z,hp}=player;
+    const route=Coast.deck(x,z)||Coast.uplands?.at(x,z);
+    if(!route||!route.b.coast&&route.b.from===route.b.to||zone!==route.b.from&&zone!==route.b.to||!Coast.walkable(x,z))return;
+    const handoff={hero,zone,x,z};
+    if(maxHp>0)handoff.hpRatio=Math.min(1,hp/maxHp);
+    return handoff;
+  }
+
+  // An old field handoff can now be underneath the new inn or cart.
+  // Only relocate obstructed outdoor positions on this lot. Never rewrite
+  // the ledger or a stored room position during a read.
+  function fieldHandoff(p){
+    if(!p||p.zone!=="guild"||p.homeId!=null||p.reachId||!Number.isFinite(p.x+p.z)||
+      typeof Coast==="undefined"||!Coast.homes)return p;
+    const homes=Coast.homes,inn=homes.list.find(a=>a.wayside);
+    if(!inn||Math.hypot(p.x-inn.x,p.z-inn.z)>16||Coast.walkable(p.x,p.z))return p;
+    const front=homes.world(inn,inn.door,inn.spec.apron+1.2);
+    return Coast.walkable(front.x,front.z)?{...p,...front}:p;
+  }
+
   // Import area-specific history once. Old linked saves contain copies of
   // the same inventory. Select one ledger, never sum the copies. An old
   // independent visit cannot overwrite a character's main build.
   function resume(campaign,read,day,platform=CoastPlatform.browser){
+    const record=loadJournal(campaign,read,day,platform);
+    if(record.handoff?.hero!==campaign.hero)return record;
+    const handoff=fieldHandoff(record.handoff);
+    return handoff===record.handoff?record:{...record,handoff};
+  }
+  function loadJournal(campaign,read,day,platform){
     const hero=campaign.hero;
     const wKey=worldSlot(campaign.run,campaign.kit);
     const ledger=campaign.kit?{}:read(wKey);
@@ -253,5 +327,5 @@ globalThis.GrandeWorld=(()=>{
     const bank=id=>id==="north-ebisdo"?"port":id==="plorant"?"guild":id;
     return bank(id)===bank(origin)||bank(id)===(hero==="knibbs"?"port":"guild");
   }
-  return {get,at,register,regions,origins,islands,connect,scenery,resume,write,worldSlot,currentHero,partyState,canReachZone,heroSkillUnlocks,convertOrbs,connected};
+  return {get,at,register,regions,origins,islands,connect,passAt,passHandoff,scenery,resume,write,worldSlot,currentHero,partyState,canReachZone,heroSkillUnlocks,convertOrbs,connected};
 })();

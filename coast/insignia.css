@@ -3,7 +3,7 @@
 .tide-art[data-miniature]::before{content:"";position:absolute;inset:var(--art-pad,4%);border-radius:inherit;background:url("./assets/grande-abilities.webp") var(--sx) var(--sy)/400% 400% no-repeat}
 .tide-art:is([data-miniature="N01"],[data-miniature="N02"],[data-miniature="N04"],[data-miniature="N06"],[data-miniature="N07"],[data-miniature="R02"]){--art-pad:7%}
 .tide-art[data-miniature="R01"]::before{filter:brightness(1.18)}
-.tide-art[data-miniature^="H0"]::before{background-image:url("./assets/collection/haart-skills.webp");background-size:200% 200%}
+.tide-art[data-miniature^="H0"]::before{background-image:url("./assets/collection/haart-skills.webp");background-size:300% 300%}
 .weapon-icon{display:inline-block;flex:none;width:44px;aspect-ratio:1;vertical-align:middle;pointer-events:none}
 .weapon-icon{background:url("./assets/grande-gear.webp") no-repeat;background-size:300% 200%;filter:drop-shadow(0 1px 1px #000b)}
 .weapon-icon[data-weapon-art^="haart-"]{background-image:url("./assets/collection/haart-gear.webp");background-size:200% 100%}

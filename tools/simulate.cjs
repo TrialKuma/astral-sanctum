@@ -9,7 +9,7 @@ const order=Array.from(page.matchAll(/<script src="\.\/coast\/([\w\/-]+)\.js/g),
 const engine=order.filter(name=>/^(?:core\/|combat$|hunt$)/.test(name));
 const layers=new Set([
   "platform","config/tables-data","config/table-codec","world","region-entry",
-  "plorant","north-ebisdo","meridian/plan","meridian/court","grande","spells",
+  "plorant","north-ebisdo","lusgate/lift","lusgate/survey","lusgate/homes","lusgate/tour","lusgate/terrain","lusgate/bridle","lusgate/walk","lusgate/life","lusgate/region","meridian/plan","meridian/court","grande","spells",
   "guild-kit","guild-frontier","guild-guide","guild","chart","tuning",
   "progression","supplies","prologue",...engine
 ]);

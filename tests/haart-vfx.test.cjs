@@ -30,7 +30,7 @@ function castRoom(){
   for(const m of s.mobs){m.dead=true;s.cooldowns[m.site.id]=Infinity;}
   const enemy=s.mobs.find(m=>!m.site.resource&&!m.site.leader&&!m.site.elite&&!m.site.isBoss);
   Object.assign(enemy,{dead:false,x:p.x+2,z:p.z,hp:1e6,maxHp:1e6});
-  const launch=i=>{assert.ok(g.begin(i));assert.ok(g.cast(p.x+4,p.z));};
+  const launch=i=>{if(!s.deck.includes(i))assert.ok(g.equip(i,0));assert.ok(g.begin(i));assert.ok(g.cast(p.x+4,p.z));};
   return {g,s,p,enemy,launch};
 }
 function makeEffects(){
@@ -69,7 +69,7 @@ function makeEffects(){
 test("Haart textures and shader stay out of both original campaigns and North Ebisdo",()=>{
   for(const id of ["","north-ebisdo"])assert.ok(!fixture(id).scripts.some(s=>/haart/.test(s)));
   assert.equal(Grande.hero,"haart");
-  assert.deepEqual([...Rift.order].map(i=>Rift.skills[i].id),["H01","H02","H03","H04"]);
+  assert.deepEqual([...Rift.order].map(i=>Rift.skills[i].id),["H01","H02","H03","H04","H05","H06"]);
 });
 
 test("Campaign equipment and all four attack channels select their own painted sheets",()=>{
@@ -92,15 +92,15 @@ test("Campaign equipment and all four attack channels select their own painted s
   }
 });
 
-test("A casting socket follows the book only until release, including the three separate threads",()=>{
+test("A casting socket follows the hand only until release, including the three separate threads",()=>{
   const sockets=makeCombatPresentation(),volley=Object.freeze({});
   const gather={kind:"wandArc",gather:true},blade={kind:"blade"},bolt={kind:"pulse"};
   const ages=[0,0,0];
-  const threads=ages.map((_,index)=>({kind:"element-flight",index,get t(){return ages[index];},launchDelay:.18,volley}));
+  const threads=ages.map((_,index)=>({kind:"element-flight",i:1,index,get t(){return ages[index];},launchDelay:.18,volley}));
   const effects=Object.freeze([gather,blade,bolt,...threads].map(Object.freeze));
   const s=Object.freeze({player:Object.freeze({dirX:1,dirZ:0}),time:0,effects});
   let x=3;
-  const runner={palm:()=>[x,1.2,7]};
+  const runner={palm:(dx,dz,spell)=>[x,1.2,spell??0]};
   for(let i=0;i<3;i++){
     sampleHaartSockets(s,runner,sockets.begin(s));
     ages[i]=.19;
@@ -109,6 +109,8 @@ test("A casting socket follows the book only until release, including the three 
   }
   const [wind,slash,pulse,...flights]=sockets.project(s).effects;
   assert.deepEqual(Array.from(flights[0].origins,p=>p[0]),[4,5,6]);
+  assert.ok(flights.every(e=>e.origin[2]===1));
+  assert.equal(pulse.origin[2],0);
   assert.ok(flights.every(e=>e.origins===flights[0].origins&&e.origin===e.origins[e.index]));
   assert.equal(slash.origin[0],3);
   assert.equal(pulse.origin[0],3);
@@ -116,7 +118,7 @@ test("A casting socket follows the book only until release, including the three 
   assert.ok(effects.every(e=>!e.origin&&!e.origins));
 });
 
-test("H01–H04 share finite streams across their actual cast timelines and dispose cleanly",async()=>{
+test("H01–H06 share finite streams across their actual cast timelines with zero mineral rocks and dispose cleanly",async()=>{
   const {g,s,launch}=castRoom(),{fx,render,mineral,close}=makeEffects();
   await fx.ready;
   for(const i of Rift.order)launch(i);
@@ -134,12 +136,13 @@ test("H01–H04 share finite streams across their actual cast timelines and disp
     }
     g.step(1/60);
   }
-  assert.ok(crystals>=5);
+  assert.equal(crystals,0,"all legacy falling/wall mineral rocks removed");
   const cues=kind=>[...events].filter(e=>e.kind===kind);
   assert.equal(cues("element-flight").length,3);
   assert.equal(cues("vortex").length,1);
   assert.equal(cues("ward").length,1);
-  const strikes=cues("blast"),drops=cues("meteor");
+  assert.equal(cues("fan").length,1);
+  const strikes=cues("blast").filter(e=>e.sk?.id==="H06"),drops=cues("meteor").filter(e=>e.sk?.id==="H06");
   assert.equal(strikes.length,6);assert.equal(drops.length,6);
   for(const e of drops){
     const hit=strikes.find(h=>h.index===e.index);
@@ -190,7 +193,7 @@ test("A released shot survives a hero handoff and a parked trial, with independe
   assert.equal(pulse.origin,undefined);
 });
 
-test("The thread light starts at the sampled book and keeps following the released shot as its caster moves",async()=>{
+test("The thread light starts at the sampled hand and keeps following the released shot as its caster moves",async()=>{
   const {fx,scene,render,close}=makeEffects();
   await fx.ready;
   let t=0,x=1;
@@ -279,13 +282,13 @@ test("Modifying skill delay, hits, interval and duration extends VFX lifetimes w
     Object.assign(edited.H01,{delay:.45,hits:4,interval:.2});
     Object.assign(edited.H02,{delay:1.2});
     Object.assign(edited.H03,{delay:.35,hits:8,interval:.4,duration:2});
-    Object.assign(edited.H04,{delay:.6,hits:4,interval:.85});
+    Object.assign(edited.H06,{delay:.6,hits:4,interval:.85});
     assert.ok(Rift.tuning.configure(edited));
     const {g,s,launch}=castRoom();
     for(const i of Rift.order)launch(i);
     const ward=s.effects.find(e=>e.kind==="ward");
     assert.ok(Math.abs(ward.life-(1.2+.74))<1e-6);
-    const drops=s.effects.filter(e=>e.kind==="meteor");
+    const drops=s.effects.filter(e=>e.kind==="meteor"&&e.sk?.id==="H06");
     assert.equal(drops.length,4);
     assert.ok(Math.abs(drops[3].life-(3*.85+.6))<1e-6);
     const seen=new Set();
@@ -296,7 +299,7 @@ test("Modifying skill delay, hits, interval and duration extends VFX lifetimes w
     }
     const vortex=[...seen].find(e=>e.kind==="vortex");
     assert.ok(vortex&&vortex.life>=7*.4+.2,"vortex covers extended hit span");
-    const blasts=[...seen].filter(e=>e.kind==="blast");
+    const blasts=[...seen].filter(e=>e.kind==="blast"&&e.sk?.id==="H06");
     assert.equal(blasts.length,4);
     assert.ok(blasts[0].life>=.85,"astrolabe bridge covers extended interval");
     assert.equal([...seen].filter(e=>e.kind==="element-flight").length,4);

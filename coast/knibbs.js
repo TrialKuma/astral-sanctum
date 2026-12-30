@@ -7,26 +7,96 @@ async function loadKnibbs(decode,field=false) {
   // The offline packets declare a page-scoped constant. Reuse the load for
   // subsequent actors in this scene so a reset cannot redeclare it.
   const online=typeof CoastPacket==="function";
+  const src="./coast/assets/"+(field?"knibbs-field.glb.js":"knibbs.glb.js");
+  const version="?v=12b";
   let body;
   if(online){
-    const src=field?"knibbs-field":"knibbs";
-    body=CoastPacket("./coast/assets/"+src+".glb.js?v=11b","NavigatorGLB");
+    body=CoastPacket(src+version,"NavigatorGLB");
   }else{
     const {assets,location}=CoastPlatform.browser;
-    const src="./coast/assets/"+(field?"knibbs-field.glb.js":"knibbs.glb.js");
-    const version=/^https?:$/.test(location?.protocol)?"?v=11b":"";
-    body=knibbsPacket??=assets.script(src+version,{keep:true}).catch(error=>{
+    const url=/^https?:$/.test(location?.protocol)?src+version:src;
+    body=knibbsPacket??=assets.script(url,{keep:true}).catch(error=>{
       knibbsPacket=null;throw error;
     });
   }
-  // Begin loading the two props and gloves alongside the body. Sharing
-  // grandeAsset's promises leaves offline previews and the bind step intact.
-  if(typeof grandeProps!=="undefined"&&typeof grandeAsset==="function"){
-    await Promise.all([body,...grandeProps.knibbs.map(([id,key])=>grandeAsset(id,key,true)),
-      grandeAsset("knibbs-grips","KnibbsGripsGLB",true)]);
-  }else await body;
-  return bindCoastRunner(decode,online?await body:NavigatorGLB,false);
+  const packed=await body;
+  return bindCoastRunner(decode,online?packed:NavigatorGLB,false);
 }
+
+// The loader already decodes sRGB. Shape linear midtones after the vertex
+// tint and before PBR, leaving the packed roughness and metal channels intact.
+function lightKnibbsOutfit(mat){
+  if(!mat.isMeshStandardMaterial||mat.transparent)return;
+  const n=mat.name;
+  let gain,curve,wrap=0,edge=0;
+  if(/^(Coat |Storm indigo|Lined storm|Storm piping|Knibbs \/ shoulder)/.test(n)){
+    gain=[1.31,2.55,2.67];curve=.154;edge=.078;
+  }else if(n==="Material_0.001"||n==="Lining_SkinAndStubble"){
+    gain=[1.36,1.43,1.48];curve=.16;wrap=.185;edge=.078;
+  }else if(n.startsWith("Groom / ")){
+    gain=[1.32,1.4,1.52];curve=.19;wrap=.15;edge=.125;
+  }else if(n.startsWith("Rust scarf")){
+    gain=[2.24,1.14,.94];curve=.129;edge=.04;
+  }else if(n==="Smoked canvas"){
+    gain=[1.03,1.24,1.41];curve=.08;edge=.093;
+  }else if(n==="Umber waistcoat"){
+    gain=[1.24,1.5,1.67];curve=.19;edge=.066;
+  }else if(/^(Oiled hide|Cognac cuff|Bridle leather|Glove |Knibbs \/ (left glove|thumb|wrist)|Satchel \/ Saddle|Scabbard_(BrushedHide|OiledWrap))/.test(n)){
+    gain=[1.47,1.38,1.19];curve=.11;edge=.117;
+  }else if(/brass|Bronze/i.test(n)){
+    gain=[1.53,1.53,1.48];curve=.13;
+  }
+  const cloth=/^(Coat |Storm indigo|Lined storm|Oiled hide|Cognac cuff|Smoked canvas|Rust scarf)/.test(n);
+  if(!gain&&!mat.metalnessMap&&mat.metalness<.25)return;
+  mat.customProgramCacheKey=()=>cloth?"knibbs:cloth-day":gain?"knibbs:detail-day":"knibbs:metal-sky";
+  mat.onBeforeCompile=shader=>{
+    if(gain){
+      shader.uniforms.knibbsDye={value:[...gain,curve]};
+      shader.uniforms.knibbsLight={value:[wrap,edge]};
+      shader.fragmentShader="uniform vec4 knibbsDye; uniform vec2 knibbsLight;\n"+
+        shader.fragmentShader.replace("#include <color_fragment>",`
+      #include <color_fragment>
+      float peakK=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
+      float midK=pow(max(peakK,.012),-knibbsDye.a);
+      diffuseColor.rgb*=mix(midK*knibbsDye.rgb,vec3(1.),smoothstep(.12,.96,peakK));
+        `);
+    }
+    // The port lacks a reflection probe. Use its hemisphere for a broad
+    // reflection there, and defer to the real environment in Lusgate.
+    shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+      #if NUM_HEMI_LIGHTS > 0
+        vec3 eyeK=normalize(vViewPosition);
+        vec3 skyK=hemisphereLights[0].skyColor;
+        vec3 upK=hemisphereLights[0].direction;
+        ${gain?`
+          float liftK=dot(normal,upK);
+          float grazingK=1.-clamp(dot(normal,eyeK),0.,1.);
+          float edgeK=pow(grazingK,2.8)*knibbsLight.y*(.15+.85*smoothstep(-.56,.8,liftK));
+          outgoingLight+=(1.-metalnessFactor)*skyK*(diffuseColor.rgb*knibbsLight.x+edgeK);
+        `:""}
+        #ifndef USE_ENVMAP
+          vec3 groundK=hemisphereLights[0].groundColor;
+          float heightK=dot(reflect(-eyeK,normal),upK);
+          float spreadK=.08+.60*roughnessFactor;
+          vec3 incidentK=mix(groundK*.14,skyK*.34,smoothstep(-spreadK,spreadK,heightK));
+          ${gain?`
+            incidentK+=mix(groundK*.27,skyK*.82,smoothstep(-.4,.6,heightK));
+          `:""}
+          outgoingLight+=metalnessFactor*diffuseColor.rgb*incidentK;
+          ${cloth?`
+            float riseK=clamp(liftK*.6+.53,0.,1.);
+            float sideK=smoothstep(-.6,.7,normal.x);
+            vec3 sheenK=mix(skyK*vec3(.72,.86,1.),skyK*vec3(1.,.87,.68),sideK);
+            outgoingLight+=(1.-metalnessFactor)*(diffuseColor.rgb*skyK*.19+
+              sheenK*(.018+.105*riseK)*pow(grazingK,2.4));
+          `:""}
+        #endif
+      #endif
+      #include <opaque_fragment>
+    `);
+  };
+}
+
 
 // Both costumes have the same animation channels. Each GLB supplies its
 // own bind pose, ground contacts, gait length, and upper-body clips.
@@ -42,6 +112,15 @@ async function bindCoastRunner(decode,packed,ric) {
   pivot.scale.setScalar(scale);
   actor.add(pivot);pivot.add(model);
   const root=model.getObjectByName("root");
+  const tailored=!ric&&parser.json.asset.extras?.Knibbs?.wardrobe==="live-1230";
+  if(tailored){
+    // The wind rig addresses this mesh by its runtime name. Keep the unique
+    // weighted coat (and hence its streaming and depth-pass geometry).
+    const coat=model.getObjectByName("Tailor_coat_风衣");
+    coat.userData.sourceName=coat.name;
+    coat.name="ANIM_body_geometry_0";
+    actor.userData.wardrobe="live-1230";
+  }
   const materials=new Set();
   model.traverse(o=>{
     if(!o.isMesh)return;
@@ -53,6 +132,7 @@ async function bindCoastRunner(decode,packed,ric) {
   actor.userData.bodyMaterials=[...materials];
   for(const mat of materials){
     if(ric){finishRicMaterial(mat);continue;}
+    if(tailored){lightKnibbsOutfit(mat);continue;}
     mat.metalness*=.28;
     mat.color.multiplyScalar(1.4);
     if(!mat.map)continue;
@@ -66,43 +146,6 @@ async function bindCoastRunner(decode,packed,ric) {
     }
     mat.customProgramCacheKey=()=>coat?"knibbs:atlas":portrait?"knibbs:portrait":"knibbs:trim";
     mat.onBeforeCompile=shader=>{
-      // Project the compass embroidery onto the unsmoothed bind pose. It follows
-      // the actual skinned back and coat tails, including through a forward roll.
-      if(coat){
-        shader.vertexShader="varying vec3 coatPoint;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-          "#include <begin_vertex>\ncoatPoint=position;");
-        shader.fragmentShader=`varying vec3 coatPoint;
-          float gilt(float d,float w){
-            float edge=max(.0015,.65*fwidth(d));
-            return 1.-smoothstep(w-edge,w+edge,abs(d));
-          }
-        `+shader.fragmentShader.replace("#include <color_fragment>",`
-          #include <color_fragment>
-          vec3 c=coatPoint;
-          vec2 star=abs(c.xy-vec2(.0,1.305));
-          float r=length(star);
-          float back=1.-smoothstep(-.066,-.032,c.z);
-          float lower=smoothstep(.322,.352,c.y)*(1.-smoothstep(.98,1.12,c.y));
-          float w=.104+.283*(1.05-c.y);
-          float panel=abs(c.x)/max(.07,w);
-          float trim=(gilt(panel-.55,.018)*.7+gilt(panel-.646,.027)
-            +gilt(c.y-.367-.04*panel,.007)+.64*gilt(c.y-.397-.04*panel,.003))*lower;
-          float jewel=1.-smoothstep(.024,.031,r);
-          float compass=gilt(r-.099,.006)+.68*gilt(r-.084,.002)
-            +1.-smoothstep(.91,1.1,max(star.x*8.4+star.y*6.6,min(star.x,star.y)*36.+max(star.x,star.y)*5.9));
-          compass+=gilt(abs(star.x-star.y)-.014,.003)*(1.-smoothstep(.07,.087,r));
-          float yoke=gilt(c.y-1.395-abs(c.x)*.36,.007)*(1.-smoothstep(.185,.22,abs(c.x)));
-          float needle=gilt(star.x,.004)*step(1.02,c.y)*step(c.y,1.24);
-          float metal=clamp(compass+yoke+needle+trim,0.,1.)*back;
-          float ocean=lower*(1.-smoothstep(.52,.66,panel))*back;
-          diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.46,1.27,1.43),ocean);
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.53,.16),metal*.89);
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.071,.74,.81),jewel*back);
-        `).replace("#include <emissivemap_fragment>",`
-          #include <emissivemap_fragment>
-          totalEmissiveRadiance+=vec3(.27,.093,.023)*metal+vec3(.059,.43,.5)*jewel*back;
-        `);
-      }
       shader.fragmentShader=shader.fragmentShader
         .replace("#include <map_fragment>",portrait?`
           #include <map_fragment>
@@ -127,17 +170,30 @@ async function bindCoastRunner(decode,packed,ric) {
 
   // Separate upper and lower tracks so a cast cannot pin a moving foot.
   const mixer=new T.AnimationMixer(model), clips={};
-  const upper=track=>/^(spine|chest|clavicle|neck|head|upper_arm|forearm|hand|ANIM_hand)/.test(track.name);
+  const upper=track=>/^(spine|chest|clavicle|neck|head|upper_arm|forearm|hand|ANIM_hand|Sidearm_|Eye_|Lids_|ANIM_head|Head_Lining)/.test(track.name);
   for(const clip of animations){
     const parts=clips[clip.name]={duration:clip.duration};
     for(const part of ["legs","arms"]){
       if(part==="legs" && !["Idle","Run","Evade"].includes(clip.name))continue;
       const tracks=clip.tracks.filter(track=>upper(track)===(part==="arms"));
       const action=mixer.clipAction(new T.AnimationClip(clip.name+"-"+part,clip.duration,tracks));
-      action.play();action.paused=true;
+      // Sparse portrait clips must not contribute their first frame at rest.
+      action.play();action.paused=true;action.setEffectiveWeight(0);
       parts[part]=action;
     }
   }
+  // The action clips contain no blink keys. Sample just the lids from
+  // Watch between gestures, leaving the neutral mouth, gaze and gait alone.
+  const watch=tailored&&animations.find(c=>c.name==="Watch");
+  const lids=watch&&watch.tracks.filter(t=>t.name.startsWith("Lids_")).map(t=>{
+    const blink=t.clone(),stride=blink.getValueSize();
+    const lid=model.getObjectByName(t.name.split(".")[0]);
+    const squint=lid?.morphTargetDictionary?.Squint;
+    if(squint!=null)for(let i=squint;i<blink.values.length;i+=stride)blink.values[i]=0;
+    return blink;
+  });
+  const blink=lids?.length?mixer.clipAction(new T.AnimationClip("Blink",watch.duration,lids)):null;
+  if(blink){blink.play();blink.paused=true;}
   function pose(name,t,weight,overlay=0){
     const c=clips[name];
     for(const key of ["arms","legs"]){
@@ -156,8 +212,9 @@ async function bindCoastRunner(decode,packed,ric) {
   const overlayJoints=[],overlayGloves=[];
   if(arm)model.traverse(j=>{
     if(j.isBone)overlayJoints.push({j,raw:j.quaternion.clone(),origin:j.position.clone()});
-    if(!ric&&j.morphTargetInfluences)overlayGloves.push({j,raw:j.morphTargetInfluences[0]});
+    if(!ric&&j.morphTargetInfluences&&(!tailored||j.name.startsWith("ANIM_hand")))overlayGloves.push({j,raw:j.morphTargetInfluences[0]});
   });
+  const reactions=Object.keys(clips).filter(id=>!["Idle","Run","Evade"].includes(id));
   const handPos=new T.Vector3();
   let last=null,phase=0,running=0,angle=0,stepTime=0;
   function update(s,elevation,sockets){
@@ -224,7 +281,11 @@ async function bindCoastRunner(decode,packed,ric) {
     actor.rotation.y=angle;
     if(arm&&(s.aim||g?.spell!=null))weight=0;
     weight*=1-evadeWeight;
-    for(const name of ["Cast","Ward","Hit"])pose(name,at,cast===name?weight:0);
+    for(const name of reactions)pose(name,at,cast===name?weight:0);
+    if(blink){
+      blink.time=stepTime%watch.duration;
+      blink.setEffectiveWeight(["Watch","Listen","Portrait"].includes(cast)?1-weight:1);
+    }
     pose("Idle",(stepTime/clips.Idle.duration)%1,(1-runWeight)*(1-clipRoll),weight);
     pose("Run",phase,runWeight*(1-clipRoll),weight);
     pose("Evade",clamp(dodge,0,1),clipRoll,weight);
@@ -278,7 +339,7 @@ function makePortSurface(groups){
   }
   return (x,z)=>{
     const base=Coast.floor(x,z), list=cells.get(key(x,z));
-    if(!list || Coast.deck(x,z))return base;
+    if(!list||Coast.deck(x,z)||Coast.uplands?.at(x,z))return base;
     let height=-Infinity;
     for(const f of list){
       const u=((x-f.x)*f.ez-(z-f.z)*f.ex)/f.det;

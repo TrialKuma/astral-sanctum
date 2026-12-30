@@ -40,7 +40,10 @@ const GuildKit=(()=>{
         const x=cx+(i-(n-1)/2)*W;
         // The mesh extends farther to the right than to the left of the opening.
         const face=front[i]||id;
-        put(face,x+(face==="entry"?.019*W:0),base,cz+(depth-thick)*.5,W*1.048,rise+.08,thick,0,tint);
+        // The arch scan includes the projecting lanterns. Its stone jambs
+        // sit 16 cm behind their tips. Bring the jambs up to the runner.
+        const arch=face==="entry";
+        put(face,x+(arch?.019*W:0),base,cz+(depth-thick)*.5+(arch?.16:0),W*1.048,rise+.08,thick,0,tint);
         put(back,x,base,cz-(depth-thick)*.5,W*1.048,rise+.08,thick,turn,tint,true);
       }
       for(const sign of [-1,1])for(let j=0;j<m;j++)
@@ -180,8 +183,7 @@ const GuildKit=(()=>{
       put(kind==="cart"?"wagon":kind==="stall"?"booth":kind,0,0,0,w,h,d);
     }
     if(home){
-      // The slope can swallow most of a foundation. Preserve headroom
-      // above the opening without lifting the rest of the first storey.
+      // Keep a full lintel beneath the overhang of a shallow upper storey.
       const gate=result.find(o=>o.id===home.face.id);
       const top=home.base-home.roofline.base+2.72;
       for(const obj of result){
@@ -197,6 +199,31 @@ const GuildKit=(()=>{
     }
     return result;
   }
+  // All dimensions below are in the scan's local metres. Keep the masonry
+  // with its own wall batch when roofs are cut away or the camera turns.
+  function support(parts,kind,home,d,y){
+    const {bottom,w,pad,tread,count,rise,level}=home.foundation;
+    const put=(id,x,z,w,d,lo,hi,tint)=>parts.push({id,x,z,w,d,y:lo-y,h:hi-lo,tint,yaw:0});
+    function base(z,width,depth){
+      put("course",0,z,width+.27,depth+.12,Math.min(bottom,y-1.8),y-.068,0xae9986);
+      put("slab",0,z,width+.34,depth+.18,y-.073,y+.009,0xcab69f);
+    }
+    if(kind==="hall"){
+      // The hall's side wings are set back 2.4 m from the portico.
+      base(-1.1,w,d-2.6);
+      base(d*.5-1.11,w*.327+.26,2.22);
+    }else base(0,w+(kind==="works"?.24:0),d);
+
+    const side=home.entry?.rear?-1:1,x=home.door*home.k*side;
+    const width=2*(home.spec.jamb*home.k+(kind==="hall"?.44:.215));
+    for(let i=0;i<count;i++){
+      const top=level-.011-rise*i/count;
+      const z=side*(d*.5+pad+tread*(i+.5));
+      const span=width+i*.021;
+      put("slab",x,z,span-.06,tread+.008,Math.min(bottom,level-rise-.37),top-.057,0x95806f);
+      put("slab",x,z,span,tread+.051,top-.06,top,0xdbc7ad);
+    }
+  }
   function required(ids=all){
     const set=new Set();
     for(const id of ids)for(const k of parts[id]||[id])set.add(k);
@@ -205,7 +232,7 @@ const GuildKit=(()=>{
 
   // Instance by component across the district, including repeated wall bays.
   // A house has a single visibility decision so its pieces change together.
-  function batches(T,root,model,homes){
+  function batches(T,root,model,homes,tree){
     const byPart=new Map(),lots=[],pose=new T.Object3D(),local=new T.Object3D();
     const portals=homes&&globalThis.GuildHomes?.view(T,root,model,homes);
     let pending=true,lastAtlas=false;
@@ -221,7 +248,13 @@ const GuildKit=(()=>{
       lots.push(lot);pending=true;
       pose.position.set(x,y,z);pose.rotation.set(0,yaw,roll,"YXZ");pose.updateMatrix();
       const wash=new T.Color(tint);
-      for(const obj of layout(id,w,h,d,variant,home?.entry,home)){
+      const parts=layout(id,w,h,d,variant,home?.entry,home);
+      const above=parts.length;
+      if(home?.foundation){
+        lot.footing={};
+        support(parts,id,home,d,y);
+      }
+      for(const [i,obj] of parts.entries()){
         if(!byPart.has(obj.id))byPart.set(obj.id,{id:obj.id,parts:[],last:[]});
         local.position.set(obj.x,obj.y,obj.z);local.rotation.set(0,obj.yaw,0);
         local.scale.set(obj.w,obj.h,obj.d);local.updateMatrix();
@@ -234,7 +267,7 @@ const GuildKit=(()=>{
         // The overhead camera always faces north. Omit the back of the
         // wall ring in that view only, accounting for the lot's own rotation.
         const hidden=obj.detail&&Math.cos(yaw+obj.yaw)<-.02;
-        byPart.get(obj.id).parts.push({lot,matrix,tint:new T.Color(obj.tint).multiply(wash),hidden});
+        byPart.get(obj.id).parts.push({lot:i<above?lot:lot.footing,matrix,tint:new T.Color(obj.tint).multiply(wash),hidden});
       }
     }
     function update(x,z,hx,hz,atlas,inside=false,time=0,inFrame){
@@ -245,6 +278,9 @@ const GuildKit=(()=>{
         let visible=!(p.id==="bar"&&inside)&&Math.abs(dx)<hx+p.r+6&&Math.abs(dz)<hz+p.r+Math.max(8,p.h)
           &&(atlas||!inFrame||inFrame(p.bounds));
         if(visible&&inShop&&p.prop&&homes.hidesProp(p.prop))visible=false;
+        // A room cut removes the wall ring only. Its stairs and foundation
+        // still carry the floor, including while the door swings open.
+        if(p.footing&&p.footing.visible!==visible){p.footing.visible=visible;refresh=true;}
         if(p.home&&portals&&(visible||p.kit?.group.visible)){
           const face=portals(p,x,z,visible&&!atlas);
           if(face.hide)visible=false;
@@ -266,6 +302,7 @@ const GuildKit=(()=>{
             mesh.name="尼布斯拉姆 · "+b.id;
             mesh.frustumCulled=false;mesh.receiveShadow=true;
             mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+            if(tree&&["cypress","elm","arbor","pines","grove"].includes(b.id))tree(mesh);
             root.add(mesh);
           }
           if(b.last[count]!==p){

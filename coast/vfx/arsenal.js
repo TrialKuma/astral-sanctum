@@ -29,13 +29,13 @@ function makeCombatArt(api){
     if(e.ice){
       const a=fade(e.t,.052,.24),f=heading(e),l=side(e),o=pos(e,1.1);
       const cut=u=>add(add(add(o,f,e.reach*(.51+.46*sin(PI*u)+e.t)),l,(u-.5)*3.6),up,(u-.5)*e.side);
-      thread(glow,24,cut,u=>.38*sin(PI*u),0x48baff,a*.8);
-      thread(shine,24,cut,u=>.085*sin(PI*u),0xc7ffff,a);
+      thread(glow,24,cut,u=>.38*sin(PI*u),0xffbd38,a*.84);
+      thread(shine,24,cut,u=>.092*sin(PI*u),0xfff8df,a);
     }
     const trace=e.trail;
     if(!trace?.length)return;
     const now=e.at+e.t,tip=trace.at(-1).tip,alpha=fade(e.t,.042,.197);
-    const pigment=e.ice?0x84e5ff:ric?(e.side>0?purple:orchid):(e.side>0?0xf8ad54:0xffdb93);
+    const pigment=e.ice?0xffe28a:ric?(e.side>0?purple:orchid):(e.side>0?0xf8ad54:0xffdb93);
     if(!alpha)return;
     if(trace.length<2){
       streak(shine,tip,trace[0].base,.082,ivory,alpha);
@@ -104,8 +104,8 @@ function makeCombatArt(api){
   // The field, skill preview and hand trails share the same hero and palette.
   const hero=globalThis.window?.Grande?.hero,ric=hero==="ric",knibbs=hero==="knibbs";
   const haart=hero==="haart"&&typeof makeHaartArt==="function"?makeHaartArt(api):null;
-  const hues=ric?[0,0xff562c,0,0x6ae5ff,0xb976ff,0xdf88ff,0x8bafff,0xca7bff]:
-    knibbs?[0xff8033,0,jade,0xffbc46,0xffcc68,0xff9538,0xff6419,0xffc45a]:colors;
+  const hues=ric?[0,0xff562c,0,0xffdc78,0xb976ff,0xdf88ff,0xf4c76b,0xca7bff]:
+    knibbs?[0xff8033,0,0xa8f7dc,0xffc957,0xe2ba78,0xff9538,0xff6419,0xffd07a]:colors;
   const tint=i=>haart?.tint(i)||hues[i]||gold;
   const purple=0xbc7aff,orchid=0xf6c4ff,ink=0x39155f,cyan=0x95faff;
   function charmPaper(p,r,angle,a){
@@ -208,6 +208,52 @@ function makeCombatArt(api){
     bounce(add(dest,up,.48),0xff7c1a,15+19*u);
   }
 
+  // N02: High-velocity rifled armor-piercing round with spiral air-cone shockwaves.
+  function piercingRound(e){
+    const delay=e.launchDelay??e.releaseAt??.11,t=e.t-delay;
+    if(t<0)return;
+    const f=heading(e),l=side(e),src=e.origin||e.hand||add(pos(e,1.58),f,1.26);
+    const D=max(.001,e.duration-delay),u=sat(t/D),a=fade(t,D+.02,D+.22);
+    const end=groundAt(add([e.x,0,e.z],f,e.range),1.18);
+    const path=v=>blend(src,end,v*u);
+    muzzle(src,f,t,0x9effdf,1.54);
+    if(a){
+      const cone=(v,w)=>add(path(v),l,w*(.16+.34*(1-v)*sin(v*PI))*a);
+      strip(mist,32,7,t,v=>[cone(v,-1),cone(v,1),0x7cebd2,.68*a]);
+      thread(glow,26,path,v=>a*(.52+.16*sin(PI*v)),0x46e6be,.84*a);
+      thread(shine,26,path,v=>a*(.105+.05*sin(PI*v)),ivory,.96*a);
+      for(let j=0;j<2;j++){
+        const rifling=v=>{
+          const r=(.24+.14*j)*a*(.35+.65*sin(PI*v)),angle=j*PI+16*v-36*t;
+          return add(add(path(v),l,r*cos(angle)),up,r*sin(angle));
+        };
+        thread(shine,36,rifling,.036,j?gold:0xb8fff0,a*.92);
+      }
+      for(let j=0;j<4;j++){
+        const k=t-(.01+.028*j);
+        if(k<0||k>.15)continue;
+        ringStrike(blend(src,end,.12+.22*j),f,k,.15,.54+.06*j,j%2?gold:0x9effdf);
+      }
+      const head=path(1);
+      streak(solid,head,add(head,f,-1.15),.14,0xd6fff0,a);
+      flare(head,1.08,ivory,a,.35);
+      bounce(head,0x7bf5d4,15*a);
+    }
+  }
+  function piercingImpact(e){
+    const p=pos(e,e.y||1.14),f=heading(e),l=side(e),t=e.t;
+    const hot=fade(t,.015,.18),cool=fade(t,.06,.38);
+    ringStrike(p,f,t,.19,1.05,0xa8ffe4);
+    ringStrike(add(p,f,.32),f,max(0,t-.025),.17,.74,gold);
+    bounce(add(p,up,.35),0x7ef5d5,22*hot);
+    flare(add(p,frame.eye,.28),1.22,ivory,hot,.24);
+    for(const sign of [-1,1]){
+      const mark=u=>add(add(p,l,sign*(u-.5)*.92),up,(u-.5)*.92);
+      thread(shine,10,mark,.038,gold,cool*.88);
+    }
+    spray(p,20,t,.38,1.95,1.28,0xb8ffe8,f,.74);
+  }
+
   // The bright head of the rifle beam is clipped to the current swept extent.
   function heavyShot(e){
     const delay=e.launchDelay??e.releaseAt??.15,t=e.t-delay;
@@ -278,7 +324,7 @@ function makeCombatArt(api){
     const burned=ric?e.i===1:![2,3,4].includes(e.i);
     const mode=burned?4:24;
     const groundAlpha=burned?.77:e.i===3?.62:e.i===7?.43:.36;
-    const color=ric?e.i===3?0x99ebff:0xc198ff:e.i===2?0x68ffd0:0xd19c4e;
+    const color=ric?e.i===3?0xffe28a:0xc198ff:e.i===2?0x68ffd0:0xd19c4e;
     decal(floor,p,min(6.74,r*1.14),.37+(e.x%1),burned?ivory:color,a*groundAlpha,mode,e.t,fade(k,.031,.58),8);
   }
 
@@ -702,7 +748,20 @@ function makeCombatArt(api){
       streak(shine,end,start,.025*size,ivory,1-age);
     }
   }
+  // A light shower of seed husks and reflected sky on Lusgate's ripe ears.
+  function shedDew(e,harvest){
+    const k=sat(e.t/e.life),a=fade(k,.31,1),p=pos(e,harvest?1.12:e.y);
+    const r=harvest?.77:.34;
+    for(let j=0;j<(harvest?12:4);j++){
+      const d=radial(j*2.4),lift=(.4+.52*rng(j+3))*k-k*k;
+      const q=add(add(p,d,r*out(k)*(.56+.46*rng(j))),up,lift);
+      if(j%3===0)leaf(q,d,.13*a,6*k+j,a,j);
+      else light(shine,q,.074*a,j%2?ivory:0xa7f1ff,a);
+    }
+    light(glow,p,r*.76,0xffdf8d,.42*fade(k,.05,.53));
+  }
   function contact(e){
+    if(e.kindHit==="dewgrass")return shedDew(e,false);
     const {eye,right,top}=frame;
     const t=e.t,dir=heading(e),l=side(e),i=e.i,slash=i===2||!hero&&(i===5||i===4);
     const melee=e.melee,thrust=melee==="spear";
@@ -854,53 +913,46 @@ function makeCombatArt(api){
     }
   }
 
-  // A staggered palisade driven through the terrain. Rise and sink the whole
-  // stone rather than scaling the metal ornaments or changing its footprint.
+  // Tactical blast ring & crosshair for Knibbs (N03), gilt sword-aura burst for Ric (R02).
   function ward(e){
     if(!hero||!e.radius)return scatter(e);
-    const delay=e.sk?.delay||0,t=e.t-delay,k=t/(e.life-delay),a=fade(k,.58,1),p=pos(e,.18);
-    if(t<0)return;
-    const r=e.radius,c=knibbs?0xffae3a:0x78e6ff,n=knibbs?7:8;
-    const front=min(r,1.52)+max(0,r-1.52)*out(k*1.76);
-    bounce(add(p,up,1.07),c,7.5*a);
-    decal(floor,p,front*1.16,0,c,.66*a,6,t,.093,9);
-    decal(floor,p,2.34,0,knibbs?0x4d2418:0x122344,.8*a,1);
-    for(let j=0;j<n;j++){
-      const angle=(j+.5)*TAU/n+PI/2,d=radial(angle);
-      const u=sat(k*1.16-.127*rng(j));
-      const rise=out(u*4.7)*fade(u,.56,.99);
-      if(rise<.01)continue;
-      const frontmost=max(0,d[0]*frame.eye[0]+d[2]*frame.eye[2]);
-      const size=(knibbs?2.23:2.85)*(.82+.23*rng(j+7))*(1-.32*frontmost);
-      const fly=(knibbs?.116:.217)+.088*rng(j+8);
-      const q=groundAt(add(p,d,1.89+.15*rng(j+7)),.015+size*(rise-1));
-      const yaw=Math.atan2(d[0],d[2])-(knibbs?.94:0)+.19*sin(j*5);
-      const width=knibbs?size*.97:size*1.24;
-      models?.put(knibbs?"earth":"ice",q,width,size,size,yaw,fly,.062*sin(j*5),t+.13*j,a*fade(u,.12,.45));
-      const foot=groundAt(q,.17),cap=add(add(q,d,(fly+(knibbs?.19:0))*size),up,.93*size);
-      decal(mist,foot,.99,0,0x101525,.84*rise,1);
-      light(glow,foot,.89,c,.28*rise);
-      sprite(mist,foot,.81,.47,j-t,knibbs?0xdab481:0xbbeeff,.62*fade(u,.19,.75),11,t+j);
-      if(rise>.68){
-        const tuft=out((rise-.68)*3);
-        streak(shine,cap,add(cap,up,-.31),.054,c,tuft*(.56+.2*sin(t*13+j)));
-        const seam=x=>add(arc(p,1.86,angle+.15,TAU/n-.31)(x),up,tuft*(.67-.14*sin(PI*x)));
-        thread(shine,10,seam,.026,c,.53*tuft);
+    const delay=e.sk?.delay||0,t=e.t-delay,k=t/max(.001,e.life-delay),a=fade(k,.54,1),p=pos(e,.18);
+    if(t<0||a<=.005)return;
+    const r=e.radius,c=knibbs?0xffc14d:0xffe28a;
+    const front=r*(.24+.76*out(k*1.85));
+    bounce(add(p,up,1.08),c,9.5*a);
+    decal(floor,p,front*1.08,0,c,.64*a,6,t,.09,9);
+    dial(p,front*.92,t*(knibbs?2.2:-2.6),a*.92,knibbs?16:24);
+    ringStrike(add(p,up,.32),up,t,max(.26,e.life-delay),r*.95,c);
+    if(knibbs){
+      // Gunfire shockwave + golden tactical reticle spokes (no earth stone pillars).
+      for(let j=0;j<4;j++){
+        const d=radial(j*PI*.5+t*.45);
+        const inner=groundAt(add(p,d,.95),.24),outer=groundAt(add(p,d,front*.96),.24);
+        streak(solid,inner,outer,.092,0xd98a2b,a*.88);
+        streak(shine,inner,outer,.044,ivory,a);
+        flare(outer,.26,gold,a,j);
       }
-      const dust=groundAt(add(p,d,front),.19);
-      sprite(mist,dust,.54+.38*k,.58,j-t,c,a*.42,11,t+j);
-      streak(shine,dust,add(dust,d,-.51),.058,ivory,a);
+      for(let j=0;j<18;j++){
+        const u=sat((t-.03*rng(j))/(.34+.22*rng(j+9)));
+        if(u<=0||u>=1)continue;
+        const d=radial(j*TAU/18+.18),q=add(groundAt(add(p,d,.8+front*out(u)),.22),up,.45*sin(PI*u));
+        streak(shine,q,add(q,d,-.46),.045,j%2?gold:ivory,1-u);
+      }
+    }else{
+      // Gilt swordsman aura slashes + rising golden spirit ribbons (no ice blocks).
+      for(let j=0;j<6;j++){
+        const baseAngle=j*TAU/6+t*3.8;
+        const slash=u=>{
+          const th=baseAngle+u*1.45,rad=front*(.38+.62*sin(PI*.5*u));
+          return add(groundAt(add(p,radial(th),rad),.22),up,.18+.72*sin(PI*u));
+        };
+        strip(mist,18,7,t+j,u=>[slash(u),add(slash(u),up,.34),0xffbe42,.58*a*sin(PI*u)]);
+        thread(glow,18,slash,u=>.22*sin(PI*u),0xffb833,.72*a);
+        thread(shine,18,slash,u=>.062*sin(PI*u),ivory,.95*a);
+      }
     }
-    if(knibbs)for(let j=0;j<21;j++){
-      const flight=(t-.06*rng(j+16))/(.31+.37*rng(j+27));
-      if(flight<=0||flight>=1)continue;
-      const d=radial(j*2.4),a=fade(flight,.63,.99);
-      const q=add(groundAt(add(p,d,1.53+out(flight)*(.52+1.67*rng(j+3)))),up,sin(flight*PI)*(.84+1.49*rng(j+7)));
-      const w=.077+.131*rng(j+5);
-      sprite(solid,q,w,w*.81,j+flight*7,0xae6b42,a,26,flight,.91);
-      streak(shine,q,add(q,d,-w*2),.033,gold,.7*a);
-    }
-    spray(p,26,t,max(.4,e.life-delay),r*.9,2.1,c);
+    spray(p,28,t,max(.38,e.life-delay),r*.92,1.85,c);
   }
 
   // A rotating reflected brass dial, with its perspective anchored to the floor.
@@ -931,30 +983,33 @@ function makeCombatArt(api){
     const p=pos(e,.19),q=add(p,up,.87+.19*cos(t*5.8)),s=2.72*r/4.2*a;
     const yaw=9.6*t+.28*sin(t*6.3),tilt=.17*cos(t*4.2);
     decal(floor,p,r*1.053,0,ivory,.72*a,17,t,1,12);
-    models?.put("wheel",q,2*s,2*s,2*s,yaw,-PI*.5+tilt,0,t,.12+.33*pow(.5+.5*sin(t*11),4));
-    bounce(q,blue,a*8.7);
+    dial(p,r*.94,-t*1.8,a*.75,18);
+    models?.put("wheel",q,2*s,2*s,2*s,yaw,-PI*.5+tilt,0,t,.18+.36*pow(.5+.5*sin(t*11),4));
+    models?.put("chain",q,1.45*s,1.45*s,.72*s,-yaw*.65,-PI*.5-tilt*.8,.42,t,a*.38);
+    bounce(q,gold,a*9.2);
     for(let j=0;j<2;j++){
-      const c=j?0xbf78ff:0x5ee5ff;
+      const c=j?0xb86bff:0xffcf54;
       const path=(u,h=0,move=0)=>{
         const theta=-yaw+j*PI-.11+u*3.84;
         const rad=s*(.855+.66*u+.075*sin(PI*u))+move;
         return add(add(q,radial(theta),rad),up,tilt*rad*sin(theta+yaw)+h+.12*sin(u*PI*3)-.21*u);
       };
       strip(mist,33,7,t+j,u=>[path(u,-.22,-.41),path(u,.41,.39),c,.88*a*fade(u,.52,1)]);
-      thread(glow,38,u=>path(u),u=>.31*(1-u),c,a*.74);
+      thread(glow,38,u=>path(u),u=>.31*(1-u),c,a*.76);
       thread(solid,38,u=>path(u),u=>.129*(1-u),c,a);
-      thread(shine,38,u=>path(u,0,.045),u=>.073*(1-u),ivory,.94*a);
-      thread(shine,38,u=>path(u,.28,.19),u=>.039*sin(PI*u),c,.81*a);
+      thread(shine,38,u=>path(u,0,.045),u=>.073*(1-u),ivory,.95*a);
+      thread(shine,38,u=>path(u,.28,.19),u=>.039*sin(PI*u),j?orchid:gold,.84*a);
       const h=path(.012);
       flare(h,.39,c,a,j+t*5);
       light(glow,h,.88,c,.49*a);
+      charmPaper(path(.42),.34*a,yaw+j*PI,a*.86);
     }
     for(let j=0;j<22;j++){
       const k=(.65*rng(j+1)+t*(.72+.51*rng(j+14)))%1;
       const theta=j*2.41-3.61*t-3.29*k;
       const v=add(add(p,radial(theta),r*(.97-.64*k)),up,.21+k*k*2.03),f=sin(k*PI)*a;
-      streak(shine,v,add(v,radial(theta+PI*.5),.41),.043,j%2?orchid:blue,f);
-      if(j%4===0)flare(v,.21,j%2?purple:blue,f,t);
+      streak(shine,v,add(v,radial(theta+PI*.5),.41),.043,j%2?orchid:gold,f);
+      if(j%4===0)flare(v,.21,j%2?purple:gold,f,t);
     }
   }
   function domain(e){
@@ -1058,35 +1113,75 @@ function makeCombatArt(api){
     const a=fade(k,.2,.89),flash=fade(k,.016,.203),r=e.radius;
     frame.darkness=max(frame.darkness,.72*fade(t,.01,.17));
     column(p,t,1.59,fade(k,.17,.59),true);
-    decal(floor,p,7.41,0,ink,a*.84,1,t,0,11);
-    decal(glow,p,9,0,purple,flash*.39,1,t,0,12);
-    flare(c,2.74,orchid,flash*.63,.04);
-    decal(floor,p,min(r,8.1),0,ivory,a*.61,17,t*3.11,0,12);
+    decal(floor,p,min(8.6,r*.95),0,ink,a*.84,1,t,0,11);
+    decal(glow,p,min(9.5,r*1.08),0,purple,flash*.42,1,t,0,12);
+    flare(c,2.85,orchid,flash*.68,.04);
+    decal(floor,p,min(r,8.6),0,ivory,a*.65,17,t*3.11,0,12);
+    dial(p,min(r,8.5)*(1-.18*k),t*2.4,a*.78,24);
     for(let j=0;j<3;j++){
       const u=sat(k*1.81-j*.158);
       if(!u||u===1)continue;
       const d=r*(.02+.98*out(u)),power=fade(u,.42,1);
       const at=v=>groundAt(add(p,radial(v*TAU),d),.47+j*.12);
-      thread(shine,78,at,.056,j?orchid:ivory,.69*power);
-      decal(glow,p,d*1.21,0,j?purple:cyan,.35*power,6,t,.026,16);
+      thread(shine,78,at,.058,j===1?gold:j?orchid:ivory,.74*power);
+      decal(glow,p,d*1.21,0,j===1?gold:purple,.36*power,6,t,.026,16);
     }
-    for(let j=0;j<13;j++){
+    for(let j=0;j<14;j++){
       const u=sat(k*(1.18+.41*rng(j+5)));
       if(u===1)continue;
-      const d=unit(add(radial(j*2.4),up,rng(j+15)-.32)),D=min(r,10)*(.49+.57*rng(j+11));
-      const q=add(add(c,d,D*out(u)),up,-3.8*u*u);
-      const color=[purple,blue,orchid,gold][j%4];
-      const f=fade(u,.29,1),size=(.74+1.09*rng(j))*f;
-      models?.put("ice",q,size,size,size,Math.atan2(d[0],d[2]),1.14+u*3.18,j*1.37+u*1.12,t+j,.34*f);
-      streak(shine,q,add(q,d,-1.54*f),.094,color,.81*f);
+      const d=unit(add(radial(j*2.4),up,rng(j+15)-.28)),D=min(r,10)*(.49+.57*rng(j+11));
+      const q=add(add(c,d,D*out(u)),up,-3.4*u*u);
+      const color=[purple,gold,orchid,0xffd875][j%4];
+      const f=fade(u,.29,1),size=(.58+.85*rng(j))*f;
+      shard(q,d,size*1.12,size*.18,color,.86*f);
+      streak(shine,q,add(q,d,-1.54*f),.094,color,.85*f);
     }
-    spray(c,44,t,e.life*.91,6.41,3.39,orchid);
+    spray(c,44,t,e.life*.91,6.41,3.39,gold);
+  }
+
+  // N05: Heavy expedition grappling anchor spike & taut steel cable pulses.
+  function grappleAnchor(e){
+    const t=e.t,c=pos(e,.2),k=t/e.life;
+    const a=out(t/.16)*fade(k,.84,1),r=e.radius;
+    if(a<=.006)return;
+    // Initial shot of the grappling anchor from caster into the centre.
+    if(t<.18&&Number.isFinite(e.launchX+e.launchZ)){
+      const from=groundAt([e.launchX,0,e.launchZ],1.38),u=sat(t/.12),fly=fade(t,.11,.18);
+      const head=blend(from,add(c,up,.42),u);
+      streak(solid,from,head,.11,0xd8e2ec,fly);
+      streak(shine,from,head,.052,ivory,fly);
+      flare(head,.58,gold,fly,t*9);
+    }
+    decal(floor,c,r*1.02,0,0xffcf78,.54*a,6,t,.08,9);
+    dial(c,r*.96,t*.9,a*.82,18);
+    // Central steel anchor spike driven into the ground.
+    const hub=add(c,up,.78+.06*sin(t*14));
+    shard(c,up,1.18*a,.22*a,0xcfdbe6,.95*a);
+    shard(add(c,up,.45),up,.76*a,.14*a,gold,.9*a);
+    light(glow,hub,1.35,gold,.56*a);
+    bounce(hub,0xffbd4a,7.8*a);
+    // Six taut steel grappling cables reeling targets toward the anchor hub.
+    const pulse=(t*2.5)%1,waveR=r*(1-.82*out(pulse));
+    thread(shine,48,u=>groundAt(add(c,radial(TAU*u),waveR),.24),.042,0xd8ecff,a*(1-pulse)*.85);
+    for(let j=0;j<6;j++){
+      const angle=j*TAU/6+.18*sin(t*4+j),d=radial(angle);
+      const stake=groundAt(add(c,d,r*.94),.22);
+      const cable=u=>add(blend(hub,stake,u),up,-.14*sin(PI*u)+.025*sin(t*34+u*12));
+      thread(solid,16,cable,.064,0x6e7f91,.92*a);
+      thread(shine,16,cable,.028,0xeaf4ff,.94*a);
+      const barb=add(stake,d,-.32);
+      shard(stake,mul(d,-1),.42*a,.095*a,gold,.9*a);
+      const sparkPos=cable(1-((t*2.2+j*.17)%1));
+      flare(sparkPos,.24,gold,a*.85,t*8+j);
+    }
+    if((t%.4)<.16)spray(c,12,t%.4,.24,r*.75,.95,gold);
   }
 
   // S04. Inward current under the feet, an empty eye and three separated
   // spirals. Screen-facing edges do not rotate with the camera.
   function vortex(e){
     if(ric)return domain(e);
+    if(knibbs)return grappleAnchor(e);
     const t=e.t,c=pos(e,.22),k=t/e.life;
     const a=out(t/.23)*fade(k,.82,1),r=e.radius*(.77+.23*a);
     decal(floor,c,r*1.05,0,0xffffff,.82*a,knibbs?16:12,t,0,10);
@@ -1159,62 +1254,72 @@ function makeCombatArt(api){
     }
     bounce(ray(0,r*out(k),1.68),0xff5514,34*(1-k));
   }
-  // One upward beacon, six independently timed orbital strikes. Position is
-  // the impact centre even for the first cue, so source it from the muzzle.
+  // N07 Origin Bullet: flat-fired black-gold singularity slug -> stasis field collapse -> core implosion.
   function bombard(e){
-    const d=e.t-e.delay;
-    if(!e.index){
-      const age=e.t-min(e.releaseAt??.12,(e.sk?.delay||.34)*.45);
-      if(age>=0&&age<.21){
-        const start=e.origin||e.origins?.[0]||e.hand||pos(frame.player||e,2.45);
-        const a=fade(age,.03,.21),h=.49+age*96;
-        muzzle(start,up,age,0xff9227,1.11);
-        const ray=u=>add(start,up,h*u);
-        thread(glow,6,ray,.23,0xff6022,a*.82);
-        thread(shine,6,ray,u=>.036+.076*u,ivory,a);
-        flare(ray(1),.58,gold,a,.85);
+    const hitAt=e.sk?.delay||.22,span=max(.08,e.life-hitAt),t=e.t;
+    const dest=pos(e,.22),r=e.radius||4.8;
+    const src=e.origin||e.origins?.[0]||e.hand||(Number.isFinite(e.launchX+e.launchZ)?groundAt([e.launchX,0,e.launchZ],1.54):add(dest,heading(e),-8));
+    const dir=unit(sub(dest,src)),n=unit(cross(dir,frame.eye));
+    if(t<hitAt+.08){
+      const u=sat(t/max(.001,hitAt)),a=fade(t,hitAt-.01,hitAt+.08),head=blend(src,add(dest,up,.38),u);
+      muzzle(src,dir,t,0xffcf68,1.72);
+      const wake=f=>blend(src,head,sat(1-f*.38));
+      thread(solid,20,wake,f=>.24*(1-f),0x23142e,.95*a);
+      thread(glow,20,wake,f=>.62*(1-f),0xff9b2f,.78*a);
+      thread(shine,20,wake,f=>.12*(1-f),ivory,a);
+      for(const sign of [-1,1]){
+        const helix=f=>{
+          const th=f*10-t*32+sign*PI*.5;
+          return add(add(wake(f),n,.32*(1-f)*cos(th)),up,.32*(1-f)*sin(th));
+        };
+        thread(shine,22,helix,f=>.048*(1-f),sign>0?gold:0xd99bff,.92*a);
       }
+      flare(head,1.18,ivory,a,t*12);
+      bounce(head,0xffb84a,16*a);
     }
+    const d=t-hitAt;
     if(d<0)return;
-    const k=sat(d/(e.life-e.delay)),a=out((k-(e.index?0:.32))*4),p=pos(e,.19);
-    if(!a)return;
-    const s=2.03-1.29*out(k);
-    decal(floor,p,s*1.39,0,0xe45317,.77*a,6,d,.14,7);
-    const aim=add(p,up,.39);
-    for(let j=0;j<4;j++){
-      const f=radial(PI*.5*j+.78*k+.14*e.index);
-      streak(shine,add(aim,f,s*1.52),add(aim,f,.57*s),.054,gold,a);
+    const k=sat(d/span),collapse=1-smooth(k),a=out(min(1,d/.06))*fade(k,.88,1);
+    if(a<=.005)return;
+    frame.darkness=max(frame.darkness,.58*sin(PI*k));
+    const curR=r*(.14+.86*collapse);
+    decal(floor,dest,r*1.04,0,0x24132d,.76*a,1,d,0,10);
+    decal(glow,dest,curR*1.12,0,gold,.54*a,6,d,.08,10);
+    dial(dest,curR,-d*4.5,a,24);
+    const core=add(dest,up,.86-.32*k);
+    sprite(solid,core,.88*(.45+.55*collapse),.88*(.45+.55*collapse),d*5,0x190e24,a,18,d*2);
+    flare(core,1.35*(.5+.5*k),ivory,a,d*9);
+    light(glow,core,2.1,0xffae38,.78*a);
+    bounce(core,0xffa62b,14*a);
+    for(let j=0;j<12;j++){
+      const th=j*TAU/12+k*1.6,edgePt=groundAt(add(dest,radial(th),curR),.26);
+      const ray=u=>add(blend(edgePt,core,u),up,.38*sin(PI*u)*collapse);
+      thread(solid,12,ray,u=>.095*sin(PI*u),0x2d163b,.88*a);
+      thread(shine,12,ray,u=>.042*sin(PI*u),j%2?gold:ivory,.92*a);
     }
-    const line=u=>add(p,up,12*u);
-    thread(shine,8,line,.04,gold,.59*a);
-    const last=sat((k-.71)/.29);
-    if(!last)return;
-    const q=add(p,up,9.8*(1-last*last));
-    column(q,d,.57,out(last*2.3));
-    flare(q,1.18,gold,last,.33);
-    light(glow,p,1.83,0xff5007,.77*last);
   }
   function impactColumn(e){
-    const t=e.t,k=t/e.life,p=pos(e,.19);
-    const a=fade(k,.12,.51),s=e.radius||2.6;
-    column(p,t,.79,a);
-    flare(add(p,up,.33),1.69,gold,a,.06);
-    const center=groundAt([e.centerX,0,e.centerZ],.19);
-    decal(mist,center,e.extent*1.19,.07,0xffb352,.57*fade(t,.052,.24),6,t,.11,9);
-    decal(shine,p,s*1.52*out(k*2.31),0,0xffaa38,fade(k,.21,.67),6,t,.093,8);
-    ringStrike(p,up,t,.314,s,gold);
-    for(let j=0;j<11;j++){
-      const f=radial(2.4*j),u=sat(k*(1.07+.46*rng(j+5)));
-      const q=add(add(p,f,s*(.42+.71*rng(j))*out(u)),up,.38+sin(PI*u)*(.76+1.94*rng(j+12)));
-      const w=(.45+.54*rng(j+8))*(.47+.53*out(u*5)),intensity=fade(u,.36,1);
-      if(j%2===0){
-        sprite(solid,q,w*.29,w*.25,j+u*6,ivory,intensity,13,u,0);
-        streak(shine,q,add(q,f,-w*.9),.061,0xffb221,intensity);
-      }
-      const root=add(add(p,f,s*.43*out(u*3)),up,.23+sin(PI*u)*.61);
-      sprite(mist,root,w*.91,w*1.25,j+u*.45,ivory,intensity,3,u,-.074);
+    const t=e.t,k=sat(t/e.life),p=pos(e,.22),core=add(p,up,.72);
+    const a=fade(k,.14,.86),flash=fade(k,.01,.24),s=e.radius||4.8;
+    frame.darkness=max(frame.darkness,.64*flash);
+    decal(floor,p,s*1.08,0,ivory,.74*fade(k,.35,1),4,t,a,9);
+    decal(shine,p,s*1.28*out(k*2.2),0,0xffbd45,a,6,t,.09,10);
+    dial(p,s*out(k*1.9),t*2.8,fade(k,.22,.78),24);
+    ringStrike(core,up,t,.36,s*1.02,gold);
+    ringStrike(add(core,up,.28),up,max(0,t-.04),.34,s*.78,ivory);
+    flare(core,3.2,ivory,flash,.12);
+    light(glow,core,s*1.65,0xff9424,.88*a);
+    bounce(core,0xff8c1a,42*a);
+    for(let j=0;j<16;j++){
+      const u=sat(k*(1.12+.36*rng(j+4)));
+      if(u>=1)continue;
+      const d=unit(add(radial(j*TAU/16+.21),up,.18+.55*rng(j+9)));
+      const q=add(core,d,s*(.25+.88*out(u)));
+      const col=j%3===0?0xd896ff:j%2?gold:ivory;
+      shard(q,d,.64*(1-u),.12*(1-u),col,.88*fade(u,.3,1));
+      streak(shine,q,add(q,d,-1.1*(1-u)),.068,col,fade(u,.25,1));
     }
-    spray(p,25,t,e.life*.92,s*1.19,2.37,0xffab22);
+    spray(p,46,t,e.life*.88,s*1.24,2.45,gold);
   }
   function meteor(e){
     if(knibbs)return bombard(e);
@@ -1331,6 +1436,7 @@ function makeCombatArt(api){
   }
 
   function scatter(e){
+    if(e.kind==="release"&&e.kindHit==="dewgrass")return shedDew(e,true);
     if(e.kind==="ring"&&(e.color==="#ff8362"||e.color==="#ff8d48"))return groundStrike(e);
     const t=e.t,k=t/e.life,c=RGB(e.color||(e.barrier?"#7af1ff":"#ff4e23")),r=e.radius||1.6;
     const ward=e.kind==="ward",breaking=e.kind==="break",release=e.kind==="release";
@@ -1777,9 +1883,9 @@ function makeCombatArt(api){
 
   function enemyHit(e){
     const k=e.t/e.life,guard=e.barrier;
-    const amber=guard&&knibbs;
-    const edge=amber?0xffb136:guard?0x65dfff:0xff542d;
-    const core=amber?0xffecad:guard?0xc0ffff:0xffcc76;
+    const amber=guard&&(knibbs||ric);
+    const edge=amber?0xffc84a:guard?0x65dfff:0xff542d;
+    const core=amber?0xfff3be:guard?0xc0ffff:0xffcc76;
     const p=add(pos(e,1.11),frame.eye,.57);
     const f=out(k*1.58),a=fade(k,.13,.82);
     const r=(guard?1.08:.78)*(.22+f);
@@ -1830,13 +1936,16 @@ function makeCombatArt(api){
   function barrier(s){
     const p=s.player;
     if(!(p?.barrierTime>0))return;
-    const a=sat(p.barrierTime*3.18),t=s.time,c=ric?cyan:gold,at=pos(p,.06);
+    const a=sat(p.barrierTime*3.18),t=s.time,c=ric?0xffe28a:gold,at=pos(p,.06);
     const blade=p.barrierBlade;
     if(ric&&blade?.base&&blade.tip){
       const edge=u=>blend(blade.base,blade.tip,u);
-      thread(glow,11,edge,.17,blue,.56*a);
-      thread(shine,11,edge,.049,cyan,.81*a);
-      flare(edge(.84+.16*sin(6*t)),.24,cyan,.69*a,t);
+      thread(glow,11,edge,.17,0xffbd38,.62*a);
+      thread(shine,11,edge,.052,ivory,.88*a);
+      flare(edge(.84+.16*sin(6*t)),.26,0xffe28a,.76*a,t);
+    }
+    if(knibbs){
+      dial(at,1.18,t*1.6,a*.72,12);
     }
     for(let j=0;j<(ric?9:5);j++){
       const k=(rng(j)+t*(.77+.41*rng(j+3)))%1;
@@ -1861,11 +1970,11 @@ function makeCombatArt(api){
       const centre=blend(at,groundAt([cue.X,0,cue.Z],1.24),f);
       const w=.18+.83*out(k)+3.37*f*f;
       models?.put("wheel",centre,w,w,w,t*16,-.42-1.1*f,0,t,.47);
-      if(f>0)thread(shine,14,u=>blend(at,centre,u),u=>.128*u,purple,.69*fade(f,.56,1));
+      if(f>0)thread(shine,14,u=>blend(at,centre,u),u=>.128*u,gold,.69*fade(f,.56,1));
     }
     if(!tip)return;
     gatherAt(tip,dir,k,c,!ric&&i===6?1.73:.94);
-    if(i===2||ric&&i===3){
+    if(ric&&i===3){
       const trail=cue.trace||g.trace;
       if(!trail||trail.length<2||!last?.tip||!last.base)return;
       const f=out(t*14)*fade(t,release+.052,release+.19);
@@ -1894,9 +2003,14 @@ function makeCombatArt(api){
     else if(hero){handLight(s);barrier(s);}
     for(const m of s.mobs||[]){
       if(s.shots?.length&&m.site.ranged)sources.set(m.site.id,m.site);
-      if(m.site.skin)guildCast(m,t);
+      if(m.site.wild)globalThis.drawWildCast(api,m,t);
+      else if(m.site.skin)guildCast(m,t);
       else enemyCast(m,t);
       if(ric&&m.rooted>0&&!m.dead)bind(m,t);
+      if(knibbs&&m.weakMarkUntil>t&&!m.dead&&!m.site.resource){
+        const mr=min(1.5,m.site.size||1),mp=pos(m,.18),ma=min(1,(m.weakMarkUntil-t)*2);
+        dial(mp,.88*mr,-t*2.4,ma*.78,8);
+      }
     }
     for(const o of s.shots||[]){
       const d=unit([o.dx,0,o.dz]);
@@ -1935,5 +2049,5 @@ function makeCombatArt(api){
       const f=sat(e.t/e.life);
       enemy(blend(p,q,f),unit(d),"ray",false,e.t,min(1.79,hypot(...d)*f));
     }};
-  return {draw(e){handlers[e.kind]?.(e);},field,intercept:haart?.draw,ric,tint,charm,seal,compression,heavyShot,heavyImpact};
+  return {draw(e){handlers[e.kind]?.(e);},field,intercept:haart?.draw,ric,tint,charm,seal,compression,piercingRound,piercingImpact,heavyShot,heavyImpact};
 }

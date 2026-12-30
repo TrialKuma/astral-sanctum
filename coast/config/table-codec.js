@@ -2,9 +2,9 @@
 // Shared by the offline game and the Node compiler. CSV is the source of truth.
 function makeCoastTables(){
   const keys=["skills","weapons","formulas","monsters"],heroes={knibbs:"N",ric:"R",haart:"H"};
-  const palettes={knibbs:["fire","wind","earth"],ric:["dark","ice","fire"],haart:["dark","earth","wind"]};
+  const palettes={knibbs:["fire","wind","earth"],ric:["dark","light","fire"],haart:["dark","light","wind"]};
   const names={skills:"技能",weapons:"武器",formulas:"公式",monsters:"怪物"};
-  const fixedSkills=["N01","N02","N03","N04","N05","N06","N07","R01","R02","R03","R04","R05","R06","H01","H02","H03","H04"];
+  const fixedSkills=["N01","N02","N03","N04","N05","N06","N07","R01","R02","R03","R04","R05","R06","H01","H02","H03","H04","H05","H06"];
   const skillScale=[100,110,120,130,150,170,190,220,260,300];
   const fixedWeapons={NW1:["knibbs","wand"],RW1:["ric","blade"],HW1:["haart","wand"]};
   const extras=["return","exploit","weakBreak","sunder","quick"];
@@ -32,7 +32,7 @@ function makeCoastTables(){
     col("brokenBonus","击溃追伤(%)",num(0,10000)),
     ...[1,2,3].flatMap(i=>[col("effect"+i,"觉醒"+i+"效果",pick(...extras)),col("value"+i,"觉醒"+i+"参数",num(0,1000)),
       col("level"+i,"觉醒"+i+"解锁等级",int(1,99)),col("casts"+i,"觉醒"+i+"施放次数",int(1,99999))]),
-    col("passive","常驻珠子被动",pick("none",...passives)),col("color","被动颜色",pick("none","fire","wind","earth","ice","dark")),
+    col("passive","常驻珠子被动",pick("none",...passives)),col("color","被动颜色",pick("none","fire","wind","earth","ice","dark","light")),
     col("amount","被动参数",num(0,1000)),
     col("bonus","首槽附带效果",pick("none","starter","burst")),col("bonusCount","附带珠数",int(0,10)),detail
   ];
@@ -232,7 +232,7 @@ function makeCoastTables(){
   // Older exports used multiple affinity tags. Keep the designated damage
   // element if present, otherwise respect the first valid tag of a custom card.
   function legacyElement(id,choices){
-    const preferred={N05:"earth",R05:"ice"}[id];
+    const preferred={N05:"earth",R05:"light"}[id];
     return preferred&&choices.includes(preferred)?preferred:choices[0];
   }
   function read(kind,source,previous){
@@ -381,7 +381,7 @@ function makeCoastTables(){
   function catalogue(sites){
     const groups={};
     for(const s of sites){
-      if(s.resource)continue;
+      if(s.resource||s.wild)continue;
       const group=groups[s.home]??={};
       group[s.monsterId||s.id]=(s.special?1:0)|(s.elite||s.isBoss||s.leader?2:0);
     }
@@ -451,7 +451,7 @@ function makeCoastTables(){
     if(r.status!=="slow"&&r.status!=="root")delete result.slowSpeed;
     for(const k of ["radius","angle","speed","width","duration","pull","haste","push","brokenBonus","critChanceBonus"])if(!result[k])delete result[k];
     const tint={fire:"#ff8a3d",ice:"#84e5ff",wind:"#76efbf",earth:"#fbc167",dark:"#b88aff",light:"#ffe28a"};
-    result.tint=({N04:"#ffb340",N05:"#edb965",N06:"#ff804c",N07:"#ffc284",R03:"#ff753e",R04:"#da97ff",R05:"#99bcff",R06:"#af77ff"})[r.id]||tint[result.elements[0]];
+    result.tint=({N02:"#a6f4dc",N03:"#f6c667",N04:"#ffb340",N05:"#d9b477",N06:"#ff804c",N07:"#ffd07a",R02:"#ffe28a",R03:"#ff753e",R04:"#da97ff",R05:"#f5cf7b",R06:"#af77ff",H02:"#ffe596",H03:"#f2c96b",H04:"#7ef2cf",H05:"#f7d488",H06:"#d194ff"})[r.id]||tint[result.elements[0]];
     return result;
   }
   function weapon(r,f){

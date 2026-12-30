@@ -121,6 +121,7 @@ function createCoastSession({ordinaryGame,clearInput,changeGame,renderMap,select
     gmUI.open(initialProfile,fresh?{startTab:"profile",resetTarget:true}:undefined);
   }
   function resumeTrial(){
+    if(gmUI.applyPending?.()===false)return false;
     gmUI.close();
     setMode(false);
     redraw();

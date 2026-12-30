@@ -1,0 +1,20 @@
+#chooser,#lift{display:grid;grid-template-columns:1fr;gap:5px;overflow:auto;touch-action:pan-y}
+#chooser button,#lift button{border-color:transparent;text-align:left;background:#ffffff0a;box-shadow:none}
+#chooser button:hover,#lift button:hover{background:#1a505c}
+#chooser button:disabled,#lift button:disabled{color:var(--accent);border-color:var(--accent);background:#25434c}
+#lift{right:50%;top:50%;transform:translate(50%,-50%);border-color:#8ae7e3;width:286px}
+#lift h2{margin:6px 4px 12px;color:#c3fffb}
+#flash{position:fixed;inset:0;background:radial-gradient(ellipse at center,#c2ffff05 7%,#56e9ffee 80%);pointer-events:none;opacity:0}
+header{border-left-color:var(--accent);border-radius:4px}
+header svg{color:var(--accent)}#tip{border:0;border-left:2px solid var(--accent);border-right:2px solid var(--accent)}
+@media(max-width:620px){header{max-width:55%}#location{font-size:10px}header svg{display:none}nav{top:66px;left:9px;right:auto}section{top:112px;max-height:calc(100% - 135px)}}
+
+#notes{left:24px;top:auto;right:auto;bottom:29px;width:min(355px,90vw);padding:19px 22px;border-color:#72c6c988;background:linear-gradient(116deg,#0a1d2bee,#112730eb);border-left:3px solid var(--accent);touch-action:pan-y}
+#notes h2{font-size:25px;line-height:1.4;letter-spacing:.1em;color:#ffdfa2;padding-top:6px}
+#notes small{color:#8fe3d6;font-size:11px;letter-spacing:.13em}
+#notes p{font-size:14px;line-height:1.7;letter-spacing:.025em;margin:6px 0 14px}
+#notes footer{display:flex;gap:8px}#notes button{min-height:30px;padding:5px 13px}#notes button:nth-child(2){border-color:#8fe3d6;color:#bffcef}#notes button:last-child{margin-left:auto}
+@media(max-width:780px){nav{top:78px;left:12px;right:12px;gap:4px}nav button{padding:6px 9px;font-size:12px}nav kbd{display:none}#notes{left:12px;bottom:15px;max-height:calc(100% - 148px)}#notes p{font-size:12px}#notes h2{font-size:18px}}
+#notes .measure{display:flex;align-items:center;justify-content:space-between;padding:10px 0;margin:7px 0 14px;border-block:1px solid #f4d69e36}
+#notes .measure button{background:#124851;color:#b9fff6;border-color:#9ad8cf}#notes output{font-size:14px;color:#fed58e;font-variant-numeric:tabular-nums}
+@media(pointer:coarse){#hud:has(#notes:not([hidden])) #stick,#hud:has(#notes:not([hidden])) #eye{display:none}}

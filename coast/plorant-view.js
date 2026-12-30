@@ -1,9 +1,63 @@
 "use strict";
 
+// Only the non-interactive crystals outside the old pavement can obstruct a
+// new slope. Allow for the camera behind a traveller at the foot of a spire.
+function plorantOverhang(r,a,slopes){
+  if(!slopes||a.kind!=="cluster"&&a.kind!=="pillar"||r.contains(a.x,a.z))return false;
+  const X=r.x+a.x,Z=r.z+a.z,reach=Math.hypot(a.w,a.d)*.5+Math.min(10,a.h*.37);
+  if(!slopes.near(X,Z,reach))return false;
+  for(let i=-reach;i<=reach;i+=2)for(let j=-reach;j<=reach;j+=2)
+    if(i*i+j*j<reach*reach&&slopes.probe(X+i,Z+j,true))return true;
+  return false;
+}
+
+// Seat displaced outer crystals on the submerged lip. Preserve the scan's
+// proportions and leave room for the camera outside each walking surface.
+function plorantShoreLots(r,slopes){
+  if(!slopes)return r.lots;
+  const lots=[],spurs=[],{hypot,min,ceil}=Math;
+  for(const a of r.lots){
+    if(!plorantOverhang(r,a,slopes)){lots.push(a);continue;}
+    if(!coastalRim(slopes,r.id,r.x,r.z,a.x,a.z,r.rx,r.rz))continue;
+    const distance=hypot(a.x,a.z),dx=a.x/distance,dz=a.z/distance;
+    const rim=.993/hypot(dx/r.rx,dz/r.rz);
+    let last=0;
+    for(let d=rim+1;d<=rim+240;d++){
+      const hit=slopes.at(r.x+dx*d,r.z+dz*d);
+      if(hit?.b.coast&&hit.b.to===r.id)last=d;
+      else if(last||d>rim+5)break;
+    }
+    if(last<rim+14)continue;
+    // Favour spurs over the coves between them. Small groups should
+    // frame the beach without recreating the old ring of pillars.
+    const spur=Math.sin(.039*dx*last+.014*dz*last)+.62*Math.cos(.057*dz*last-.03*dx*last);
+    if(spur<-.04)continue;
+    size:for(const span of [8.4,5.6]){
+      const scale=min(.72,span/a.w),w=a.w*scale,h=a.h*scale,depth=a.d*scale;
+      const radius=hypot(w,depth)*.5+1.6;
+      const x=dx*(last+radius+1.5),z=dz*(last+radius+1.5),X=r.x+x,Z=r.z+z;
+      const soil=slopes.probe(X,Z,true);
+      if(soil?.b||spurs.some(o=>hypot(o.x-x,o.z-z)<radius+o.radius+5))continue;
+      // Concave inlets and smaller islands can wrap around the base.
+      const reach=ceil(radius);
+      for(let i=-reach;i<=reach;i++)for(let j=-reach;j<=reach;j++){
+        if(i*i+j*j>radius*radius)continue;
+        if(slopes.probe(X+i,Z+j)||Coast.land(X+i,Z+j)||Coast.deck(X+i,Z+j))continue size;
+      }
+      spurs.push({x,z,radius});
+      // A narrow cut has just one wet vertex at -2.4 m. Carry that
+      // submerged footing out to the stem in the water beyond the cut.
+      lots.push({...a,x,z,w,d:depth,h,y:min(-2.4,soil?.y??-2.4)-.42});
+      break;
+    }
+  }
+  return lots;
+}
+
 // Encode which straight run and which doorstep own each patch of ground.
 // IDs are fetched without filtering. The shader measures the actual kerb
 // in metres, so a low-res survey never turns into a staircase at eye level.
-function makePlorantPaving(r,unit){
+function makePlorantPaving(r,unit,lots=r.lots){
   const {min,max,ceil,abs,hypot,sin,cos}=Math;
   const w=480*unit,h=420*unit,mask=new Uint8Array(w*h*4),near=new Uint16Array(w*h);
   const axes=new Float32Array(256*2*4);
@@ -36,7 +90,7 @@ function makePlorantPaving(r,unit){
     });
   }
   near.fill(65535);
-  for(const a of r.lots){
+  for(const a of lots){
     if(a.kind==="house"){
       if(++house>255)throw Error("Too many frontages in Plorant");
       const c=cos(a.yaw),s=sin(a.yaw),x=a.w*.5,z=a.d*.5;
@@ -58,6 +112,172 @@ function makePlorantPaving(r,unit){
   return {mask,axes,w,h};
 }
 
+// The large haze sprites rise from the survey rather than a flat datum.
+// One small height map keeps their bases above the road as it crests the
+// river bank and descends to the shops, even looking uphill from the bend.
+function plorantAirFloor(T,r,chart){
+  const dx=r.rx+108,dz=r.rz+108,step=6;
+  const gate=chart?.bridges.find(b=>b.to===r.id);
+  const w=Math.ceil(dx*2/step)+1,h=Math.ceil(dz*2/step)+1;
+  const pixels=new Uint8Array(w*h);
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const x=i*step-dx,z=j*step-dz;
+    let y=r.height(x,z);
+    if(chart&&!r.contains(x,z)){
+      const X=x+r.x,Z=z+r.z;
+      const a=chart.uplands?.probe(X,Z);
+      if(a?.b.to===r.id)y=a.y;
+      if(gate&&X>=gate.lowX&&X<=gate.highX&&Z>=gate.lowZ&&Z<=gate.highZ){
+        const p=chart.deck(X,Z);
+        if(p?.b===gate)y=chart.bankHeight(gate,p.t,X,Z,p.d);
+      }
+    }
+    pixels[i+j*w]=Math.max(0,Math.min(255,Math.round((y+8)*5)));
+  }
+  const field=new T.DataTexture(pixels,w,h,T.RedFormat);
+  field.magFilter=field.minFilter=T.LinearFilter;field.needsUpdate=true;
+  return {field,uv:new T.Vector4(1/(w*step),1/(h*step),(dx/step+.5)/w,(dz/step+.5)/h)};
+}
+
+// One outdoor clock for the original flowering trees and luminous spores.
+// Spores keep their last position during a lull, even if the next front
+// arrives from the opposite side of the terraces.
+function plorantWind(T,wind){
+  const time={value:0},eye={value:new T.Vector2()},drift={value:new T.Vector4(0,0,0,0)};
+  const lift={value:0},sample={};
+  let last;
+  function update(t,x,z,exposed){
+    time.value=exposed?t:0;
+    eye.value.set(x,z);
+    const dt=t-last;
+    last=exposed?t:undefined;
+    if(!wind?.air||!exposed||!(dt>0&&dt<.35))return;
+    wind.air(x,z,t,exposed,sample);
+    const step=dt*sample.strength;
+    if(!step)return;
+    const d=drift.value,u=step*sample.x,v=step*sample.z;
+    d.set((d.x+2.15*u)%68,(d.y+2.15*v)%68,(d.z+.86*u)%68,(d.w+.86*v)%68);
+    lift.value+=1.9*step;
+  }
+  function crown(shader){
+    wind.bind(shader,time);
+    shader.uniforms.plWindEye=eye;
+    shader.vertexShader=wind.field+"uniform vec2 plWindEye;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      // Both scans are a unit tall. Hold the trunk below the fork and
+      // release the outer limbs before the wood in the centre of the crown.
+      if(luFront.z>0. && position.y>.37){
+        mat4 tree=modelMatrix*instanceMatrix;
+        vec2 foot=tree[3].xz,dist=foot-plWindEye;
+        float nearTree=1.-smoothstep(2304.,6400.,dot(dist,dist));
+        if(nearTree>0.){
+          float leafy=smoothstep(.19,.54,length(position.xz));
+          float flex=smoothstep(.37,.86,position.y)*mix(smoothstep(.50,.71,position.y),1.,leafy);
+          float openAir=.40+.25*smoothstep(73.,162.,length(instanceMatrix[3].xz));
+          float rustle=sin(meadowTime*4.6+dot(foot,vec2(.76,.58))+dot(position,vec3(3.7,4.5,2.4)));
+          float tilt=hillWind(foot).x*openAir*nearTree*flex*(.052+.006*rustle);
+          vec3 shift=vec3(luWindAxis.x,-.5*tilt,luWindAxis.y)*tilt*length(tree[1].xyz);
+          transformed+=vec3(dot(tree[0].xyz,shift)/dot(tree[0].xyz,tree[0].xyz),
+                            dot(tree[1].xyz,shift)/dot(tree[1].xyz,tree[1].xyz),
+                            dot(tree[2].xyz,shift)/dot(tree[2].xyz,tree[2].xyz));
+        }
+      }
+    `);
+  }
+  return {update,drift,lift,crown:wind?.bind?crown:null};
+}
+
+// The upper walks use marble all the way to the old wall. Cut the actual
+// paving around planted trees, keeping the scan's roots and the surveyed
+// walking surface. The roadside stones sit just above a shallow soil bed.
+function plorantBeds(r,lots){
+  const {abs,hypot,min,round}=Math;
+  return lots.filter(a=>a.kind==="jacaranda"&&r.terrace(a.x,a.z)>.5&&r.contains(a.x,a.z)).map(a=>{
+    const {x,z,w,yaw}=a;
+    const margin=min(abs(x-42*round(x/42)),abs(z-42*round(z/42)));
+    const square=margin<2||r.terrace(x,z)>.98&&hypot(x+101,z+83)>27;
+    const radius=min(.249*w+(square?0:.04),margin-.265);
+    return {x,z,radius,square,seed:.37*yaw+(a.variant||0)};
+  });
+}
+
+function plorantTreePits(T,r,beds,x0,z0,step,count,points,area,normals,indices){
+  const {min,max,abs,cos,sin,PI,hypot,floor,ceil,round}=Math;
+  const trees=beds.filter(b=>b.x>x0&&b.x<x0+42&&b.z>z0&&b.z<z0+42);
+  if(!trees.length)return;
+  const attr=new Array(points.length/3*4).fill(0);
+  for(const {x,z,radius:R,square,seed} of trees){
+    const angle=square?round(seed)*PI/2:seed,c0=cos(angle)/(2*R+.1),s0=sin(angle)/(2*R+.1);
+    const reach=R+.25;
+    const left=max(0,floor((x-reach-x0)/step)),right=min(count,ceil((x+reach-x0)/step));
+    const back=max(0,floor((z-reach-z0)/step)),front=min(count,ceil((z+reach-z0)/step));
+    // Keep the surrounding vertex loop shared with the original tiles.
+    const grid=(i,j)=>i+(count+1)*j;
+    const loop=[];
+    for(let i=left;i<right;i++)loop.push(grid(i,back));
+    for(let j=back;j<front;j++)loop.push(grid(right,j));
+    for(let i=right;i>left;i--)loop.push(grid(i,front));
+    for(let j=front;j>back;j--)loop.push(grid(left,j));
+    for(let j=back;j<front;j++)for(let i=left;i<right;i++)indices.fill(-1,(i+j*count)*6,(i+j*count+1)*6);
+    const point=(u,v,h,nx,nz,d,course)=>{
+      const X=x+u,Z=z+v,id=points.length/3;
+      const dx=(r.height(X-.2,Z)-r.height(X+.2,Z))/.4+nx;
+      const dz=(r.height(X,Z-.2)-r.height(X,Z+.2))/.4+nz;
+      const m=1/hypot(dx,1,dz);
+      points.push(X,r.height(X,Z)+h,Z);
+      normals.push(m*dx,m,m*dz);
+      area.push(r.terrace(X,Z),r.depth(X,Z),max(0,min(1,(68-hypot(X,Z+8))/46)));
+      // Edge inset, mortar course and a rotated square of real soil albedo.
+      attr.push(.25-d,course+round(7*seed),.5+c0*u-s0*v,.5+s0*u+c0*v);
+      return id;
+    };
+    const corner=.20,side=R-corner,blocks=round(2*side/.47);
+    const n=square?4*(blocks+5):64;
+    const countStones=round(2*PI*(R+.09)/.48);
+    const center=point(0,0,-.009,0,0,-R,0);
+    let last;
+    // Metres from the soil edge, local height and outward normal slope.
+    for(const [d,h,slope] of [[-.44*R,-.015,0],[-.057,-.043,0],[0,-.049,-.26],
+      [.012,.035,-3.6],[.034,.059,-.34],[.17,.059,.16],[.193,.044,1.25],
+      [.21,-.005,.45],[.25,0,0]]){
+      const ring=[];
+      for(let k=0;k<=n;k++){
+        let u,v,a,b,course;
+        const i=k%n;
+        if(square){
+          const q=blocks+5,j=i%q,turn=floor(i/q)*PI/2,c=round(cos(turn)),s=round(sin(turn));
+          const t=max(0,j-blocks)*PI/10;
+          a=j<=blocks?c:cos(t+turn);b=j<=blocks?s:sin(t+turn);
+          const along=side*(min(1,j/blocks)*2-1);
+          const lip=corner+max(-.057,d),scale=min(1,(R+d)/(R-.057));
+          u=(side*c-along*s+a*lip)*scale;
+          v=(side*s+along*c+b*lip)*scale;
+          course=floor(k/q)*(blocks+1)+min(j,blocks)+max(0,j-blocks)/5;
+        }else{
+          const t=i*2*PI/n;
+          a=cos(t);b=sin(t);u=a*(R+d);v=b*(R+d);course=k*countStones/n;
+        }
+        const id=point(u,v,h,a*slope,b*slope,d,course);
+        if(k){
+          if(last)indices.push(last[k-1],last[k],id,last[k-1],id,id-1);
+          else indices.push(center,id,id-1);
+        }
+        ring.push(id);
+      }
+      last=ring;
+    }
+    last.pop();
+    const at=i=>new T.Vector2(Math.fround(points[3*i]),Math.fround(points[3*i+2]));
+    const merged=loop.concat(last);
+    for(const [a,b,c] of T.ShapeUtils.triangulateShape(loop.map(at),[last.map(at)]))
+      indices.push(merged[a],merged[c],merged[b]);
+  }
+  let end=0;
+  for(const id of indices)if(id>=0)indices[end++]=id;
+  indices.length=end;
+  return attr;
+}
+
 // Coarse and fine tiers read the same survey.
 ((r)=>{
   const {PI,hypot,sin,cos,max,min,abs,sqrt}=Math;
@@ -66,14 +286,21 @@ function makePlorantPaving(r,unit){
   const fade=(a,b,v)=>{const t=sat((v-a)/(b-a));return t*t*(3-2*t);};
   let ground,library,catalogue;
   async function readGround(T,detail){
-    const tier=detail==="full"?"Full":"Light",key="PlorantGround"+tier;
-    if(!globalThis[key]){
-      const src="./coast/assets/plorant/ground-"+tier.toLowerCase()+".js?v=31a";
-      try{await CoastPlatform.browser.assets.script(src,{keep:true});}
-      catch(cause){throw new Error("博洛伦地砖资源未就绪",{cause});}
-    }
+    const tier=detail==="full"?"Full":"Light",key="PlorantGround"+tier,soil="PlorantSoil"+tier;
+    const load=async(name,id,version)=>{
+      if(!globalThis[id]){
+        const src="./coast/assets/plorant/"+name+"-"+tier.toLowerCase()+".js?v="+version;
+        await CoastPlatform.browser.assets.script(src,{keep:true});
+      }
+    };
+    try{
+      const fetchSoil=!globalThis[key]||globalThis[key].marble;
+      await Promise.all([load("ground",key,"31a"),fetchSoil&&load("soil",soil,"1")]);
+    }catch(cause){throw new Error("博洛伦地砖资源未就绪",{cause});}
     const loader=new T.TextureLoader(),maps={};
-    await Promise.all(Object.entries(globalThis[key]).map(async([name,bytes])=>{
+    const surfaces={...globalThis[key]};
+    if(globalThis[soil])surfaces.soil=globalThis[soil];
+    await Promise.all(Object.entries(surfaces).map(async([name,bytes])=>{
       const tex=await loader.loadAsync("data:image/webp;base64,"+bytes);
       tex.colorSpace=T.SRGBColorSpace;
       if(name==="flag"||name==="fan")tex.wrapS=tex.wrapT=T.RepeatWrapping;
@@ -86,6 +313,7 @@ function makePlorantPaving(r,unit){
   r.prepare=async function(T,detail){
     [ground,library,catalogue]=await Promise.all([readGround(T,detail),r.readScans("city",detail),r.readScans("actors",detail)]);
     r.templates=catalogue;
+    r.treeSoil=ground.soil;
     r.crystalLight=detail!=="full";
     // The lamp crown is cast once. Market keepers suspend that same glass
     // housing in garlands and leave the street-lamp post in the foundry.
@@ -104,25 +332,48 @@ function makePlorantPaving(r,unit){
     }
   };
 
-  function lightingPlan(T,full){
-    const {mask,axes,w,h}=makePlorantPaving(r,full?4:3);
+  function lightingPlan(T,full,lots){
+    const {mask,axes,w,h}=makePlorantPaving(r,full?4:3,lots);
     const plan=new T.DataTexture(mask,w,h,T.RGBAFormat);
     plan.magFilter=plan.minFilter=T.LinearFilter;
     const runs=new T.DataTexture(axes,256,2,T.RGBAFormat,T.FloatType);
     plan.needsUpdate=runs.needsUpdate=true;
     return {plan:{value:plan},pl_runs:{value:runs}};
   }
-  function terrain(T,parent,full,clock){
+  // The earth road ends a few metres inside town. Carry its wheel tracks
+  // onto the last surveyed run, letting the flagstones reappear between
+  // the two shop fronts instead of cutting the road off at a straight edge.
+  function approach(){
+    const road=Coast.bridges.find(b=>b.to===r.id&&b.banks);
+    if(!road)return;
+    const sample=CoastArt.collegeTrack(road);
+    if(!sample)return;
+    return (x,z,a,w,y)=>{
+      const lane=sample(x+r.x,z+r.z,y);
+      if(!lane)return w;
+      const weight=w+lane.cover*(1-w);
+      for(let i=0;i<4;i++){
+        const value=i===3?lane.u:lane.tint[i];
+        a[i]+=(value-a[i])*lane.cover/weight;
+      }
+      return weight;
+    };
+  }
+  function terrain(T,parent,full,clock,causeway,lots,beds=plorantBeds(r,lots||r.lots)){
     const mat=new T.MeshStandardMaterial({roughness:.92});
-    const data={uTime:clock,...lightingPlan(T,full)};
+    const uplands=globalThis.GrandeWorld&&Coast.uplands;
+    const verge=uplands&&makeUplandVerge(T,uplands,r,causeway,approach());
+    const data={uTime:clock,...lightingPlan(T,full,lots)};
     for(const [name,texture] of Object.entries(ground))data["pl_"+name]={value:texture};
     mat.onBeforeCompile=s=>{
       Object.assign(s.uniforms,data);
-      s.vertexShader="attribute vec3 area;varying vec3 vArea;varying vec2 vMetre;\n"+s.vertexShader.replace(
-        "#include <begin_vertex>","#include <begin_vertex>\nvMetre=position.xz;vArea=area;");
+      s.vertexShader="attribute vec3 area;attribute vec4 well;varying vec4 vWell;varying vec3 vArea;varying vec2 vMetre;\n"+s.vertexShader.replace(
+        "#include <begin_vertex>","#include <begin_vertex>\nvMetre=position.xz;vArea=area;vWell=well;");
       s.fragmentShader=`
         uniform sampler2D pl_alley, pl_marble, pl_plaza, pl_cavern, pl_court, pl_altar, pl_flag, pl_fan, plan;
         uniform highp sampler2D pl_runs;
+        uniform sampler2D pl_soil;
+        varying vec4 vWell;
         uniform float uTime;
         varying vec3 vArea;
         varying vec2 vMetre;
@@ -198,21 +449,52 @@ function makePlorantPaving(r,unit){
           ground=mix(ground,seal.rgb,seal.a);
           ground=mix(ground,coin.rgb,coin.a*.87);
           ground=mix(ground,ore.rgb*1.22,ore.a);
+          if(vWell.x>.001){
+            float d=.25-vWell.x,run=vWell.y;
+            vec3 earth=texture2D(pl_soil,vWell.zw).rgb*vec3(1.24,1.16,1.23);
+            float root=smoothstep(.045,.35,length(vWell.zw-.5));
+            earth*=(.52+.48*root)*(1.-.44*smoothstep(-.22,-.015,d));
+            float vein=texture2D(pl_flag,rock*.39).r;
+            float change=fract(17.91*sin(floor(run)*7.1));
+            float groove=1.-smoothstep(.01,.043,abs(fract(run+.5)-.5));
+            vec3 cap=mix(ivory*vec3(.72,.68,.7),slabs*vec3(1.19,1.16,1.33),.39);
+            cap*=.77+.17*change+.27*vein;
+            cap*=1.-.56*groove;
+            cap*=.88+.16*smoothstep(.01,.045,d)-.24*smoothstep(.158,.21,d);
+            vec3 cut=mix(earth,cap,smoothstep(-.012,.012,d));
+            ground*=1.-.32*(1.-smoothstep(.199,.249,d));
+            ground=mix(cut,ground,smoothstep(.207,.222,d));
+          }
           diffuseColor.rgb*=ground;
           vec3 wash=mix(vec3(.32,.117,.032),vec3(.009,.142,.235),deep);
           totalEmissiveRadiance+=road.b*wash*(.91+.09*sin(.25*at.x+uTime*1.8));
           totalEmissiveRadiance+=(ore.rgb*ore.a+.27*basalt)*(.18+.11*cos(2.3*uTime))*deep;
         `);
+      verge?.shade(s);
     };
     // Small contiguous patches give hardware frustum rejection on a phone.
-    const count=full?42:29,size=42,step=size/count;
+    const size=42,empty=new Map();
+    const coastal=uplands?.coastBoxes?.some(b=>b.id===r.id);
     for(let bx=-6;bx<6;bx++)for(let bz=-5;bz<5;bz++){
       const x0=bx*size,z0=bz*size;
       if(hypot(max(0,abs(x0+21)-21)/r.rx,max(0,abs(z0+21)-21)/r.rz)>1.15)continue;
+      // Keep only the adjoining outer tiles on the metre grid in both
+      // tiers. The hill and pavement share vertices and triangle diagonals.
+      const outer=(coastal||uplands?.near(x0+21+r.x,z0+21+r.z,23))&&
+        hypot((abs(x0+21)+21)/r.rx,(abs(z0+21)+21)/r.rz)>=.993;
+      const count=full||outer?42:29,step=size/count;
       const points=[],area=[],indices=[],normals=[];
       for(let j=0;j<=count;j++)for(let i=0;i<=count;i++){
         const x=x0+i*step,z=z0+j*step,edge=hypot(x/r.rx,z/r.rz);
-        const y=r.height(x,z)-32*fade(1.011,1.17,edge);
+        let y=r.height(x,z)-32*fade(1.011,1.17,edge);
+        if(outer&&edge>=.993){
+          const d=(edge-.993)*min(r.rx,r.rz);
+          const coast=coastalRim(uplands,r.id,r.x,r.z,x,z,r.rx,r.rz);
+          // Continue the covered bank under the new peninsula, including
+          // the water between its lobes. Preserve the original plateau lip.
+          y-=max(0,y+5)*coast*fade(1,8,d);
+          y=nativeCoastBed(uplands,r.id,r.x+x,r.z+z,d,y);
+        }
         const a=r.height(x-.2,z)-r.height(x+.2,z),b=r.height(x,z-.2)-r.height(x,z+.2),d=1/hypot(a,.4,b);
         points.push(x,y,z);normals.push(a*d,.4*d,b*d);
         area.push(r.terrace(x,z),r.depth(x,z),fade(68,22,hypot(x,z+8)));
@@ -221,10 +503,14 @@ function makePlorantPaving(r,unit){
           indices.push(m-1,n-1,n,m-1,n,m);
         }
       }
+      const wells=plorantTreePits(T,r,beds,x0,z0,step,count,points,area,normals,indices);
       const geo=new T.BufferGeometry();
+      if(!wells&&!empty.has(count))empty.set(count,new T.BufferAttribute(new Uint8Array((count+1)**2*4),4));
+      geo.setAttribute("well",wells?new T.Float32BufferAttribute(wells,4):empty.get(count));
       geo.setAttribute("position",new T.Float32BufferAttribute(points,3));
       geo.setAttribute("normal",new T.Float32BufferAttribute(normals,3));
       geo.setAttribute("area",new T.Float32BufferAttribute(area,3));
+      verge?.paint(geo);
       geo.setIndex(indices);geo.computeBoundingSphere();
       const tile=new T.Mesh(geo,mat);
       tile.receiveShadow=true;tile.name="博洛伦 · 街面";
@@ -233,10 +519,11 @@ function makePlorantPaving(r,unit){
   }
 
 
-  function masonry(T,parent,full,clock,sight){
+  function masonry(T,parent,full,clock,sight,lots,breeze){
     const surfaces=new Map(),accents=[];
+    // Cull accents together with each instance, after the seeded survey.
     const tints=["#ffffff","#ddb4ff","#afffeb","#ffbb9b"];
-    for(const a of r.lots){
+    for(const a of lots){
       if(!surfaces.has(a.kind))surfaces.set(a.kind,[]);
       surfaces.get(a.kind).push(a);
       if(a.kind==="lamp"||a.kind==="lantern"||a.kind==="pillar"||a.kind==="spire"||a.kind==="cluster"&&a.variant&&!a.roofTrim){
@@ -255,9 +542,11 @@ function makePlorantPaving(r,unit){
       material.color.setScalar(1.16);
       const luminous=["lamp","lantern","cluster","pillar","spire","dome","counter"].includes(kind);
       sight?.prepare(material);
-      material.customProgramCacheKey=()=>kind;
+      const crown=kind==="jacaranda"&&breeze.crown;
+      material.customProgramCacheKey=()=>crown?"plorant-tree":kind;
       material.onBeforeCompile=shader=>{
         shader.uniforms.uTime=clock;
+        if(crown)crown(shader);
         // Keep paving and low rails solid. The Y axis stores the height of
         // each scan in this batch, including its in-game scale.
         sight?.shade(shader,{target:true,skip:"if(instanceMatrix[1].y<=1.65)coastEye.z=1.;"});
@@ -276,6 +565,12 @@ function makePlorantPaving(r,unit){
         GrandeMinerals.inlay(T,material,!full,"max(violet,aqua)","plorant-"+kind);
       }
       const solid=new T.InstancedMesh(template.geometry,material,rows.length);
+      if(crown){
+        const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
+        depth.customProgramCacheKey=()=>"plorant-tree-depth";
+        depth.onBeforeCompile=crown;
+        solid.customDepthMaterial=depth;
+      }
       solid.name="博洛伦 · "+kind;
       solid.frustumCulled=false;solid.castShadow=solid.receiveShadow=true;
       solid.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -376,7 +671,8 @@ function makePlorantPaving(r,unit){
   }
 
 
-  function spores(T,parent,full,clock){
+  function spores(T,parent,full,breeze){
+    const floor=plorantAirFloor(T,r,globalThis.GrandeWorld&&Coast);
     const count=full?1360:710,clouds=full?116:78;
     const geo=new T.BufferGeometry(),xyz=new Float32Array(count*3),traits=new Float32Array(count*3);
     let seed=860657;
@@ -391,24 +687,26 @@ function makePlorantPaving(r,unit){
     geo.setAttribute("position",new T.BufferAttribute(xyz,3));
     geo.setAttribute("bias",new T.BufferAttribute(traits,3));
     const mat=new T.ShaderMaterial({
-      uniforms:{uTime:clock,eye:{value:new T.Vector2()},pixelHeight:{value:990},underground:{value:0},weight:{value:1}},
+      uniforms:{uTime:breeze.lift,plDrift:breeze.drift,eye:{value:new T.Vector2()},pixelHeight:{value:990},underground:{value:0},weight:{value:1},
+        fogFloor:{value:floor.field},fogToUv:{value:floor.uv}},
       vertexShader:`
         uniform float pixelHeight,uTime,underground,weight;
+        uniform sampler2D fogFloor;
+        uniform vec4 fogToUv;
         uniform vec2 eye;
+        uniform vec4 plDrift;
         attribute vec3 bias;
         varying vec3 colour;
-        varying vec2 falloff;
+        varying vec4 falloff;
         void main(){
           float cloud=step(1.,bias.x);
           float angle=bias.y;
-          float drift=sin(.22*uTime+angle);
-          vec2 uv=mod(position.xz+vec2(uTime*.59+1.13*drift,1.75*drift)-eye+34.,68.)-34.;
+          vec2 drift=mix(plDrift.xy,plDrift.zw,cloud);
+          vec2 uv=mod(position.xz+drift-eye+34.,68.)-34.;
           vec2 q=eye+uv;
-          float k=smoothstep(36.,111.,q.y-.094*q.x+5.*sin(.033*q.x));
-          float high=smoothstep(12.,65.,-.74*q.x-.68*q.y-14.)*(1.-smoothstep(-43.,28.,q.x))*(1.-smoothstep(-30.,27.,q.y));
-          float ground=17.2+11.8*high-14.5*k;
+          float ground=texture2D(fogFloor,q*fogToUv.xy+fogToUv.zw).r*51.-8.;
           float life=fract(position.y+.051*uTime);
-          float h=mix(.18+6.*life+.28*sin(uTime+angle),.85+position.y*1.94,cloud);
+          float h=mix(.18+6.*life+.28*sin(uTime+angle),1.55+position.y*1.9,cloud);
           vec4 v=modelViewMatrix*vec4(q.x,ground+h,q.y,1.);
           gl_Position=projectionMatrix*v;
           gl_PointSize=clamp(bias.x*pixelHeight*projectionMatrix[1][1]*.5/max(1.,-v.z),1.,380.);
@@ -416,23 +714,29 @@ function makePlorantPaving(r,unit){
           colour=mix(colour,vec3(.61,.34,.86),.67*cloud);
           float strength=mix(.76*min(1.,8.*min(life,1.-life)),.12,cloud);
           strength*=smoothstep(1.3,4.5,length(uv))*(1.-smoothstep(21.,33.,length(uv)));
-          falloff=vec2(strength*weight,cloud);
+          // Fade the lower part before this billboard intersects the
+          // sloping bank. Project its real vertical extent at this pitch.
+          float height=bias.x*modelViewMatrix[1].y;
+          falloff=vec4(strength*weight,cloud,h,height);
         }`,
       fragmentShader:`
         varying vec3 colour;
-        varying vec2 falloff;
+        varying vec4 falloff;
         void main(){
           vec2 point=gl_PointCoord-.5;
           float shape=mix(1.-smoothstep(.0,.25,dot(point,point)),exp(-23.*dot(point,point)),falloff.y);
+          float above=falloff.z-point.y*falloff.w;
+          shape*=mix(1.,smoothstep(.78,2.16,above),falloff.y);
           gl_FragColor=vec4(colour,falloff.x*shape);
         }`,
       transparent:true,depthWrite:false,blending:T.AdditiveBlending
     });
     const field=new T.Points(geo,mat);
+    field.name="博洛伦 · 孢子雾";
     field.frustumCulled=false;field.renderOrder=6;
     parent.add(field);
     return (atlas,w,h,x,z,low)=>{
-      field.visible=!atlas&&w>.05;
+      field.visible=!atlas&&w>.001;
       mat.uniforms.weight.value=w;
       mat.uniforms.pixelHeight.value=h;
       mat.uniforms.eye.value.set(x,z);
@@ -440,13 +744,16 @@ function makePlorantPaving(r,unit){
     };
   }
 
-  r.mount=function({T,scene,sun,hemi,detail,renderer,sight}){
+  r.mount=function({T,scene,sun,hemi,detail,renderer,sight,causeway}){
     const full=detail==="full",clock={value:0},parent=new T.Group();
     parent.name="紫雾魔晶之都 · 博洛伦";
     parent.position.set(r.x,0,r.z);scene.add(parent);
-    terrain(T,parent,full,clock);
-    const {sweep,accents}=masonry(T,parent,full,clock,sight);
-    const lanterns=lights(T,parent,accents,clock),haze=spores(T,parent,full,clock);
+    const lots=plorantShoreLots(r,globalThis.GrandeWorld&&Coast.uplands);
+    const beds=plorantBeds(r,lots);
+    terrain(T,parent,full,clock,causeway,lots,beds);
+    const breeze=plorantWind(T,globalThis.LusgateWind);
+    const {sweep,accents}=masonry(T,parent,full,clock,sight,lots,breeze);
+    const lanterns=lights(T,parent,accents,clock),haze=spores(T,parent,full,breeze);
     const tint=(...codes)=>codes.map(code=>new T.Color(code));
     const [mist,sky,night,fair]=tint("#a588ce","#cbd8e8","#383474","#d4b2bb");
     const [lilac,white,indigo,warm]=tint("#efdaff","#fff2de","#a5caff","#ffe3a9");
@@ -454,11 +761,18 @@ function makePlorantPaving(r,unit){
     // Drape the ward over the same sampled terrain used for movement.
     const vertices=[],wardRadius=r.lampRadius||7.5;
     for(const l of r.lamps){
+      // Break the painted arc at the stone edge. Ward reach remains unchanged.
+      const near=beds.filter(b=>abs(hypot(l.x-b.x,l.z-b.z)-wardRadius)<3.2);
+      const steps=near.length?192:64;
       function edge(i,radius){
-        const angle=i*Math.PI/32,x=l.x+radius*Math.sin(angle),z=l.z+radius*Math.cos(angle);
+        const angle=i*tau/steps,x=l.x+radius*Math.sin(angle),z=l.z+radius*Math.cos(angle);
         return [x,r.height(x,z)+.086,z];
       }
-      for(let i=0;i<64;i++){
+      for(let i=0;i<steps;i++){
+        if(near.length){
+          const angle=(i+.5)*tau/steps,u=l.x+(wardRadius-.06)*sin(angle),v=l.z+(wardRadius-.06)*cos(angle);
+          if(near.some(b=>(b.square?max(abs(u-b.x),abs(v-b.z)):hypot(u-b.x,v-b.z))<b.radius+.29))continue;
+        }
         const a=edge(i,wardRadius),b=edge(i+1,wardRadius),c=edge(i,wardRadius-.12),d=edge(i+1,wardRadius-.12);
         vertices.push(...a,...b,...c,...c,...b,...d);
       }
@@ -497,7 +811,15 @@ function makePlorantPaving(r,unit){
       lanterns(atlas,h);
       const boss=s.mobs.find(m=>m.site.id===r.gate);
       const outbreak=boss?.crystal?.mist&&boss.aggressive?1.53:1;
-      haze(atlas,(1-.93*high-.25*market)*outbreak,h,x,z,low);
+      const quiet=atlas||s.dwelling?.inside||s.reach?.isolated;
+      const exposure=(.40+.25*fade(73,162,hypot(x,z)))*(1-low);
+      breeze.update(t,p.x,p.z,quiet?0:exposure);
+      // A streamed school is already visible from the guild side. Keep
+      // its local spores on this bank and follow the raised approach.
+      const path=globalThis.GrandeWorld&&!quiet&&Coast.uplands?.approach?.(p.x,p.z);
+      const here=path?.b?.to===r.id;
+      const strength=here&&!path.b.coast?fade(.49,.91,path.t):Number(here||r.contains(x,z));
+      haze(quiet,strength*(1-.93*high-.25*market)*outbreak,h,x,z,low);
     }};
   };
 })(globalThis.GrandeRegion);

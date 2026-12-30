@@ -4,7 +4,7 @@ const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const root=path.resolve(__dirname,"../..");
 const scripts=new Map();
 
-function boot({hero="",run="",kit="",storage=new Map(),seed=42}={}){
+function boot({hero="",run="",kit="",storage=new Map(),seed=42,survey=false,wild}={}){
   const math=Object.create(Math);
   math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const params=new URLSearchParams();
@@ -29,13 +29,15 @@ function boot({hero="",run="",kit="",storage=new Map(),seed=42}={}){
     }
   };
   c.window=c;
+  if(wild)c.WildFauna=wild;
   vm.createContext(c);
   const order=[
     "platform","config/tables-data","config/table-codec","world","region-entry",
-    "plorant","north-ebisdo","grande","guild-kit","guild-frontier",
+    "plorant","north-ebisdo","lusgate/lift","lusgate/survey","lusgate/homes","lusgate/tour","lusgate/terrain","lusgate/bridle","lusgate/walk","lusgate/life","lusgate/region",
+    ...wild?["meridian/plan","meridian/court"]:[],"grande","guild-kit","guild-frontier",
     "guild-guide","guild","spells","reaches/sites","reaches/design","reaches/link",
-    "assets/harbor-layout","assets/plorant/homes-layout","assets/north-layout","north-homes","assets/guild-layout","guild-homes",
-    "homes","chart","tuning","model",
+    "assets/harbor-layout","assets/plorant/homes-layout","assets/north-layout","north-homes","assets/guild-layout","guild-hall","guild-homes",
+    "homes",...survey?[]:["assets/uplands","uplands"],...wild?["wild-encounters"]:[],"chart","tuning","model",...wild?["supplies"]:[],
     "progression",...require("./engine.cjs"),"insignia","build","prologue","story-view","table-lab","controllers/session"
   ];
   for(const id of order){

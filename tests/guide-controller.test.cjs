@@ -25,11 +25,12 @@ function encounter(){
   Object.assign(ctx,{window,AbortController});
   ctx.document.getElementById=node;
   script.runInContext(ctx);
-  const guide=ctx.createCoastGuide({session,view:{ground:()=>0,screenPoint:()=>({x:145,y:329})},
+  const point={x:145,y:329};
+  const guide=ctx.createCoastGuide({session,view:{ground:()=>0,screenPoint:()=>point},
     hud:{renderDeck(){}},redraw(){}});
   const key=key=>window.dispatchEvent(Object.assign(new Event("keydown",{cancelable:true}),{key}));
   const update=(busy=false)=>guide.update(game.advise(Prologue.task(game)),busy);
-  return {game,s,crab,session,guide,key,update,node};
+  return {game,s,crab,session,guide,key,update,node,point,reload:()=>Expedition.create()};
 }
 
 test("the spotlight freezes both clocks, follows layout and pays for each cast exactly once",()=>{
@@ -77,4 +78,45 @@ test("a second pause cannot be released by a lesson, and Escape skips without sp
   assert.equal(s.orbs.length,3);
   update();
   assert.ok(!guide.paused);
+});
+
+test("only a visible spotlight is remembered, even on reload before the tap",()=>{
+  const {s,guide,update,node,reload,point}=encounter();
+  const phaseAfterReload=()=>{
+    const game=reload(),state=game.state,crab=state.mobs.find(m=>m.site.id==="dock-salt");
+    Object.assign(state.player,{x:crab.x,z:crab.z+5});
+    state.orbs=["fire","fire","fire"];
+    return game.advise(["浅滩异响","调查西湾","west-pack"])?.lesson?.phase;
+  };
+  update(true);
+  assert.equal(phaseAfterReload(),"paint");
+  point.behind=true;
+  update();
+  assert.equal(phaseAfterReload(),"paint");
+  point.behind=false;
+  node("skill").hidden=true;
+  update();
+  assert.equal(phaseAfterReload(),"paint");
+  node("skill").hidden=false;
+  update();
+  assert.equal(guide.paused,true);
+  assert.equal(phaseAfterReload(),undefined);
+  assert.equal(s.orbs.length,3);
+  assert.ok(!s.story.firstBurst&&!s.story.skipPractice&&!s.story["practice-paint"]);
+});
+
+test("a seen burst lesson cannot restart at the next ice target after reload",()=>{
+  const {s,guide,update,node,crab,reload}=encounter();
+  crab.breakDuration=6;crab.broken=5;
+  update();
+  assert.ok(guide.paused);
+  assert.equal(node("cast-lesson").dataset.phase,"burst");
+  const again=reload(),state=again.state,ray=state.mobs.find(m=>m.site.id==="west-pack");
+  Object.assign(state.player,{x:ray.x,z:ray.z+5});
+  assert.equal(state.orbs.length,3);
+  for(const broken of [0,5]){
+    Object.assign(ray,{breakDuration:6,broken});
+    assert.equal(again.advise(["浅滩异响","调查西湾","west-pack"])?.lesson,undefined);
+  }
+  assert.ok(!state.story.firstBurst&&!s.story.firstBurst);
 });

@@ -56,6 +56,7 @@ function createCoastPartyControls({session,view,canSwitch,heroChanged}){
   const partyBar=by("field-party"),readyModels=new Map([[current().hero,view.runner]]);
   let lastParty="",switching=null;
   const prepareHero=async id=>{
+    if(readyModels.has(id))return readyModels.get(id);
     const model=await view.loadRunner(id);
     readyModels.set(id,model);
     return model;
@@ -75,14 +76,22 @@ function createCoastPartyControls({session,view,canSwitch,heroChanged}){
       const img=new Image();img.src=portrait;img.alt="";
       button.append(img);
       button.onclick=()=>selectHero(id,false,button);
-      const warm=()=>prepareHero(id).catch(()=>{}); // A tap retries a failed preload.
-      if(!globalThis.CoastDelivery?.catalog)warm();
-      else{
-        CoastDelivery.painted.then(()=>{
-          if(!CoastDelivery.slow&&button.isConnected)warm();
-        });
-        button.addEventListener("pointerdown",warm,{once:true});
-      }
+      const warm=()=>prepareHero(id).then(model=>{
+        if(button.isConnected&&model!==view.runner)return view.prepareRunner?.(model);
+      }).catch(()=>{}); // A tap retries a failed preload.
+      // A slow first frame can be shader work on a local copy. Honour actual
+      // connection hints there, and the delivery policy on the deployed page.
+      const delivery=globalThis.CoastDelivery;
+      Promise.resolve(delivery?.painted).then(()=>{
+        if(!button.isConnected)return;
+        const browser=globalThis.CoastPlatform?.browser,link=browser?.assets?.connection?.();
+        const local=browser?.location?.protocol==="file:"||
+          ["localhost","127.0.0.1","[::1]"].includes(browser?.location?.hostname);
+        if(link?.saveData||["slow-2g","2g","3g"].includes(link?.effectiveType))return;
+        if(!local&&(delivery?.catalog&&delivery.slow||link?.downlink>0&&link.downlink<4||link?.rtt>350))return;
+        warm();
+      });
+      button.addEventListener("pointerdown",warm,{once:true});
       return button;
     }));
   }
@@ -108,6 +117,14 @@ function createCoastPartyControls({session,view,canSwitch,heroChanged}){
     try{
       const model=readyModels.get(id)??await prepareHero(id);
       if(switching!==request||!switchAvailable(request))return;
+      // Don't commit a save or swap the controls while the first lit frame
+      // would still block in the driver's shader linker. A second tap can
+      // cancel here just as it can during a network request.
+      const linking=view.prepareRunner?.(model,true,()=>!request.fromPicker&&switching===request&&switchAvailable(request));
+      if(linking){
+        await linking;
+        if(switching!==request||!switchAvailable(request))return;
+      }
       const result=session.switchHero(id,freePlay);
       if(!result.ok){
         if(heroView.open){heroNote.textContent=result.reason;heroNote.hidden=false;}

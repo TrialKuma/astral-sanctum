@@ -25,7 +25,7 @@ function createCoastAttributes({session,state,regionAt,incapacitated,ownsWeapon,
     const {weapons,campaign}=session;
     const w=weapons[state.weapon];
     if(campaign?.ric&&state.weapon==="blade"&&state.player?.hasteTime>0&&!state.player.domain){
-      return {...w,tags:[...w.tags,"ice"],elements:["ice"]};
+      return {...w,tags:[...w.tags,"light"],elements:["light"]};
     }
     if(!state.player?.domain)return w;
     // The temporary revolver inherits blade investments, never a forge or save slot.
@@ -52,7 +52,8 @@ function createCoastAttributes({session,state,regionAt,incapacitated,ownsWeapon,
   }
   let cached,cacheKey;
   function stats(){
-    const key=[state.player&&regionAt(state.player)?.fieldLaw?.(state.player,state),state.weapon,!!state.player?.domain,state.player?.hasteTime>0,state.player?.haste,state.frenzyUntil>state.time,eventPerks.orbRate,eventPerks.breakDamage,eventPerks.weakDamage,eventPerks.superCrit,state.worldTier,state.stage,...Object.values(state.bag)].join("/");
+    const p=state.player;
+    const key=[p&&regionAt(p)?.fieldLaw?.(p,state),state.weapon,!!p?.domain,p?.hasteTime>0,p?.haste,p?.intuitionTime>0,p?.soulEmpowerUntil>state.time,p?.mindAmpTime>0?p.mindAmpStacks:0,state.frenzyUntil>state.time,eventPerks.orbRate,eventPerks.breakDamage,eventPerks.weakDamage,eventPerks.superCrit,state.worldTier,state.stage,...Object.values(state.bag)].join("/");
     if(key!==cacheKey){
       cached=coastSheet(session.profile,state,activeWeapon(),session.rules,session.runtime);cacheKey=key;
     }

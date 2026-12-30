@@ -86,11 +86,14 @@ window.GrandePrismLamp=(()=>{
           sites.push({group,x:p.x+c*u+s*w,y:p.y+v,z:p.z+c*w-s*u,scale:scale*(prototype?3.2:1)});
       }
       near.count=far.count=0;
-      const closeView=halfX<18||halfZ<21;
       for(const site of sites){
         const dx=site.x-x,dz=site.z-z;
         if(!site.group.visible||Math.abs(dx)>halfX+4||Math.abs(dz)>halfZ+9)continue;
-        const mesh=closeView&&dx*dx+dz*dz<169?near:far;
+        // A low street camera can see an entire avenue past a lamp at arm's
+        // length. The streaming rectangle only culls, it cannot select LOD.
+        // Keep the original glass ribs and fluted post a little past 13 m.
+        site.close=dx*dx+dz*dz<(site.close?15*15:13*13);
+        const mesh=site.close?near:far;
         const s=site.scale;
         matrix.makeScale(s,s,s).setPosition(site.x,site.y,site.z);
         mesh.setMatrixAt(mesh.count++,matrix);

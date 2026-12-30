@@ -1,0 +1,45 @@
+/* Standalone 24-unit HUD glyphs. Override --field-icon-size on the button. */
+.field-icon{
+ display:inline-block;flex:none;vertical-align:middle;pointer-events:none;
+ width:var(--field-icon-size,24px);aspect-ratio:1;line-height:0
+}
+.field-icon::before{
+ content:"";display:block;width:100%;aspect-ratio:1;
+ background:var(--field-glyph,none) center/contain no-repeat
+}
+.field-icon[data-icon="quest"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath stroke='%23efc782' d='M5 22V3.5'/%3E%3Cpath d='M5 5c5-5 10 4 16-1l-3 5 3 5c-6 5-11-4-16 1Z'/%3E%3Cpath fill='%2390ecd4' stroke='none' d='m12 6 1.1 2.4L16 9.5l-2.9 1.1L12 13l-1.1-2.4L8 9.5l2.9-1.1Z'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="bag"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath stroke='%23efc782' d='M9 6V4c0-2.7 6-2.7 6 0v2M5 13H3v5h2m14 0h2v-5h-2'/%3E%3Cpath d='M5 11a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Z'/%3E%3Cpath stroke='%23efc782' d='M8 18v-4h8v4'/%3E%3Cpath stroke='%2390ecd4' d='M10 10h4'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="talk"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 10.5c0-4.1 3.7-7 9-7s9 2.9 9 7-3.7 7.5-9 7.5h-1l-5.5 3 .9-4.5C4.2 15.2 3 13.1 3 10.5Z'/%3E%3Cpath stroke='%23efc782' stroke-width='2.6' d='M8 11h.01M16 11h.01'/%3E%3Ccircle cx='12' cy='11' r='1.5' fill='%2390ecd4' stroke='none'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="chest"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 11V9a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v2ZM3 11v8h18v-8'/%3E%3Cpath stroke='%23efc782' d='M7 6v4.5m10 0V6M7 14v4m10-4v4'/%3E%3Cpath fill='%2390ecd4' stroke='%23102634' stroke-width='1.2' d='m12 9 3.2 3-3.2 4-3.2-4Z'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="altar"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath stroke='%23efc782' d='M3 21h18M8 17h8'/%3E%3Cpath d='M3 10c3 2.6 5.7 3.7 9 3.7s6-1.1 9-3.7l-4 7H7Z'/%3E%3Cpath stroke='none' fill='%2390ecd4' d='M12 1 14 5l4 1.5L14 8l-2 4-2-4-4-1.5L10 5Z'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="warp"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 16C3 10 6.3 3 12 3s9 7 7 13'/%3E%3Cpath stroke='%23efc782' d='M6 16q-4.5.7-4 2.5c1.2 3.1 18.8 3.1 20 0q.5-1.8-4-2.5'/%3E%3Cpath fill='%2390ecd4' stroke='none' d='m12 6 3.5 5.5L12 18l-3.5-6.5Z'/%3E%3Cpath fill='%23fff1d2' stroke='none' d='M12 6v9l-2-3.5Z'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="forge"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath stroke='%23efc782' stroke-width='2.9' d='m12.5 11.5-9 9'/%3E%3Cpath d='M7 6.5 11.5 2l7 7 1-1 2.5 2.5-5.5 5.5-2.5-2.5 1-1-3.5-3.5-1 1Z'/%3E%3Cpath fill='%2390ecd4' stroke='none' d='m4 8 1.1 2.9L8 12l-2.9 1.1L4 16l-1.1-2.9L0 12l2.9-1.1Z'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="read"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 7C9.4 5 5.9 4.5 2.5 5v13c3.7-.6 6.9.2 9.5 2 2.6-1.8 5.8-2.6 9.5-2V5c-3.4-.5-6.9 0-9.5 2Z'/%3E%3Cpath stroke='%23efc782' d='M12 7v12M6 10l2.4.6M6 13l2.4.6'/%3E%3Cpath stroke='none' fill='%2390ecd4' d='M15 4h4v9l-2-1.8-2 1.8Z'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="battle"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath fill='%23efc782' stroke='none' d='m2 2 5 1.2L18 15l-3 3L3.2 7Z'/%3E%3Cpath stroke='%23efc782' d='m14 19 5-5m-2 3 4 4'/%3E%3Cpath fill='%23fff1d2' stroke='%23102634' stroke-width='1.2' d='m22.7 1.3-1.4 6L9 19l-4-4L16.7 2.7Z'/%3E%3Cpath d='m5 14 5 5m-3-2-4 4'/%3E%3Cpath stroke='%2390ecd4' stroke-width='3' d='M3 21h.01M21 21h.01'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="inspect"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath stroke='%23efc782' stroke-width='3.1' d='m15 15 6 6'/%3E%3Ccircle cx='10' cy='10' r='7.4'/%3E%3Cpath fill='%2390ecd4' stroke='none' d='m10 5 1.4 3.6L15 10l-3.6 1.4L10 15l-1.4-3.6L5 10l3.6-1.4Z'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="stairs"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath stroke='%23efc782' d='M3 21h18V6'/%3E%3Cpath d='M3 21v-4h4v-4h5V9h5V5h4'/%3E%3Cpath stroke='%2390ecd4' d='M6 11V3M2.7 6.3 6 3l3.3 3.3'/%3E%3C/svg%3E")
+}
+.field-icon[data-icon="learn"]{
+ --field-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff1d2' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M7 16C6.7 8.3 13 4 21 2c-.1 3.2-.9 6-2 8l-4 1.5 2 1C14.7 16 11 17.3 7 16Z'/%3E%3Cpath stroke='%23efc782' d='M3 21 15 9M10 21h10'/%3E%3Cpath fill='%2390ecd4' stroke='none' d='M5 2 6.2 5.3 9.5 6.5 6.2 7.7 5 11 3.8 7.7.5 6.5l3.3-1.2Z'/%3E%3C/svg%3E")
+}

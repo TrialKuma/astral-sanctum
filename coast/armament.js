@@ -193,10 +193,11 @@ const GrandeRhythm=(()=>{
         Math.min(.09,delay*.7);
     }
     if(!ric&&i===0)return Math.min(.10,(sk?.delay??.32)*.5);
-    if(!ric&&i===7)return Math.min(.12,(sk?.delay??.34)*.61);
+    if(!ric&&i===2)return sk?.delay??.11;
+    if(!ric&&i===7)return Math.min(.12,(sk?.delay??.22)*.61);
     return sk?.delay??(i===4||i===1?.10:i===2?.11:i===3?.12:i===6?ric?.2:.15:.35);
   }
-  function gun(ric,i){return i===5||!ric&&(i===0||i===6||i===7);}
+  function gun(ric,i){return i===5||!ric&&(i===0||i===2||i===6||i===7);}
   function contact(ric,i){
     if(ric)return i===1?.06:i===3?.114:i===4?.071:i===6?.117:.245;
     return i===2?.104:i===3?.089:.075;
@@ -221,13 +222,66 @@ const GrandeRhythm=(()=>{
   return {get,skill,launch,gun,contact,duration,advance};
 })();
 
+// The fitted right glove and revolver share a frame on the new rig.
+// Solve the wrist from the gameplay bore/edge, not the other way around:
+// shooting, trails and slow-motion previews sample the same final transform.
+async function makeTailoredGrip(T,model,hand,decode){
+  const get=name=>model.getObjectByName(name);
+  const glove=get("Sidearm_Glove"),gun=get("Sidearm_TideStar");
+  const home=glove.position.clone(),rest=glove.quaternion.clone(),inverse=rest.clone().invert();
+  const mount=new T.Group(),wand=new T.Group();
+  mount.name="SeaHunter_grip";wand.name="gear_wand";
+  // Tip in the embedded barrel's space, independent of the travel LOD.
+  wand.userData.tip=[.0018,.376,-.0526];
+  const blade=await loadGrandeProp(T,decode,grandeProps.knibbs.find(([id])=>id==="tide-blade"));
+  gun.position.set(0,0,0);gun.quaternion.identity();
+  wand.add(gun);mount.add(wand,blade);hand.add(mount);
+  mount.position.copy(home);mount.quaternion.copy(rest);blade.visible=false;
+  const hilt=[],offHand=[];
+  model.traverse(o=>{
+    if(/^Scabbard_(Blade|Grip|Ferrules|Pommel|Stone|Guard)$/.test(o.name))hilt.push(o);
+    if(o.name.startsWith("ANIM_hand")&&o.morphTargetInfluences)offHand.push(o);
+  });
+  // Align the slanted pistol handle with the sword handle, leaving the
+  // fingers in their fitted curl. Allow the fist to roll around the hilt.
+  const edge=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),1.20);
+  const socket=new T.Vector3(.002,-.006,.004).applyQuaternion(rest).add(home);
+  const up=new T.Vector3(0,1,0),roll=new T.Quaternion(),arm=new T.Vector3();
+  const pistolAxis=new T.Vector3(0,.95801586,.28671521);
+  function fit(){
+    hand.quaternion.multiply(mount.quaternion);
+    if(blade.visible){
+      arm.copy(hand.position).applyQuaternion(roll.copy(hand.quaternion).invert());
+      roll.setFromAxisAngle(up,Math.atan2(arm.x,arm.z));
+      mount.quaternion.copy(roll).multiply(edge).multiply(inverse);
+      hand.quaternion.multiply(mount.quaternion);
+      mount.quaternion.invert();
+      mount.position.copy(socket);
+    }else{
+      hand.quaternion.multiply(inverse);
+      mount.position.copy(home);mount.quaternion.copy(rest);
+    }
+  }
+  function finish(){
+    const stowed=!mount.visible||!blade.visible;
+    for(const mesh of hilt)mesh.visible=stowed;
+  }
+  function curl(amount){
+    if(amount)for(const o of offHand)o.morphTargetInfluences[0]=amount;
+  }
+  return {mount,fit,finish,curl,pistolAxis};
+}
+
 async function makeArmament(T,model,actor,decode,ric=false){
   const bone=k=>model.getObjectByName(k),hand=bone("handR");
   const grande=typeof makeGrandeGear==="function";
-  const mount=grande?await makeGrandeGear(T,hand,decode,ric):await makeTideRelics(T,hand,decode);
+  const tailored=actor.userData.wardrobe==="live-1230";
+  const fitted=tailored&&grande?await makeTailoredGrip(T,model,hand,decode):null;
+  if(tailored&&!grande)bone("Sidearm_TideStar").visible=false;
+  const mount=fitted?.mount??(grande?await makeGrandeGear(T,hand,decode,ric):await makeTideRelics(T,hand,decode));
   const focus=new T.Vector3(-.011,.828,0);
   const equipment=Object.fromEntries(mount.children.map(o=>[o.name.slice(5),o]));
-  const grip=grande?await makeGrandeHands(T,model,hand,mount,decode,ric):null;
+  const grip=fitted??(grande?await makeGrandeHands(T,model,hand,mount,decode,ric):null);
   const V=(...a)=>new T.Vector3(...a),Q=()=>new T.Quaternion();
   const {sin,cos,PI,max,min,abs,atan2}=Math;
   const clamp=(x,a,b)=>max(a,min(b,x));
@@ -243,6 +297,11 @@ async function makeArmament(T,model,actor,decode,ric=false){
     sign:i?-1:1,a:bone("thigh"+s),b:bone("shin"+s),foot:bone("foot"+s),
     toe:V(),orientation:Q(),cloth:bone("coat_front"+s),tail:bone("coat_back"+s)
   }));
+  // Sole contacts in the fitted boots' foot-bone space (shared by both LODs).
+  if(fitted){
+    stance[0].cap=V(.015,.255,.027);
+    stance[1].cap=V(.018,.249,.002);
+  }
   const fromWorld=new T.Matrix4();
   function local(o,result){return o.getWorldPosition(result).applyMatrix4(fromWorld);}
   // All joint goals are in character coordinates. Keep the original twist
@@ -283,6 +342,9 @@ async function makeArmament(T,model,actor,decode,ric=false){
     for(const leg of stance){
       local(leg.foot,leg.toe);
       leg.foot.getWorldQuaternion(leg.orientation);
+      // The run clip rolls onto the toe while the ankle is still planted.
+      // Preserve that pitch and lift only the low ankle during the blend.
+      if(leg.cap)leg.drop=leg.toe.y-work.copy(leg.cap).applyMatrix4(leg.foot.matrixWorld).applyMatrix4(fromWorld).y;
     }
     // Offset the pelvis only. The game collider and movement track stay put.
     const scale=pelvis.parent.getWorldScale(work).y/actor.getWorldScale(goal).y;
@@ -296,6 +358,7 @@ async function makeArmament(T,model,actor,decode,ric=false){
       const reach=lead?(forwardLeft?.592:.447):-.287;
       goal.set(sign*((lead?.338:.316)-.053*relaxed),.165+lift-.009*relaxed,
         mix(reach,lead?.292:-.184,relaxed)).lerp(toe,1-w);
+      if(leg.cap&&relaxed>0&&w<1)goal.y=max(goal.y,leg.drop-.003);
       solve(a,b,foot,goal,pole.set(.36*sign,-.08,1));
       foot.parent.getWorldQuaternion(parent);
       foot.quaternion.copy(parent.invert().multiply(orientation));
@@ -509,6 +572,7 @@ async function makeArmament(T,model,actor,decode,ric=false){
     contacts.push([leg.b,.141],[leg.foot,.15],[leg.foot,.078,.301]);
     leg.panel=leg.cloth.scale.y;leg.back=leg.tail.scale.y;
   }
+  const scabbard=fitted&&bone("sword");
   const tumbleKeys=[
     // time, turns, tuck, side tilt, left foot y/z, right foot y/z, reach
     [0,0,0,0, -1.19,.08, -1.18,-.1,0],
@@ -528,6 +592,15 @@ async function makeArmament(T,model,actor,decode,ric=false){
     actor.updateWorldMatrix(true,false);fromWorld.copy(actor.matrixWorld).invert();
     local(pelvis,hipPoint);
     const angle=turns*2*PI;
+    // Fold the sheath towards the thigh as the hips pass over the shoulder.
+    // Its suspension pivots at the belt. Do not alter the root or hand sockets.
+    if(scabbard?.userData?.beltPivot){
+      const fold=ease((age-.141)/.099)*ease((.38-age)/.111);
+      const brace=ease((age-.149)/.04)*ease((.241-age)/.039);
+      scabbard.rotateX(-1.79*fold-.047*brace).rotateZ(.295*fold+.22*brace);
+      scabbard.position.x+=.066*fold+.018*brace;
+      scabbard.position.z+=.068*brace;
+    }
     twist(pelvis,bank*.44,tuck*.18,bank*.28);
     twist(spine,bank*.31,.68*tuck);
     twist(chest,-bank*.45,.6*tuck);
@@ -570,7 +643,7 @@ async function makeArmament(T,model,actor,decode,ric=false){
       .sub(tuckPoint);
   }
   const bladeSide=V(),bladeNormal=V(),p1=V(),p2=V(),curve=Q();
-  const pistolAxis=grande&&!ric?V(...mount.getObjectByName("Clasp_wand").userData.axis):null;
+  const pistolAxis=fitted?.pistolAxis??(grande&&!ric?V(...mount.getObjectByName("Clasp_wand").userData.axis):null);
   const palmAxis=V(),foreAxis=V(),adjust=Q(),elbowRest=V(),wristRest=V();
   const wristLimit=18*PI/180;
   function orient(yaw,tilt,bank,stabilise=0){
@@ -597,16 +670,16 @@ async function makeArmament(T,model,actor,decode,ric=false){
   }
   function select(id){
     for(const gear of mount.children)gear.visible=gear===equipment[id];
-    grip?.select(id);
+    grip?.select?.(id);
   }
   function unionPose(s,roll,run,elevation,aimed,casting,active,phase,sockets){
     const p=s.player,g=p.gesture,t=s.time,swing=p.swing;
     const spell=aimed?s.aim.i:g?.spell;
     const burst=casting&&GrandeRhythm.gun(ric,spell);
-    const fan=burst&&!ric&&spell===5,braced=burst&&!ric&&spell===6,sky=burst&&!ric&&spell===7;
+    const fan=burst&&!ric&&spell===5,braced=burst&&!ric&&(spell===6||spell===7),sky=false;
     const two=fan||braced;
     const redSeal=ric&&casting&&spell===1;
-    const drawn=casting&&(ric?spell===3:spell===2);
+    const drawn=casting&&ric&&spell===3;
     // This mount belongs to the pose alone. Never write to s.weapon or
     // progression when a newly learned card borrows a secondary prop.
     const id=burst?"wand":redSeal?"spear":drawn?"blade":p.domain?"wand":s.weapon||"blade";
@@ -780,19 +853,29 @@ async function makeArmament(T,model,actor,decode,ric=false){
     }
     other.set(ox-.235*fidget*idle,oy+(.374*fidget+.012*breath)*idle,oz+.025*fidget*idle)
       .applyAxisAngle(up,delta*.77);
+    // Keep the breathing clearance at rest. Let Run carry the free
+    // wrist past the belt without an extra forward shove on takeoff.
+    if(fitted&&pistol){
+      // Pass outside the lapel and pouch as the running torso unwinds.
+      const pass=run*strength,raise=fidget*idle;
+      other.x+=.065*pass+.065*raise;
+      other.z+=.094*(1-strength)+.044*pass+.059*raise;
+    }else if(fitted&&gun)other.z+=(.094+.22*run)*(1-strength);
     const extension=blade?reach*(ric&&swing?.side>0?.94:.47):reach;
     pole.set(-.846,-.716,-.527).applyAxisAngle(up,delta);
     let stride=0;
     if(pistol&&draw<1){
       const load=(1-roll)*(1-hurt);
       if(run>0){
-        // Use the baked elbow travel (relative to the moving shoulder)
-        // as the gait clock. A loaded arm pumps less and stays outside
-        // the thigh, with the barrel and forearm sweeping together.
+        // The fitted Run already carries the pistol low. Read its elbow
+        // travel for the bore, keeping both mixed arm segments intact.
         const shoulder=local(right,nearShoulder),elbow=local(fore,farShoulder);
-        stride=clamp((elbow.z-shoulder.z+.33)/.47,0,1);
-        direct(right,-.456+.108*stride,-.81-.123*stride,-.515+.483*stride,load);
-        direct(fore,.067+.12*stride,-.747+.659*stride,.658+.327*stride,load);
+        if(fitted)stride=clamp((elbow.z-shoulder.z+.222)/.211,0,1);
+        else{
+          stride=clamp((elbow.z-shoulder.z+.33)/.47,0,1);
+          direct(right,-.456+.108*stride,-.81-.123*stride,-.515+.483*stride,load);
+          direct(fore,.067+.12*stride,-.747+.659*stride,.658+.327*stride,load);
+        }
       }
       if(run<1){
         goal.set(guard[7],guard[8]+.023*breath,guard[9]).applyAxisAngle(up,delta);
@@ -833,11 +916,11 @@ async function makeArmament(T,model,actor,decode,ric=false){
     dir.set(sin(yaw)*cos(tilt),sin(tilt),cos(yaw)*cos(tilt));
     direct(hand,dir.x*.61,(gun?-.145:-.26)+dir.y*.61,dir.z,.85*w);
     if(pistol){
-      const gunYaw=mix(guard[10],-.057+.123*stride,run);
-      const gunTilt=mix(guard[11]+.033*breath,-.68+.709*stride,run);
+      const gunYaw=mix(guard[10],fitted?-.056+.045*stride:-.057+.123*stride,run);
+      const gunTilt=mix(guard[11]+.033*breath,fitted?-.725+.475*stride:-.68+.709*stride,run);
       const recoil=beat>0?el*strike:0;
       orient(mix(gunYaw,delta+corr-.008,sight),mix(gunTilt,slope+recoil,sight),
-        mix(guard[12]-.052*run,bank,sight),1-roll);
+        mix(guard[12]-(fitted?.008:.052)*run,bank,sight),1-roll);
     }else orient(yaw,tilt,bank);
     if(burst){
       gear.updateWorldMatrix(true,false);

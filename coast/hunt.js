@@ -30,7 +30,7 @@ const Expedition = (() => {
       session,state,regionAt,incapacitated,ownsWeapon,dist,save
     });
     let supplies;
-    const {p,court,zone,opened,reachable,available,canTravel,move,lunge,roll,walk,relocate,
+    const {p,court,zone,opened,reachable,available,canTravel,passageLock,passageHint,move,lunge,roll,walk,relocate,
       target,clearShot,inSight,currentHunt,setObjective,objective}=createCoastTraversal({
       session,state,atlas,partyLedger,saved,incapacitated,stats,movementSpeed,news,fx,dist,
       blocked:(x,z)=>supplies?.blocks(x,z)
@@ -94,7 +94,17 @@ const Expedition = (() => {
     invalidate();
     function save(crossing=false,sharedOptions={}){
       if(!saves.writable)return;
-      return saves.commit(session,state,zone(),partyLedger,crossing,sharedOptions);
+      const area=zone();
+      if(partyLedger&&!crossing&&sharedOptions.handoff===undefined&&!sharedOptions.nextHero){
+        // An outlying hall now shares its coast's camp. Preserve the exact
+        // room or stair on a regular save as well as on a party switch.
+        const hall=state.reach?.plot,hero=session.campaign.hero;
+        const handoff=hall&&hall.id!==hall.home.id&&p.hp>0?
+          {hero,zone:area,x:p.x,z:p.z,hpRatio:p.hp/stats().maxHp,reachId:hall.id,reachHeight:state.reach.level}:
+          atlas.passHandoff?.(p,hero,area,stats().maxHp);
+        if(handoff)sharedOptions={...sharedOptions,handoff};
+      }
+      return saves.commit(session,state,area,partyLedger,crossing,sharedOptions);
     }
     const {recordReleasedCast,partyInfo,activeParty,grantBag,switchHeroCheck,requestSwitchHero,startChapter,updateProfiles}=createCoastParty({
       session,state,atlas,partyLedger,saves,saved,incapacitated,owned,
@@ -131,7 +141,13 @@ const Expedition = (() => {
       state.projectiles=[];state.fields=[];state.bolts=[];p.territory=p.domain=null;p.evade=null;p.roll=0;
       state.effects=[];
       p.pulse=p.swing=p.gesture=null;state.hitstop=0;p.stunUntil=p.silenceUntil=0;
-      for(const m of mobs)m.reaction=m.fall=m.slide=null;
+      p.intuitionTime=p.intuitionCd=p.chaosTime=p.soulEmpowerUntil=p.mindAmpTime=p.mindAmpStacks=0;
+      p.chaosAtkReady=p.chaosGuardReady=false;
+      for(const m of mobs){
+        m.reaction=m.fall=m.slide=null;
+        m.weakMarkUntil=m.soulBindUntil=m.puppetUntil=m.puppetNextHit=0;
+        m.puppetSheet=null;
+      }
     }
 
     function warpToZone(zoneId,gmPass=false){
@@ -162,8 +178,8 @@ const Expedition = (() => {
     });
     const fieldGuide=campaign&&!trial&&!campaign.kit?createCoastFieldGuide({session,state,zone,stats,dist,canCast,target,save}):null;
     const {begin,aimVector,cast,spells,canBasic,basic,startSwing,connect,stars,enterBreak}=CoastCombat.create({
-      session,state,p,mobs,flags,trial,encounter,mechanics,dist,available,stats,fx,kill,save,recordReleasedCast,
-      canCast,syncDomain,removeOrb,target,move,lunge,incapacitated,inSight,clearShot,gainOrb,draw,
+      session,state,p,mobs,flags,trial,encounter,mechanics,dist,available,stats,invalidate,fx,kill,save,recordReleasedCast,
+      canCast,syncDomain,removeOrb,obtainOrb,target,move,lunge,incapacitated,inSight,clearShot,gainOrb,draw,
       floor:Coast.floor,onHit:result=>{trace.lastHit=result;},guideHit:fieldGuide?.hit,guideOrb:fieldGuide?.assist
     });
     function tick(real) {
@@ -178,12 +194,13 @@ const Expedition = (() => {
       // shortens a sustained volley, even when both intervals round to one frame.
       const early = p.shotCd>0 ? Math.max(0,dt-p.shotCd) : 0;
       state.time += dt;
+      api.wayposts?.tick();
       court?.tick(dt);
       state.reach?.tick(dt);
       if(state.travel){career.travel(dt);return;}
       state.shake = Math.max(0, state.shake - dt * 2.4);
 
-      for (const key of ["inv", "dodgeCd", "rollCd", "shotCd", "orbCd", "barrierTime", "hasteTime"]) {
+      for (const key of ["inv", "dodgeCd", "rollCd", "shotCd", "orbCd", "barrierTime", "hasteTime", "intuitionTime", "intuitionCd", "chaosTime", "mindAmpTime"]) {
         p[key] = Math.max(0, p[key] - dt);
       }
       // At 120 Hz a 0.8 s cooldown can leave a 4e-16 s remainder.
@@ -191,6 +208,10 @@ const Expedition = (() => {
       if(p.shotCd<1e-10)p.shotCd=0;
       if(p.barrierTime<1e-10)p.barrierTime=0;
       if(p.hasteTime<1e-10)p.hasteTime=0;
+      if(p.intuitionTime<1e-10)p.intuitionTime=0;
+      if(p.intuitionCd<1e-10)p.intuitionCd=0;
+      if(p.chaosTime<1e-10){p.chaosTime=0;p.chaosAtkReady=p.chaosGuardReady=false;}
+      if(p.mindAmpTime<1e-10){p.mindAmpTime=0;p.mindAmpStacks=0;}
       for (const e of session.rift.palette) state.suppressed[e] = Math.max(0, state.suppressed[e] - dt);
 
       // Time still advances for enemies returning home, ordinary cooldowns
@@ -299,6 +320,7 @@ const Expedition = (() => {
 
     const api={
       state,gm:null,harbor,stats,preview,applyBalance,ownsWeapon,switchWeapon,opened,advise:fieldGuide?.advise,
+      guideShown:fieldGuide?.shown,
       resolveLesson(lesson,skip=false){return fieldGuide?.resolve(lesson,skip,begin,cast)??false;},
       get weapons(){return session.weapons;},
       save,resetSave,abandonSave,warpToZone,roll,basic,canBasic,drive,begin,cast,aimVector,equip,unequip,
@@ -315,15 +337,17 @@ const Expedition = (() => {
       cancelAim(){state.aim=null;},
       setAimCancelled(value){if(state.aim)state.aim.cancel=!!value;},
       partyInfo,activeParty,switchHeroCheck,requestSwitchHero,worldEventStatus,interactWorldEvent,completeDialogue,setObjective,
-      pool,orbOdds,canCast,counts,orbSlots,missingOrbs,target,step,news,canTravel,canDrive,available,
-      currentHunt,objective,reward,gainStats,gainLabel,tagGain,zone
+      pool,orbOdds,canCast,counts,orbSlots,missingOrbs,target,step,news,canTravel,passageLock,passageHint,canDrive,available,
+      currentHunt,objective,reward,gainStats,gainLabel,tagGain,zone,inSight
     };
     // A mounted panel may retain these functions while the hero changes.
     for(const key of Object.keys(session.career?.api||{}))api[key]=(...args)=>session.career.api[key](...args);
     if(trial)api.gm=createCoastTrial({game:api,session,flags,trace,advance,dist,enterBreak,lunge,relocate,regionAt,
-      clearSpells,resetMob,kill,enqueue,removeOrb});
+      clearSpells,resetMob,kill,enqueue,removeOrb,invalidate,scaleVitals});
     supplies=session.career&&globalThis.GrandeSupplies?.create(api,fx);
     if(supplies)api.supplies=supplies;
+    if(atlas&&session.career&&globalThis.createCoastWayposts)
+      api.wayposts=createCoastWayposts(api,atlas,{grantBag,fx,pushBanner,invalidate});
     activate();
     return api;
   }

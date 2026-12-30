@@ -8,18 +8,28 @@ globalThis.GrandeReaches=(()=>{
   // Offsets are in the survey's local frame. Keep the whole mouth of
   // each pier on dry land, clear of the final scatter and rock colliders.
   const corrections={"north-ebisdo":[-2,0],bell:[2,.25],reed:[-2.5,-1.5],kiln:[2,-.5],star:[4,-2]};
+  // The cape hosts the shell hall. Keep its original survey for old
+  // handoffs, its packet, its progression requirement and its pier length.
+  const berths={tide:{home:"port",x:13,z:326,rot:-2.94}};
   // East of the market stalls, outside the existing patrol's notice.
   const gateShift={x:6,z:-2};
   const market=-44.36,old=-32.6;
   function survey(meta,world){
     const id=meta.id,data=ReachSites[id],plan=Reaches.plan(meta,true);
-    const {campus,deck,H}=plan,rot=data.rot,c=cos(rot),s=sin(rot);
+    const berth=berths[id],{campus,deck,H}=plan,rot=berth?.rot??data.rot,c=cos(rot),s=sin(rot);
+    const offset=campus?gateShift:{x:0,z:0};
+    const end=campus?76+offset.z:deck.maxZ+data.dist+1;
     const [dx,dz]=corrections[id]||[0,0];
-    const x=data.x+c*dx+s*dz,z=data.z-s*dx+c*dz;
+    const x=berth?berth.x-s*end:data.x+c*dx+s*dz;
+    const z=berth?berth.z-c*end:data.z-s*dx+c*dz;
     const local=(u,v)=>({x:(u-x)*c-(v-z)*s,z:(u-x)*s+(v-z)*c});
     const point=(u,v)=>({x:x+u*c+v*s,z:z-u*s+v*c});
-    const offset=campus?gateShift:{x:0,z:0};
-    const end=campus?76+offset.z:deck.maxZ+data.dist+1,landing=point(offset.x,end);
+    const landing=point(offset.x,end);
+    function savedLocal(u,v){
+      if(!berth||onDeck(u,v))return local(u,v);
+      const x=u-data.x,z=v-data.z,c=cos(data.rot),s=sin(data.rot);
+      return {x:x*c-z*s-dx,z:x*s+z*c-dz};
+    }
     if(campus){
       const f=plan.slabs.find(f=>f.type==="market");
       f.x1+=offset.x;f.x2+=offset.x;f.z1+=offset.z;f.z2+=offset.z;
@@ -48,7 +58,8 @@ globalThis.GrandeReaches=(()=>{
       const k=plan.clamp((v-deck.maxZ)/(end-deck.maxZ));
       const edge=point(min(2.9,max(-2.9,u)),end);
       const lip=max(edgeY-.42,min(edgeY+.42,world.floor(edge.x,edge.z)))+.08;
-      return base+(lip-base)*k*k*k;
+      // The shell hall packet has one continuous plank from deck to lip.
+      return base+(lip-base)*(berth?k:k*k*k);
     }
     function height(q,h){
       const ramp=plan.stairs.some(a=>plan.onStair(a,q.x,h,q.z));
@@ -67,7 +78,7 @@ globalThis.GrandeReaches=(()=>{
       }
     }
     return {id,plan,name:meta.name,rot,c,s,x,z,base,point,local,end,view,landing,entry,onDeck,dockHeight,height,
-      home:world.byId.get(id),H,campus,bounds,offset,radius:campus?142:meta.large?54:38};
+      home:world.byId.get(berth?.home??id),savedLocal,H,campus,bounds,offset,radius:campus?142:meta.large?54:38};
   }
   function create(world){
     const plots=Reaches.catalogue.filter(m=>world.byId.has(m.id)).map(m=>survey(m,world));
@@ -101,7 +112,7 @@ globalThis.GrandeReaches=(()=>{
     function resume(a){
       const b=byId.get(a?.reachId);
       if(!b||!Number.isFinite(a.reachHeight)||!Number.isFinite(a.x+a.z))return;
-      const q=b.local(a.x,a.z),P=b.plan,h=P.floor(q.x,q.z,a.reachHeight);
+      const q=b.savedLocal(a.x,a.z),P=b.plan,h=P.floor(q.x,q.z,a.reachHeight);
       if(!Number.isFinite(h)||abs(h-a.reachHeight)>.03||b.campus&&h<old-.01)return;
       if(P.blocks.some(o=>h<o.y+o.h-.025&&h+2.3>o.y&&P.hit(q.x,q.z,o)))return;
       return {b,q,h};
@@ -133,10 +144,14 @@ globalThis.GrandeReaches=(()=>{
             const gate=b.campus?oldLanding:b.landing;
             if(abs(gate.x-x)>5||abs(gate.z-z)>5)continue;
             const next=b.local(x,z);
-            if(!b.entry(next)||!canVisit(b.id))continue;
+            if(!b.entry(next))continue;
             const prev=b.local(player.x,player.z);
             const step=b.campus?next.z+23.2:b.end-next.z;
             if(step<0||step>abs(next.z-prev.z)+1e-6)continue;
+            if(!canVisit(b.id)){
+              if(b.home.id!==b.id)return 0;
+              continue;
+            }
             if(!canStep(x,z))return 0;
             enter(b,next,b.campus?old:0);
             return hypot(dx,dz);

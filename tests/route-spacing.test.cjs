@@ -120,8 +120,8 @@ test("稀疏化前的未到账奖励按原数值入袋一次，存活点保持�
 for(const hero of ["knibbs","ric","haart"])test(hero+" · 四区精英只给材料，三系和锻材全日总量正确",()=>{
   const {Coast,CoastTuning,CoastBalance,Expedition,Rift}=world(hero);
   const g=Expedition.create({trialProfile:CoastTuning.defaults()});
-  // The reef hunter is earth. Ric's palette uses its dark fallback.
-  const reef={knibbs:[8,8,32],ric:[32,8,8],haart:[8,32,8]};
+  // The reef hunter is earth. Ric and Haart's palettes use its dark fallback.
+  const reef={knibbs:[8,8,32],ric:[32,8,8],haart:[32,8,8]};
   for(const [home,cores,alloy] of [["port",[8,4,12],2],["guild",[4,4,16],2],["plorant",[8,8,8],14],["north-ebisdo",reef[hero],4]]){
     const totals={};
     for(const a of Coast.sites.filter(s=>s.home===home&&s.elite)){

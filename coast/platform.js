@@ -32,6 +32,22 @@ globalThis.CoastPlatform=(()=>{
   }
   function browserAssets(host){
     const online=()=>/^https?:$/.test(host.location?.protocol);
+    // Only the static web export supplies content versions. Keep file://, the
+    // live editor, immutable packs and other origins on their original URLs.
+    function versioned(src){
+      const versions=online()&&host.CoastCatalog?.revisions;
+      if(!versions)return src;
+      const base=new host.URL(".",host.document.baseURI);
+      const url=new host.URL(src,base);
+      if(url.origin!==base.origin||!url.pathname.startsWith(base.pathname))return src;
+      const hash=versions[url.pathname.slice(base.pathname.length)];
+      if(!hash)return src;
+      // A source entry may carry an older revision. Keep its other query
+      // bytes verbatim (URLSearchParams.set would also re-encode them).
+      const key=/(^\?rev=|&rev=)[^&]*/;
+      url.search=key.test(url.search)?url.search.replace(key,"$1"+hash):url.search+(url.search?"&":"?")+"rev="+hash;
+      return url.href;
+    }
     function base64(text){
       if(text instanceof Uint8Array)return text;
       if(Uint8Array.fromBase64)return Uint8Array.fromBase64(text);
@@ -58,7 +74,7 @@ globalThis.CoastPlatform=(()=>{
         el.onerror=()=>finish(false);
         if(timeout)timer=host.setTimeout(el.onerror,timeout);
         try{
-          el.src=src;
+          el.src=versioned(src);
           host.document.head.append(el);
         }catch{finish(false);}
       });
@@ -74,7 +90,7 @@ globalThis.CoastPlatform=(()=>{
       }
       try{
         watchdog();
-        const res=await host.fetch(url,{...options,signal:controller.signal});
+        const res=await host.fetch(versioned(url),{...options,signal:controller.signal});
         async function next(){
           reader??=res.body.getReader();
           const {value,done}=await reader.read();
