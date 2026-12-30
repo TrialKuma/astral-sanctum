@@ -184,7 +184,29 @@ test("两间鞍具工坊各发一次补给，不能隔墙使用，重载保留�
   for(const h of shops)assert.ok(loaded.s.worldEvents[t.supply(h)]);
 });
 
-test("民宅床柜只作陈设，屋中无回血或引路提示，走到门边仍可选两个出口",()=>{
+test("经过全城每扇门不提供进出操作，不抢街道交互，室内功能只跟随实际可用的家具",()=>{
+  const x=start(),{w,field,landing}=x;
+  for(const h of field.houses.byId)for(const d of h.doors){
+    const p=d.at(1.86);
+    Object.assign(w.p,field.sample(p.x,p.z),p,{on:false,home:null});
+    assert.equal(w.door,d);
+    const a=landing();
+    assert.doesNotMatch(a.prompt,/进入|屋内|出门|选择出口/);
+    assert.ok(!a.choices.some(c=>c.mark==="进"||c.mark==="出"));
+    if(!a.prompt)assert.equal(a.priority,false);
+  }
+  for(const role of ["hall","charts","saddler"]){
+    const h=field.houses.byId.find(q=>q.role===role);
+    nearPiece(x,h,role==="saddler"?"tools":"chart");
+    const a=landing();
+    assert.equal(a.prompt,role==="saddler"?"领取工坊补给":"查看地图桌");
+    assert.equal(a.priority,true);
+    assert.ok(a.choices.length&&!a.choices.some(c=>c.mark==="出"));
+    assert.ok(w.leaveHome(0));finish(w);
+  }
+});
+
+test("民宅床柜只作陈设，门内和床边均无交互，可从另一侧离开",()=>{
   const {g,w,s,t,field,landing}=start(),homes=field.houses.byId.filter(h=>h.role==="home");
   assert.equal(homes.length,89);
   for(const h of homes){
@@ -194,7 +216,9 @@ test("民宅床柜只作陈设，屋中无回血或引路提示，走到门边�
   }
   const h=field.houses.get(6);
   atDoor(w,h,h.doors[0],field);
-  assert.equal(landing().prompt,"选择出口");
+  assert.equal(landing().prompt,"");
+  assert.equal(landing().priority,false);
+  assert.equal(landing().choices.length,0);
   s.player.hp=10;
   const points=[{x:-3,z:56},...h.pieces.filter(q=>q.model==="lu-bed"||q.model==="lu-dresser")
     .map(q=>h.toWorld(q.x/h.sx,(q.z+q.d+.61)/h.sz))];
@@ -209,9 +233,9 @@ test("民宅床柜只作陈设，屋中无回血或引路提示，走到门边�
       assert.equal(t.use(g,w,h,piece),false);
       assert.equal(s.player.hp,10);
     }
-    assert.deepEqual(Array.from(landing().choices,q=>q.mark),["出","出"]);
+    assert.equal(landing().choices.length,0);
   }
-  assert.ok(landing().choices[1].run());finish(w);
+  assert.ok(w.leaveHome(1));finish(w);
   assert.equal(w.home,null);
   assert.equal(w.door?.index,1);
 });

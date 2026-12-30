@@ -38,8 +38,12 @@ test("disk music consumes currentScript once, while deployed tracks use the immu
       return new Response("mp3");
     }
   };
-  const {audio}=CoastPlatform.forBrowser(host);
+  const {audio,assets}=CoastPlatform.forBrowser(host);
+  const plan=assets.script("./packs/plan.js",{priority:"high"});
+  assert.equal(script.fetchPriority,"high");
+  script.onload();await plan;
   const disk=audio.music("port-field");
+  assert.equal(script.fetchPriority,undefined);
   assert.equal(script.src,"./coast/assets/music/port-field.mp3.js?v=1");
   script.bgm="bXAz";script.onload();
   assert.equal(Buffer.from(await disk).toString(),"mp3");

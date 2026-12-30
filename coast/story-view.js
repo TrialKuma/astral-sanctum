@@ -89,7 +89,8 @@ globalThis.CoastStoryView=(()=>{
         const {heading,choices}=archLanding(field.arch.world,true,fieldGame,book);
         if(!choices.length)return;
         clear();
-        if(choices.length===1&&!choices[0].page){choices[0].run();return;}
+        // A workshop claim still needs confirmation even without door choices.
+        if(choices.length===1&&!choices[0].page&&!field.arch.world.fitting){choices[0].run();return;}
         showLandings(heading,choices);
         return;
       }

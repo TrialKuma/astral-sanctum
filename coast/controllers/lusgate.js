@@ -11,7 +11,7 @@ function archDirections(w,game){
 }
 function archLanding(w,menu=true,game,book){
   const {p,lift}=w,{stops,names}=SunWalk,outside=SunWalk.terrain.outdoor(p.kind);
-  const s=game?.state,T=LusgateTour,h=w.home,door=w.door;
+  const s=game?.state,T=LusgateTour,h=w.home;
   const seal=s&&(outside||p.kind==="top")&&T.near(p);
   const level=outside?0:SunWalk.findStop(p.y);
   const bell=outside&&T.chamber(p);
@@ -47,24 +47,22 @@ function archLanding(w,menu=true,game,book){
     }else prompt=w.mode==="leave"?"走出升降台 · 取消":"停止引路";
     if(menu&&prompt)add("停",prompt,w.cancel);
   }else if(h){
-    const q=h.role!=="home"&&h.pieces.find(piece=>piece.action);
+    // Crossing the threshold is ordinary movement. Only a usable fixture
+    // within reach should claim the action button.
+    const q=w.fitting;
     if(q){
-      const chart=q.action==="chart",close=w.fitting===q;
+      const chart=q.action==="chart";
       const delivery=h.role==="hall"&&T.complete(s)&&!s.worldEvents[T.reward];
       const taken=h.role==="saddler"&&s.worldEvents[T.supply(h)];
       const label=chart?(delivery?"交回巡路图":"查看地图桌"):(taken?"工坊补给已领":"领取工坊补给");
-      prompt=close?label:h.name+" · 屋内";
+      prompt=label;
       icon=chart?"read":"chest";
       if(menu){
         if(taken)add("引","找下一处地标",null,"guide");
-        else if(!close)add("往",chart?"走近地图桌":"走近鞍具台",()=>w.toFitting(q));
         else if(!chart||delivery)add(chart?"图":"领",label,()=>T.use(game,w,h,q,book));
-        if(chart&&close)add("引","查阅地图 · "+T.label(s),null,"guide");
+        if(chart)add("引","查阅地图 · "+T.label(s),null,"guide");
       }
-    }else if(h.doors.some(d=>Math.hypot(p.x-d.x,p.z-d.z)<1.9)){
-      prompt="选择出口";icon="inspect";
     }
-    if(menu)for(const d of h.doors)add("出",h.doors.length===1?"回到厅前":"出门 · "+(d.index===0?"左门":"右门"),()=>w.leaveHome(d.index));
   }else if(seal&&!s.worldEvents[seal.id]){
     prompt="拓印 · "+seal.name;icon="altar";
     if(menu)add("印",prompt,()=>T.impression(game,w,seal));
@@ -72,9 +70,6 @@ function archLanding(w,menu=true,game,book){
     const ringing=s&&s.time-w.chime<1.37;
     prompt=ringing?"钟声回荡":"敲响铜钟";icon="altar";
     if(menu&&!ringing)add("钟",prompt,()=>T.ring(game,w));
-  }else if(door){
-    prompt="进入 · "+door.home.name;icon=door.home.role==="charts"||door.home.role==="hall"?"read":"inspect";
-    if(menu)add("进",prompt,()=>w.visit(door));
   }else if(horse&&s.time-w.feed.at>=2.8){
     prompt="喂马 · 蓝草";icon="inspect";
     if(menu)add("马",prompt,()=>T.feed(game,w,horse));
@@ -121,7 +116,7 @@ function archLanding(w,menu=true,game,book){
       }
     }
   }
-  const priority=bell||!!h||!!door||!!seal&&!s.worldEvents[seal.id]||
+  const priority=bell||!!(h&&prompt)||!!seal&&!s.worldEvents[seal.id]||
     !!horse&&s.time-w.feed.at>=2.8||!!w.mode;
   return {title,heading,prompt,choices,status,icon,priority,outside};
 }

@@ -10,13 +10,49 @@ import {firstMesh} from "./web-mesh.mjs";
 const dims={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};
 const sizes={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4};
 
+// UV seams repeat many positions and normals. Reference the preceding
+// occurrence *within this attribute*, without welding or reordering vertices.
+// Positions use the existing web grid. Normals retain all signed 16 bits.
+function repeatTriples(input,encoded,count,stride){
+  const position=stride===12,Type=position?Float32Array:Int16Array;
+  const src=new Type(input.buffer,input.byteOffset,input.length/Type.BYTES_PER_ELEMENT);
+  const seen=new Map(),values=new Int16Array(count*3),out=Buffer.alloc(input.length);
+  let n=0;
+  for(let j=0,k=0;j<count;j++,k+=position?3:4){
+    const x=position?Math.round(src[k]*4096):src[k];
+    const y=position?Math.round(src[k+1]*4096):src[k+1];
+    const z=position?Math.round(src[k+2]*4096):src[k+2];
+    if(position?(x!==(x<<16>>16)||y!==(y<<16>>16)||z!==(z<<16>>16)):src[k+3]!==0)return;
+    const key=(x*65536+y)*65536+z,prev=seen.get(key);
+    if(prev!==undefined&&j-prev<=65535){
+      out[j]=j-prev;out[j+count]=(j-prev)>>>8;
+    }else{
+      values[3*n]=x;values[3*n+1]=y;values[3*n+2]=z;n++;
+    }
+    seen.set(key,j);
+  }
+  if(n>count*.82)return;
+  // Zero reference means a new literal. Store signed, wrapping deltas
+  // separately for each component, in low and high byte planes.
+  for(let d=0;d<3;d++){
+    let prev=0,at=2*count+2*d*n;
+    for(let k=d;k<n*3;k+=3,at++){
+      const value=values[k],delta=(value-prev)<<16>>16;
+      const code=(delta<<1)^(delta>>15);
+      out[at]=code;out[at+n]=code>>>8;
+      prev=value;
+    }
+  }
+  if(gzipSync(out,{level:5}).length+2048<gzipSync(encoded,{level:5}).length)return {out,n};
+}
+
 // Work in whole attribute units before byte shuffling. Bound position
 // error to 0.125 mm on the world mesh and UV error to < 0.04 texels at
 // 4K. Use the same grid for adjacent pieces. Never quantize skinning,
 // timestamps, node transforms, or indices.
 function encode(doc,chunks,key){
   const original=key==="hill"?chunks.slice():null;
-  const roles=new Map(),seen=new Set(),columns=[],fixed=[],planar=[];
+  const roles=new Map(),seen=new Set(),columns=[],fixed=[],planar=[],repeated=[];
   for(const m of doc.meshes)for(const p of m.primitives){
     for(const [role,i] of Object.entries(p.attributes))roles.set(i,role);
   }
@@ -68,7 +104,6 @@ function encode(doc,chunks,key){
         }
         k+=3*a.count;
       }
-      fixed.push([i,lane,step]);
     }else{
       let b=0;
       for(let j=0;j<stride;j++){
@@ -77,14 +112,25 @@ function encode(doc,chunks,key){
           bytes[b++]=input[k]-last;last=input[k];
         }
       }
-      columns.push([i,-stride]);
     }
+    if(lane===3&&a.count>=2500&&!a.sparse&&!a.byteOffset&&v.byteLength===a.count*stride&&
+       ((role==="POSITION"&&!exact)||(role==="NORMAL"&&a.componentType===5122&&stride===8))){
+      const rows=repeatTriples(input,bytes,a.count,stride);
+      if(rows){
+        repeated.push([i,stride,rows.n]);
+        chunks[2*i]=rows.out;
+        continue;
+      }
+    }
+    if(exact)columns.push([i,-stride]);
+    else fixed.push([i,lane,step]);
     chunks[2*i]=bytes;
   }
   doc.asset.extras={...doc.asset.extras};
   if(columns.length)doc.asset.extras.transferColumns=columns;
   if(fixed.length)doc.asset.extras.transferFixed=fixed;
   if(planar.length)doc.asset.extras.transferPlanar=planar;
+  if(repeated.length)doc.asset.extras.transferRepeat=repeated;
 }
 
 // Only draw an interim mesh where no assembly code reads particular
@@ -262,5 +308,7 @@ export async function packLusgate(read,emit,keys){
     }
     finish();
   }
-  return result;
+  // Keep the byte-efficient bins, but expose them to the download queue
+  // in scene construction order. Several early GLBs share the last bin.
+  return Object.fromEntries([...new Set([...priority,...keys])].map(k=>[k,result[k]]));
 }

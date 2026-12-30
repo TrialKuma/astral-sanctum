@@ -557,13 +557,9 @@ async function buildLusgateDistrict(T,region,low,progress,batch={}){
    }
  }
  // The shell and furnishings only appear behind an opening door. Start
- // outside on the complete street, but include them in a doorstep resume.
- // Check actual door positions, independent of house IDs or their density.
- const nearDoor=p=>{
-   const x=p.x-region.x,z=p.z-region.z;
-   const houses=V.terrain.houses;
-   return houses.locate(x,z)||houses.byId.some(h=>h&&h.doors.some(d=>hypot(d.x-x,d.z-z)<5));
- };
+ // outside on the complete street. Only an indoor save or a player who
+ // actually crossed the threshold needs to wait for these assets.
+ const inRoom=p=>V.terrain.houses.locate(p.x-region.x,p.z-region.z)!=null;
  let furnished=false,furnishing,retry=0;
  async function furnish(){
    await load(indoor,2,false);
@@ -579,7 +575,7 @@ async function buildLusgateDistrict(T,region,low,progress,batch={}){
    });
  }
  function waiting(p){
-   if(furnished||!nearDoor(p))return '';
+   if(furnished||!inRoom(p))return '';
    scheduleRooms();
    return retry?'正在重新载入卢斯盖特室内…':'正在载入卢斯盖特室内…';
  }
@@ -710,7 +706,7 @@ async function buildLusgateDistrict(T,region,low,progress,batch={}){
  if(!sunmap)prepareHill();
  prime=null;
  delete window.LusgateFacades;
- if(!platform.frame||batch.player&&nearDoor(batch.player))await furnish();
+ if(!platform.frame||batch.player&&inRoom(batch.player))await furnish();
  // The close blades retain the original scan's vertices, indices and UVs.
  region.harvestScan=()=>glbs.grass?.scene.getObjectByProperty("isMesh",true);
  region.sward={sunmap,bounds,detail,grove:{pine:glbs.pine,grove:glbs.grove,cypress:glbs.cypress,spire:glbs.spire},

@@ -220,10 +220,10 @@ function createLusgateRooms(T,root,region,glbs,leaves,floor=bindLusgateFloor(T,g
   function sync(w,seconds,lights,hem){
     const p=w.p;
     const dt=max(0,min(.12,seconds-last));last=seconds;
-    // Two doorways may share a corner. Show the reachable door the player
-    // selected, even while the approach first steps away from its jamb.
+    // Passing a facade must never reveal its interior. Only a crossed
+    // threshold or a deliberately selected route opens the room.
     const target=w.mode==="visit"?w.target?.look:null;
-    const h=w.home||target?.home||w.door?.home||SunWalk.terrain.houses.closest(p,3.62)?.home||null;
+    const h=w.home||target?.home||null;
     if(h!==house)assign(h);
     if(!h)return;
     for(const d of h.doors){
@@ -232,7 +232,7 @@ function createLusgateRooms(T,root,region,glbs,leaves,floor=bindLusgateFloor(T,g
       const distance=hypot(d.x-p.x,d.z-p.z);
       const angle=1.493*(1-SunWalk.clamp((distance-1.25)/.92,0,1));
       panel.rotation.y+=(angle-panel.rotation.y)*(1-Math.exp(-dt*23));
-      if(distance<.71)panel.rotation.y=1.493;
+      if(distance<.71||w.home===h&&distance<1.45)panel.rotation.y=1.493;
     }
     const interior=w.home===h,publicHall=h.type==="hall";
     if(interior)hem.intensity=1.69;

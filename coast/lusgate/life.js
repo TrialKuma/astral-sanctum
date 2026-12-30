@@ -80,6 +80,34 @@ globalThis.LusgateLife=(()=>{
     }
     return true;
   }
+  async function readMoth(detail){
+    const academy=GrandeWorld.get("plorant"),resident=academy.templates?.get?.("moth");
+    if(resident)return resident;
+    const tier=detail==="full"?"full":"light",delivery=globalThis.CoastDelivery;
+    const entry=delivery?.catalog?.lusgateMoth?.[tier],assets=globalThis.CoastPlatform?.browser?.assets;
+    if(entry&&assets?.gunzip&&assets.request){
+      try{
+        const blob=await assets.request(entry.url,{cache:"force-cache",timeout:45000},response=>{
+          if(!response.ok)throw Error("Missing moth");
+          return response.blob();
+        });
+        if(blob.size!==entry.bytes)throw Error("Incomplete moth");
+        const buffer=await assets.gunzip(blob);
+        if(buffer.byteLength!==entry.size)throw Error("Invalid moth");
+        const glb=await new CoastGLTFLoader().parseAsync(buffer,"");
+        const insect=glb.scene.getObjectByName("moth"),body=insect?.getObjectByProperty("isSkinnedMesh",true);
+        if(!body?.material.map||!body.skeleton?.bones.length)throw Error("Missing moth rig");
+        delivery.refine(glb);
+        body.castShadow=body.receiveShadow=true;
+        body.material.map.anisotropy=tier==="full"?4:2;
+        insect.removeFromParent();
+        return insect;
+      }catch{
+        // A partial deployment can still serve the academy's shared rig.
+      }
+    }
+    return (await academy.readScans("actors",detail)).get("moth");
+  }
   function install(region){
     region.npcs.push(...residents.map(a=>({...a,resident:true})),...sights,fountain);
     region.clear=clearView;
@@ -87,13 +115,13 @@ globalThis.LusgateLife=(()=>{
       id:"lu-"+key,name,x,z,loot,amount,flight,resource:true,type:"dewgrass",kind:"dewgrass",skin:"dewgrass",
       size:flight?1.12:1,hp:flight?84:130,labelHeight:flight?1.85:1.65
     })));
-    // Only decode the shared actor pack on an actual visit. Loading the city
-    // of Plorant, or marking its terrain ready here, would break later travel.
+    // A failed street read may be retried without re-decoding the rig.
+    // Never mark the academy or its terrain ready from this district.
     const prepare=region.prepare;
-    let ready;
+    let ready,rig;
     region.prepare=(T,detail)=>ready??=(async()=>{
-      const [actors]=await Promise.all([
-        GrandeWorld.get("plorant").readScans("actors",detail),prepare(T,detail)
+      const [template]=await Promise.all([
+        rig??=readMoth(detail).catch(error=>{rig=null;throw error;}),prepare(T,detail)
       ]);
       const mount=region.mount;
       // Street loading and the meadow can finish in either order. Read the
@@ -127,7 +155,7 @@ globalThis.LusgateLife=(()=>{
       };
       region.mount=options=>{
         const stage=mount(options),scene=options.scene;
-        const flight=flightPaths(T,scene,actors.get("moth"),region);
+        const flight=flightPaths(T,scene,template,region);
         return {...stage,update(frame){
           stage.update(frame);
           flight(frame);

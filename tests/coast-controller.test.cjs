@@ -433,13 +433,13 @@ test("地图拖动结束时释放捕获，忽略罗盘穿透点击并按当前�
     Coast:{byId:new Map([["port",{name:"港口"}],["guild",{name:"工会"}]])}};
   load("atlas",context);
   const trips=[],moves=[];
-  const game={catalogue:{world:context.Coast},zone:()=>"port",state:{localZone:"port"},canTravel:()=>true,inCombat:()=>false,
+  const game={catalogue:{world:context.Coast},zone:()=>"port",state:{localZone:"port",player:{x:1,z:2}},canTravel:()=>true,inCombat:()=>false,
     warpToZone(id){trips.push(id);return true;}};
   const session={current:()=>game,setMode(open,local=true){
     session.atlas=open;game.state.localAtlas=local;
     atlas.render(open,local);
   }};
-  const view={resize(){},zoomChart:()=>1,dragChart:(x,y)=>moves.push([x,y])};
+  const view={resize(){},zoomChart:()=>1,dragChart:(x,y)=>moves.push([x,y]),ground:()=>0,centerChart(){}};
   const atlas=context.createCoastAtlas({session,view});
   session.setMode(true);
   by("chart-close").onclick({detail:1});
@@ -480,9 +480,12 @@ test("地图跨区只切换图例，拖动信标不触发传送，定位和折�
     session.atlas=open;state.localAtlas=local;state.localZone=game.zone();
     atlas.render(open,local);
   }};
-  const view={resize(){},zoomChart(d,id,near){frames.push([d,id,near]);return 1;},dragChart:()=>"reed"};
+  const centers=[];
+  const view={resize(){},zoomChart(d,id,near){frames.push([d,id,near]);return 1;},dragChart:()=>"reed",
+    ground:(x,z)=>x+z,centerChart:p=>centers.push({...p})};
   const atlas=ctx.createCoastAtlas({session,view});
   session.setMode(true);
+  assert.deepEqual(centers,[{x:6,z:12,mapY:18}]);
   const pins=by("beacon-pins"),beacon=surface();
   beacon.dataset.beacon="quay";beacon.closest=()=>beacon;
   pins.fire("pointerdown",{target:beacon});
@@ -490,7 +493,10 @@ test("地图跨区只切换图例，拖动信标不触发传送，定位和折�
   assert.equal(state.localZone,"reed");
   assert.equal(frames.length,1,"拖动越过地区边界不能触发缩放");
   pins.fire("pointerup",{target:beacon});
+  assert.equal(centers.length,1,"拖动后不追随玩家");
   by("chart-fit").onclick();
+  assert.equal(centers.length,2);
+  assert.deepEqual(centers[1],{x:6,z:12,mapY:18});
   pins.onclick({target:beacon,detail:1});
   assert.deepEqual(trips,[],"拖动后合成的信标点击必须忽略");
   const sail=by("sail"),finger={pointerType:"touch",pointerId:5,button:0,clientX:90,clientY:20};
@@ -499,6 +505,7 @@ test("地图跨区只切换图例，拖动信标不触发传送，定位和折�
   by("chart-places").onclick({target:{closest:()=>({dataset:{region:"reed"}})}});
   assert.equal(state.localAtlas,true);assert.equal(state.localZone,"reed");
   assert.deepEqual(frames.at(-1),[0,"reed",true]);
+  assert.equal(centers.length,2,"主动选别的地区不拉回角色");
   assert.equal(by("depart").disabled,true);
   by("depart").onclick();
   assert.deepEqual(trips,[]);

@@ -1,8 +1,12 @@
 /* World-space rewards and warnings. The scene owns movement and aim input. */
-#you-are-here{position:absolute;width:19px;height:19px;border-radius:50%;background:#0b4051;border:1px solid #9af1ed;
- box-shadow:0 0 0 1.5px #0c1c28,0 1px 5px #001622b3;z-index:4;pointer-events:none;transform:translate(-50%,-50%)}
-#you-are-here::after{content:"";position:absolute;inset:-2px 2px 2px;background:#fffdf3;
- clip-path:polygon(50% 0,98% 94%,50% 75%,2% 94%);transform-origin:50% calc(50% + 2px);transform:rotate(var(--facing,0rad))}
+#you-are-here{position:absolute;box-sizing:border-box;width:30px;height:30px;border-radius:50%;background:#082e3d;border:2px solid #fff4c6;
+ box-shadow:0 0 0 2px #06202b,0 0 0 4px #57f8e5,0 2px 8px 4px #061d29a8;z-index:4;pointer-events:none;transform:translate(-50%,-50%)}
+#you-are-here::after{content:"";position:absolute;inset:1px 3px 3px;background:#fffdf0;
+ clip-path:polygon(50% 0,96% 98%,50% 76%,4% 98%);transform-origin:50% calc(50% + 1px);transform:rotate(var(--facing,0rad))}
+@media(prefers-reduced-motion:no-preference){
+ #you-are-here::before{content:"";position:absolute;inset:-6px;border:2px solid #8dfff0;border-radius:50%;animation:atlas-location 1.35s ease-out 2 both}
+ @keyframes atlas-location{from{transform:scale(1);opacity:.95}to{transform:scale(1.85);opacity:0}}
+}
 #map-points,#atlas,#map-hint{display:none}
 .port-atlas #map-points{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
 .atlas #atlas{display:flex;gap:8px;position:absolute;inset:auto max(12px,env(safe-area-inset-right)) max(15px,env(safe-area-inset-bottom)) auto;

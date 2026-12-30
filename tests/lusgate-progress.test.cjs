@@ -63,6 +63,75 @@ test("地表和整座街区共享一条下载进度，不因换阶段回零",()=
   assert.match(next.label,/12\.0 \/ 60\.0 MB/);
 });
 
+test("街区分片先于地表到达，等待资料、重试和场景接管共用一套进度，进屋另计",async()=>{
+  const {ctx,GrandeWorld}=require("./helpers/campaign.cjs")({hero:"knibbs"});
+  const city=GrandeWorld.get("lusgate"),platform=ctx.CoastPlatform.browser;
+  GrandeWorld.get("plorant").readScans=async()=>new Map();
+  let now=0,next,parcel,plans,fail,builds=0,stops=0,reads=0;
+  const warm=[],pack={url:"surface",script:"plan",bytes:1e6};
+  platform.time=()=>now;
+  platform.assets={
+    streaming:true,catalog:{lusgatePlans:pack,lusgate:{
+      hill:{bytes:1e6},arch:{bytes:2e6},town:{bytes:1e6},tree:{bytes:5e6},bed:{bytes:7e6,room:true}
+    }},
+    blob:parts=>parts[0],gunzip:data=>data,utf8:()=>JSON.stringify({
+      LusgateSky:1,LusgatePaving:1,LusgateLevels:1,LusgateLeaves:1,LusgateStreetLevels:1
+    }),
+    script:(url,options)=>{
+      assert.equal(url,pack.script);assert.equal(options.priority,"high");
+      return new Promise((resolve,reject)=>{plans=resolve;fail=reject;});
+    },
+    request(url,opts,consume){
+      reads++;
+      return consume({ok:true,next:()=>new Promise(resolve=>next=resolve)});
+    }
+  };
+  ctx.CoastDelivery={warmLusgate(observe,preload){
+    assert.ok(plans&&next,"先请求街区脚本与地表，再开始预载");
+    warm.push(preload);parcel=observe;
+    return ()=>{stops++;};
+  }};
+  const reading=()=>districtReading(city.loadState,now);
+  const first=city.prepare({},"light");
+  now=1000;parcel("first",1e6);
+  assert.equal(reading().ratio,.1);
+  next(new Uint8Array(pack.bytes));await turn();next(null);await turn();
+  now=21000;
+  assert.ok(reading().stalled);
+  parcel("second",2e6);parcel("third",1e6);
+  assert.ok(!reading().stalled);
+  assert.equal(reading().ratio,.5);
+  assert.match(reading().label,/等待街区资料.*5\.0 \/ 10\.0 MB/);
+  fail(Error("引导脚本中断"));
+  await assert.rejects(first,/引导脚本中断/);
+  const retry=city.prepare({},"light");
+  parcel("first",1e6);parcel("second",23);
+  assert.equal(reading().ratio,.5);
+  let report;
+  ctx.buildLusgateDistrict=async(t,r,low,notify)=>{
+    report=notify;
+    const alreadyReceived=builds ? .7 : .5;
+    assert.equal(reading().ratio,alreadyReceived);
+    notify(.03,"street",{loaded:0,total:9e6,count:4,ready:0});
+    assert.equal(reading().ratio,alreadyReceived);
+    parcel("fourth",2e6);
+    notify(.5,"street",{loaded:4e6,total:9e6,count:4,ready:3});
+    assert.equal(reading().ratio,.7);
+    if(!builds++)throw Error("街景中断");
+    parcel("fourth",5e6);
+    assert.match(reading().label,/整理街区模型 3 \/ 4/);
+    return ()=>({});
+  };
+  plans();await assert.rejects(retry,/街景中断/);
+  await city.prepare({},"light");
+  assert.deepEqual(warm,[true,true,false]);
+  assert.equal(reads,1);assert.equal(stops,3);
+  now=73000;report(.82,"rooms",{loaded:1e6,total:4e6,ready:0,count:2});
+  assert.equal(reading().ratio,.25);
+  assert.match(reading().label,/室内资源 1\.0 \/ 4\.0 MB/);
+  assert.equal(reading().elapsed,"已用 0 秒");
+});
+
 test("过境下载失败可立即重试，直到街区成功挂载才撤开遮罩",async()=>{
   const win={};
   vm.compileFunction(src("../vendor/three.file.min"),["window"])(win);

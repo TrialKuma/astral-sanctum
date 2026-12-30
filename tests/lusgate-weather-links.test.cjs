@@ -8,6 +8,28 @@ const T=lib.RiftFileThree;
 const near=(a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<tol,a+" vs "+b);
 const wrap=(v,w)=>v-w*Math.round(v/w);
 
+test("远处的地区地图经过工会边缘不请求城市模型，切换工会与步行仍可加载酒馆内外",async()=>{
+  const {Grande}=require("./helpers/campaign.cjs")({survey:true});
+  const paint=new Proxy({},{get:()=>()=>paint});
+  const scope={Grande,Coast:{},document:{createElement:()=>({getContext:()=>paint})},
+    GuildKit:{batches:()=>({add(){},update(){}})},makeGuildLand:()=>()=>{},
+    makeGuildFrontier:()=>({eachPlant(){},addNearbyPlants(){},build(){}})};
+  vm.runInNewContext(read("coast/guild"),scope);
+  const calls=[],scene=new T.Scene(),guild={prepare:async ids=>calls.push(ids),onMaterial(){},model(){}};
+  const draw=scope.GrandeCity.build(T,scene,{detail:"light",guild});
+  const p={x:Grande.guildX+40,z:78},state={player:p,time:0,localAtlas:true,localZone:"port"};
+  for(const z of [346,632]){
+    state.localZone=z===346?"port":"lusgate";
+    draw(state,true,1/60,440,868,{x:z===346?-142:-875,z});
+  }
+  assert.equal(calls.length,0);
+  state.localZone="guild";
+  draw(state,true,1/60,440,868,p);
+  assert.equal(calls.length,1);assert.ok(calls[0].has("bar")&&!calls[0].has("interior"));
+  draw(state,false,1/60,24,32);
+  assert.equal(calls.length,2);assert.ok(calls[1].has("bar")&&calls[1].has("interior"));
+});
+
 function street(){
   // Exercise the real street builder. The canvas paint and distant buildings
   // aren't rendered by this CPU test.

@@ -58,6 +58,36 @@ function createCoastDelivery(platform){
     const length=new DataView(buffer).getUint32(12,true);
     const doc=JSON.parse(assets.utf8(new Uint8Array(buffer,20,length)));
     const {transferColumns:cols,transferFixed:fixed}=doc.asset.extras||{};
+    // A zero distance consumes a literal triple. Other rows copy a previous
+    // row in this view, preserving every UV seam and the original index table.
+    for(const [i,stride,n] of doc.asset.extras?.transferRepeat||[]){
+      const {byteOffset,byteLength}=doc.bufferViews[i],count=byteLength/stride;
+      if((stride!==8&&stride!==12)||!Number.isInteger(count)||!Number.isInteger(n)||n<=0||n>count)
+        throw Error("Invalid repeated attribute");
+      const base=28+length+byteOffset,src=new Uint8Array(buffer,base,2*count+6*n).slice();
+      const Type=stride===12?Float32Array:Int16Array,step=stride===12?3:4,scale=stride===12?4096:1;
+      const dst=new Type(buffer,base,count*step);
+      // Each component's literal stream has an independent predictor.
+      // Copying a previous row must not advance any of the three streams.
+      let x=0,y=0,z=0,at=2*count;
+      for(let j=0,k=0;j<count;j++,k+=step){
+        const back=src[j]|src[j+count]<<8;
+        if(back){
+          if(back>j)throw Error("Invalid attribute reference");
+          const old=k-back*step;
+          dst[k]=dst[old];dst[k+1]=dst[old+1];dst[k+2]=dst[old+2];
+        }else{
+          const a=src[at]|src[at+n]<<8,b=src[at+2*n]|src[at+3*n]<<8,c=src[at+4*n]|src[at+5*n]<<8;
+          x=(x+((a>>>1)^-(a&1)))<<16>>16;
+          y=(y+((b>>>1)^-(b&1)))<<16>>16;
+          z=(z+((c>>>1)^-(c&1)))<<16>>16;
+          dst[k]=x/scale;dst[k+1]=y/scale;dst[k+2]=z/scale;
+          at++;
+        }
+        if(step===4)dst[k+3]=0;
+      }
+      if(at!==2*count+n)throw Error("Invalid attribute literals");
+    }
     // Restore the original GLB layout before the loader sees any data.
     // Fixed-point streams are component-major, signed deltas (ZigZag).
     for(const [i,lanes,scale] of fixed||[]){
@@ -171,35 +201,69 @@ function createCoastDelivery(platform){
   // first parcels while the plan is being decoded, then let the normal
   // scene jobs consume their ranges. Do not hold on to inflated buffers.
   const parcels=new Map();
+  let streetProgress,streetQueue;
+  // Browsers can be waiting for the plan script, or decoding several
+  // neighbours in the same parcel. Keep three transfers moving independently
+  // of those jobs. A direct request counts towards the same prefetch limit.
+  function fillStreet(){
+    if(!streetQueue?.size)return;
+    let slots=3,ahead=6;
+    for(const p of parcels.values())if(!p.room){
+      if(!p.done)slots--;
+      if(!p.claimed)ahead--;
+    }
+    // Bound retained data if the script or the main thread stalls.
+    while(slots-->0&&ahead-->0&&streetQueue.size){
+      const entry=streetQueue.values().next().value;
+      districtParcel(entry).blob.catch(()=>{ /* retried on demand */ });
+    }
+  }
   function districtParcel(entry){
     const {url,total}=entry;
+    streetQueue?.delete(url);
     if(parcels.has(url))return parcels.get(url);
     const pending=new Set(Object.values(catalog.lusgate).filter(v=>v.url===url));
-    const parcel={pending,listeners:new Set(),loaded:0};
+    const parcel={pending,listeners:new Set(),loaded:0,room:entry.room};
     parcels.set(url,parcel);
     parcel.blob=download({url,bytes:total},null,false,n=>{
-      parcel.loaded=n;
+      parcel.loaded=Math.max(parcel.loaded,n);
+      if(!parcel.room)streetProgress?.(url,parcel.loaded);
       for(const notify of parcel.listeners)notify(n);
+    }).then(blob=>{
+      parcel.done=true;
+      if(!parcel.room)fillStreet();
+      return blob;
     }).catch(error=>{
       if(parcels.get(url)===parcel)parcels.delete(url);
       throw error;
     });
     return parcel;
   }
-  function warmLusgate(){
+  function warmLusgate(progress,preload=true){
     if(!catalog?.lusgate||!assets.gunzip||!assets.streaming)return;
-    const urls=new Set();
-    for(const entry of Object.values(catalog.lusgate)){
-      if(entry.room||urls.has(entry.url))continue;
-      urls.add(entry.url);
-      districtParcel(entry).blob.catch(()=>{ /* normal reads retry */ });
-      if(urls.size===3)break;
+    // A retry can rejoin a parcel while the plans are still on the wire.
+    // Keep its download independent of the observer's lifetime.
+    if(progress){
+      streetProgress=progress;
+      for(const [url,p] of parcels)if(!p.room&&p.loaded)progress(url,p.loaded);
     }
+    const queue=streetQueue=preload?new Map():null;
+    if(queue){
+      for(const entry of Object.values(catalog.lusgate)){
+        if(!entry.room&&!parcels.has(entry.url))queue.set(entry.url,entry);
+      }
+      fillStreet();
+    }
+    return ()=>{
+      if(streetProgress===progress)streetProgress=null;
+      if(streetQueue===queue)streetQueue=null;
+    };
   }
   async function lusgate(key,progress){
     const entry=catalog?.lusgate?.[key];
     if(!entry||!assets.gunzip||!assets.streaming)return;
     const {start,bytes,url}=entry,parcel=districtParcel(entry);
+    if(!parcel.room&&!parcel.claimed){parcel.claimed=true;fillStreet();}
     const mark=n=>progress?.(Math.min(bytes,Math.max(0,n-start)),bytes);
     parcel.listeners.add(mark);
     try{

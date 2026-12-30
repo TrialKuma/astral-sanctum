@@ -1813,7 +1813,8 @@ async function makeCoastView(canvas,mapLabels,numberLayer,library,sceneryReady,a
     const placed=[];
     position.hidden=!local;
     if(local){
-      const pt=pos(p.x,hero.position.y+1.5,p.z);
+      // Match the atlas centre even on the lift or a steep hillside.
+      const pt=pos(p.x,surfaceAt(p.x,p.z),p.z);
       position.style.left=pt.x+"px";position.style.top=pt.y+"px";
       position.style.setProperty("--facing",Math.atan2(p.dirX,-p.dirZ*chartSlope)+"rad");
       placed.push(pt);

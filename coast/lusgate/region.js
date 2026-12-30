@@ -19,7 +19,7 @@
   }
   const ridgeTrails=[LusgateBridle.main,LusgateBridle.branch].map(path=>path.map(([u,,v])=>[u,v]));
   const height=(u,v)=>base+(Math.abs(u)<4&&Math.abs(v)<6?0:land.sample(u,v,false).y);
-  const script=file=>CoastPlatform.browser.assets.script("./coast/lusgate/"+file+".js?v=lu17",{timeout:60000});
+  const script=file=>CoastPlatform.browser.assets.script("./coast/lusgate/"+file+".js?v=lu18",{timeout:60000});
   // A retry can arrive while sibling scripts are still in flight. In
   // particular, executing mesh/list twice would empty the live packet table.
   const scripts=new Map(),batch={};
@@ -47,38 +47,67 @@
   }
   let preparing;
   async function prepare(T,detail){
+    let stopObserving;
     if(!preparing)preparing=(async()=>{
-      region.progress=0;
+      const {assets}=CoastPlatform.browser,pack=assets.catalog?.lusgatePlans;
       const clock=()=>CoastPlatform.browser.time();
       const status=region.loadState={started:clock()};
+      region.progress=0;
+      // The packet reader and the GLB loader see the same bytes. Count the
+      // furthest offset per file, even across retries, then use the larger
+      // of that sum and the scene's accounting (which includes fallbacks).
+      function downloaded(bytes){
+        const transfer=status.transfer;
+        if(bytes<=transfer.loaded)return;
+        transfer.loaded=Math.min(bytes,transfer.total);
+        status.changed=clock();
+        region.progress=Math.max(region.progress,.81*transfer.loaded/transfer.total);
+      }
+      function received(url,n){
+        const transfer=status.transfer,delta=n-(transfer.offsets.get(url)||0);
+        if(delta<=0)return;
+        transfer.offsets.set(url,n);
+        transfer.bytes+=delta;
+        downloaded(transfer.bytes);
+      }
       function report(value,phase,detail){
         // A deferred indoor read has its own clock, not the age of the city.
         if(phase==="rooms"&&status.phase!=="rooms")status.started=clock();
         status.phase=phase;status.detail=detail;status.changed=clock();
-        if(!region.templates)region.progress=value;
+        if(status.transfer&&(phase==="surfaceFiles"||phase==="surfaces"||phase==="street")){
+          if(phase==="surfaceFiles")received(pack.url,detail.loaded);
+          if(phase==="street")downloaded(pack.bytes+detail.loaded);
+          value=.81*status.transfer.loaded/status.transfer.total;
+        }
+        if(!region.templates)region.progress=Math.max(region.progress,value);
       }
-      const {assets}=CoastPlatform.browser,pack=assets.catalog?.lusgatePlans;
-      // Once the plans are ready, the street builder can request only
-      // missing parts on retry. A second warm-up would re-fetch used packs.
-      if(pack&&!batch.plans)globalThis.CoastDelivery?.warmLusgate?.();
+      let outstanding;
+      if(pack&&assets.gunzip&&assets.streaming){
+        // Use one byte scale for terrain and the outdoor parcels. Include
+        // neither indoor-only data nor optional close-up refinements.
+        const total=Object.values(assets.catalog.lusgate||{}).reduce((n,part)=>n+(part.room?0:part.bytes),pack.bytes);
+        status.transfer=batch.transfer??={loaded:0,total,offsets:new Map(),bytes:0};
+        status.waitingPlans=!batch.plans;
+        report(0,"surfaceFiles",{loaded:scripts.has(pack.url)?pack.bytes:0,total:pack.bytes});
+        // All other street downloads depend on this small script. Dispatch
+        // it ahead of the much larger speculative parcels on slow networks.
+        const plans=include(pack.script,url=>assets.script(url,{timeout:60000,priority:"high"})).then(()=>{
+          status.waitingPlans=false;status.changed=clock();
+        });
+        const surfaces=include(pack.url,()=>readSurfaces(assets,pack,report));
+        // Rejoin in-flight parcels without warming previously used packs.
+        stopObserving=globalThis.CoastDelivery?.warmLusgate?.(received,!batch.plans);
+        outstanding=Promise.allSettled([plans,surfaces]);
+      }
       // The paddock is visible at the arrival point. Let its real skinned
       // material join the first link pass. The fauna loader owns retries.
       globalThis.WildFauna?.warm?.("windram",true);
       region.pastureRequested=true;
       region.preparePasture?.();
-      if(pack&&assets.gunzip&&assets.streaming){
-        // Use one byte scale for terrain and the outdoor parcels. Include
-        // neither indoor-only data nor optional close-up refinements.
-        status.terrainBytes=pack.bytes;
-        status.streetBytes=Object.values(assets.catalog.lusgate||{}).reduce((n,part)=>n+(part.room?0:part.bytes),0);
-        if(scripts.has(pack.url))report(.03,"plans",{ready:0,count:1});
-        else report(0,"surfaceFiles",{loaded:0,total:pack.bytes});
+      if(outstanding){
         // Start the independent transfers together. Retain a completed
         // sibling across failures without evaluating the plan twice.
-        const results=await Promise.allSettled([
-          include(pack.script,url=>assets.script(url,{timeout:60000})),
-          include(pack.url,()=>readSurfaces(assets,pack,report))
-        ]);
+        const results=await outstanding;
         const failed=results.find(result=>result.status==="rejected");
         if(failed)throw failed.reason;
         batch.plans=true;
@@ -94,7 +123,7 @@
       report(.03,"surfaces");
       region.mount=await buildLusgateDistrict(T,region,detail==="light",report,batch);
       report(.9,"actors");
-    })().catch(error=>{preparing=null;throw error;});
+    })().finally(()=>stopObserving?.()).catch(error=>{preparing=null;throw error;});
     return preparing;
   }
   // The walking guide looks almost straight down. The campaign chart

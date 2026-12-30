@@ -57,7 +57,7 @@ globalThis.CoastPlatform=(()=>{
     }
     // Classic packets can export a global or attach a payload to currentScript.
     // In both cases file:// works without a fetch or a local server.
-    function script(src,{field,timeout,keep=false}={}){
+    function script(src,{field,timeout,keep=false,priority}={}){
       return new Promise((resolve,reject)=>{
         const el=host.document.createElement("script");
         let timer;
@@ -74,6 +74,7 @@ globalThis.CoastPlatform=(()=>{
         el.onerror=()=>finish(false);
         if(timeout)timer=host.setTimeout(el.onerror,timeout);
         try{
+          if(priority)el.fetchPriority=priority;
           el.src=versioned(src);
           host.document.head.append(el);
         }catch{finish(false);}

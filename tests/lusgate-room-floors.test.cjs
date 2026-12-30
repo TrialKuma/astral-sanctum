@@ -139,14 +139,14 @@ test("两种户型按原地板裁地，保留门外踏步和楼板上下的外�
     }
   }
   assert.equal(maps.size,2);
-  // At this corner the nearest door is across a curb. Keep the same
-  // furnished room and door leaf as the action offered on the street.
+  // A passer-by at this corner should not open either house. An explicit
+  // route still cuts away only the chosen one.
   const w=V.world(),x=-23.172532,z=-141.16394;
   Object.assign(w.p,V.terrain.sample(x,z),{x,z,on:false});
   assert.equal(V.terrain.houses.closest(w.p).home,home(113));
   assert.equal(w.door.home,home(122));
   active.sync(w,2,lights,{});
-  assert.ok(cut(home(122).x,home(122).level+.1,home(122).z));
+  for(const h of [home(113),home(122)])assert.equal(cut(h.x,h.level+.1,h.z),false);
   assert.ok(w.visit());
   for(let i=0;i<150&&w.mode;i++){
     w.advance(1/60);

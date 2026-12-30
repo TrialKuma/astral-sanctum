@@ -829,7 +829,7 @@ function makeGuild(){
         const m=masonry(T);fallbackLamp(m,0,0,0,1,false,false);return m.finish().children[0];
       });
     }
-    let lastColumn,lastRow,lastScale,lastAtlas,atlasLoaded=false,overview=false;
+    let lastColumn,lastRow,lastScale,lastAtlas,overview=false;
     return (s,atlas,dt,hx=23,hz=24,focus,observation,inFrame,atEye=false)=>{
       const p=s.player,centre=observation||(atlas&&focus?focus:p),x=centre.x-origin,z=centre.z;
       // The map legend changes under a moving pointer. Keep the visible
@@ -838,10 +838,15 @@ function makeGuild(){
       world.visible=whole||Math.abs(x)<plan.rx+hx+margin&&Math.abs(z)<plan.rz+hz+margin;
       if(!world.visible)return;
       const column=Math.floor(x/12),row=Math.floor(z/12),scale=Math.ceil(Math.max(hx,hz)/12);
-      if(!atlasLoaded&&(whole||atlas!==lastAtlas||column!==lastColumn||row!==lastRow||scale!==lastScale)){
-        lastColumn=column;lastRow=row;lastScale=scale;lastAtlas=atlas;atlasLoaded=whole;
-        scans.prepare(whole?undefined:modelsNear(x,z,Math.max(hx,48),Math.max(hz,58),atlas)).catch(err=>{
-          console.error(err);lastColumn=lastRow=undefined;atlasLoaded=false;
+      // Tall regional charts can clip the guild farmland even from the
+      // harbour. Keep the shared terrain, but do not queue the whole city's
+      // model library unless the player actually looks at its streets.
+      const chartGuild=whole||atlas&&Math.abs(x)<190&&Math.abs(z)<161;
+      if((!atlas||chartGuild)&&(atlas!==lastAtlas||!atlas&&(column!==lastColumn||row!==lastRow||scale!==lastScale))){
+        lastColumn=column;lastRow=row;lastScale=scale;lastAtlas=atlas;
+        const ids=atlas?modelsNear(0,0,Infinity,Infinity,true):modelsNear(x,z,Math.max(hx,48),Math.max(hz,58));
+        scans.prepare(ids).catch(err=>{
+          console.error(err);lastColumn=lastRow=lastAtlas=undefined;
         });
       }
       if(!api.roof){

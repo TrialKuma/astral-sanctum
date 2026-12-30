@@ -7,7 +7,7 @@ function createCoastAtlas({session,view}){
   const by=id=>document.getElementById(id);
   const canvas=by("terrain"),tags=by("tags"),pins=by("beacon-pins"),mapButton=by("show-map");
   const picker=by("chart-region"),menu=by("chart-menu"),places=by("chart-places"),travel=by("depart");
-  let selected=current().zone();
+  let selected=current().zone(),mapOpen=false;
   const nameOf=(id,world)=>id==="guild"?"联合工会":world.byId.get(id).name;
   // localZone is the map legend, never the hero's physical district.
   // Browsing a district never moves the player or lights a beacon.
@@ -113,10 +113,15 @@ function createCoastAtlas({session,view}){
     by("chart-out").disabled=scale<=1;
     by("chart-in").disabled=scale>=6;
   }
+  function locatePlayer(){
+    const {x,z}=current().state.player;
+    view.centerChart({x,z,mapY:view.ground(x,z)});
+  }
   tool(by("chart-fit"),()=>{
     const game=current();
     selectZone(game.zone());
     chartZoom(0,game.state.localAtlas?selected:null);
+    if(game.state.localAtlas)locatePlayer();
   });
   tool(by("chart-in"),()=>chartZoom(.42));
   tool(by("chart-out"),()=>chartZoom(-.42));
@@ -158,7 +163,8 @@ function createCoastAtlas({session,view}){
   canvas.addEventListener("pointerleave",()=>coordinates?.leave());
   const chartClose=by("chart-close");
   function renderMap(openAtlas,local){
-    const s=current().state;
+    const opening=openAtlas&&!mapOpen,s=current().state;
+    mapOpen=openAtlas;
     clear();hideMenu();by("map-hint").hidden=true;
     document.body.classList.toggle("atlas",openAtlas);
     mapButton.setAttribute("aria-expanded",String(openAtlas));
@@ -172,9 +178,10 @@ function createCoastAtlas({session,view}){
     }
     selectZone(s.localZone);
     chartZoom(0,local?selected:null);
+    if(opening&&local)locatePlayer();
     by("chart-scope").textContent=local?"世界地图":"地区地图";
     const fit=by("chart-fit");
-    fit.title=local?"回到所在地区":"复位全图";fit.setAttribute("aria-label",fit.title);
+    fit.title=local?"回到我的位置":"复位全图";fit.setAttribute("aria-label",fit.title);
     chartClose.focus({preventScroll:true});
   }
 

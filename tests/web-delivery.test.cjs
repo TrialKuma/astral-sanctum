@@ -498,6 +498,59 @@ test("an outage retries the compact file without cascading into larger downloads
   assert.deepEqual(calls,Array(3).fill(entry.first.url));
   assert.deepEqual(status,[[0,entry.bytes,false],[0,entry.bytes,true],[0,entry.bytes,true]]);
 });
+test("卢城预取按街区文件报告，合包不重复，重连可读已有进度，室内不混入",async()=>{
+  const {entry,blob,model}=fixture();
+  const pack=(url,start=0,count=1)=>({...entry,url,start,total:blob.length*count});
+  const paths=[],seen=[],resumed=[];
+  let writer;
+  const w=boot(entry,{fetch:async src=>{
+    paths.push(src);
+    if(src==="first")return new Response(new ReadableStream({start(c){
+      writer=c;c.enqueue(blob.subarray(0,13));
+    }}));
+    return new Response(blob);
+  }});
+  w.CoastCatalog.lusgate={
+    bed:{...pack("indoor"),room:true},hill:pack("first",0,2),arch:pack("first",blob.length,2),
+    town:pack("second"),watch:pack("third"),tree:pack("fourth"),grass:pack("fifth")
+  };
+  const delivery=w.CoastDelivery;
+  const stop=delivery.warmLusgate((url,n)=>seen.push([url,n]));
+  await new Promise(setImmediate);
+  assert.deepEqual(paths,["first","second","third","fourth","fifth"]);
+  assert.deepEqual(seen.filter(([url])=>url==="first"),[["first",13]]);
+  const resume=delivery.warmLusgate((url,n)=>resumed.push([url,n]),false);
+  stop();
+  assert.deepEqual(resumed,[["first",13],["second",blob.length],["third",blob.length],["fourth",blob.length],["fifth",blob.length]]);
+  writer.enqueue(Buffer.concat([blob.subarray(13),blob]));writer.close();
+  for(const key of ["hill","arch","town","watch","bed","tree"])assert.ok(model.equals(await delivery.lusgate(key)));
+  assert.deepEqual(resumed.slice(5),[["first",2*blob.length]]);
+  resume();
+  await delivery.lusgate("grass");
+  assert.equal(resumed.length,6);
+  assert.deepEqual(paths,["first","second","third","fourth","fifth","indoor"]);
+});
+test("街区预载三个并行，读完即补位，解除等待后不再新开，按需读取不会重复",async()=>{
+  const {entry,blob,model}=fixture(),pending=new Map(),paths=[];
+  const w=boot(entry,{fetch:src=>new Promise(resolve=>{
+    paths.push(src);pending.set(src,()=>resolve(new Response(blob)));
+  })});
+  const keys=["hill","town","arch","trim","gate","horse","lamp","bed"];
+  w.CoastCatalog.lusgate=Object.fromEntries(keys.map(k=>[k,{...entry,start:0,url:k,total:blob.length,room:k==="bed"}]));
+  const d=w.CoastDelivery,stop=d.warmLusgate(()=>{});
+  assert.deepEqual(paths,keys.slice(0,3));
+  const take=d.lusgate("gate");
+  pending.get("town")();await new Promise(setImmediate);
+  assert.deepEqual(paths,["hill","town","arch","gate"]);
+  pending.get("gate")();assert.ok(model.equals(await take));
+  assert.deepEqual(paths,["hill","town","arch","gate","trim"]);
+  stop();
+  for(const k of ["hill","arch","trim"])pending.get(k)();
+  await new Promise(setImmediate);
+  assert.equal(paths.length,5);
+  assert.ok(model.equals(await d.lusgate("trim")));
+  assert.equal(paths.length,5);
+});
 test("guild scans share one compressed transfer and expose independent aligned views",async()=>{
   const {entry}=fixture();
   const data=Buffer.from([1,2,3,4,5,6,7]),packet=gzipSync(data);

@@ -66,7 +66,7 @@ test("马场围栏逐件选级，保留原 UV、镜外投影和玩家身边的�
   assert.equal(frame(0,0).size,0);
 });
 
-test("首次靠近 11 号住宅与离开时只更新地板遮罩，不切换草坡和铺路程序",async()=>{
+test("路过 11 号住宅不剖开地面，进出时只更新地板遮罩，不切换草坡和铺路程序",async()=>{
   const {c,T,scan}=await scanFile("lu-inner-town");
   c.SunWalk=require("../coast/lusgate/walk.js");
   vm.runInContext(fs.readFileSync(path.join(__dirname,"../coast/lusgate/interiors.js"),"utf8"),c);
@@ -98,6 +98,9 @@ test("首次靠近 11 号住宅与离开时只更新地板遮罩，不切换草�
   const home={...c.SunWalk.terrain.houses.get(11),pieces:[]};
   const lights=[new T.PointLight(),new T.PointLight()];
   rooms.sync({p:home.doors[0],door:{home}},1,lights,{});
+  assert.equal(floor.roomMap.value,null);
+  outside();
+  rooms.sync({p:home.doors[0],home},1.1,lights,{});
   assert.ok(floor.roomMap.value.isDataTexture);
   assert.ok(floor.roomFrame.value.determinant()!==0);
   assert.deepEqual(state(),initial);

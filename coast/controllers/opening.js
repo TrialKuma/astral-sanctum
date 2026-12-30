@@ -3,14 +3,24 @@
 // A percentage belongs to a measured transfer. Parsing, assembly and the
 // first draw are separate stages whose duration is not known in advance.
 function districtReading(state,now,started=state.started){
-  const {phase,detail}=state,seconds=Math.floor((now-started)/1000);
+  const {phase,detail,transfer}=state,seconds=Math.floor((now-started)/1000);
   const idle=Math.floor((now-state.changed)/1000);
+  const mb=n=>(n/1e6).toFixed(1);
   let label,ratio;
-  if(phase==="street"||phase==="rooms"||phase==="surfaceFiles"){
+  // Keep the same counter while the plan script runs and the terrain
+  // decodes. The script itself has no measurable byte stream.
+  if(transfer&&(phase==="surfaceFiles"||phase==="surfaces"||phase==="street")){
+    if(phase==="street"&&transfer.loaded===transfer.total)label="整理街区模型 "+detail.ready+" / "+detail.count;
+    else{
+      const waiting=phase==="surfaceFiles"&&state.waitingPlans&&detail.loaded===detail.total;
+      const name=waiting?"等待街区资料":phase==="street"?"街区资源":"地表与街区";
+      ratio=transfer.loaded/transfer.total;
+      label=name+" "+mb(transfer.loaded)+" / "+mb(transfer.total)+" MB";
+    }
+  }else if(phase==="street"||phase==="rooms"||phase==="surfaceFiles"){
     const name=phase==="street"?"街区":phase==="rooms"?"室内":"地表";
     const {loaded,total,ready,count}=detail;
     if(loaded<total){
-      const mb=n=>(n/1e6).toFixed(1);
       const before=phase==="street"?state.terrainBytes||0:0;
       const after=phase==="surfaceFiles"?state.streetBytes||0:0;
       const size=before+total+after;

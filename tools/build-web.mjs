@@ -174,19 +174,51 @@ function terrainOnly(doc,id){
   doc.accessors=accessors;
 }
 
+// The four Lusgate flights share a single Plorant rig. Copy its authored
+// subtree and references after mip selection, before pack remaps the views.
+// The academy still receives its original six actors and textures.
+function mothOnly(source){
+  const doc=structuredClone(source),scene=doc.scenes[doc.scene];
+  const root=scene.nodes.find(i=>doc.nodes[i].name==="moth");
+  const nodes=[],ids=new Map();
+  function visit(i){
+    if(ids.has(i))return ids.get(i);
+    const node=doc.nodes[i],id=nodes.length;
+    ids.set(i,id);nodes.push(node);
+    if(node.children)node.children=node.children.map(visit);
+    return id;
+  }
+  scene.nodes=[visit(root)];
+  const body=nodes.find(n=>n.skin!=null),skin=doc.skins[body.skin],mesh=doc.meshes[body.mesh];
+  const part=mesh.primitives[0],material=doc.materials[part.material];
+  const base=material.pbrMetallicRoughness.baseColorTexture,texture=doc.textures[base.index];
+  const image=texture.extensions?.EXT_texture_webp||texture;
+  // A changed source layout must be reviewed before pruning more bindings.
+  if(doc.animations?.length||doc.scenes.length!==1||nodes.filter(n=>n.mesh!=null).length!==1||
+    mesh.primitives.length!==1||part.targets||!skin.joints.every(i=>ids.has(i))||!ids.has(skin.skeleton)||
+    material.normalTexture||material.emissiveTexture||material.occlusionTexture||
+    material.pbrMetallicRoughness.metallicRoughnessTexture)throw Error("Unexpected moth layout");
+  doc.nodes=nodes;doc.skins=[skin];doc.meshes=[mesh];doc.materials=[material];
+  doc.textures=[texture];doc.images=[doc.images[image.source]];
+  body.skin=body.mesh=part.material=base.index=image.source=0;
+  skin.skeleton=ids.get(skin.skeleton);skin.joints=skin.joints.map(i=>ids.get(i));
+  const accessors=[],link=i=>accessors.push(doc.accessors[i])-1;
+  for(const key of Object.keys(part.attributes))part.attributes[key]=link(part.attributes[key]);
+  part.indices=link(part.indices);skin.inverseBindMatrices=link(skin.inverseBindMatrices);
+  doc.accessors=accessors;
+  return doc;
+}
+
 // Group the same byte of successive vertices before deflate. The operation
 // is reversible even for float bit patterns, joint indices and packed UVs.
 // Choose the smaller representation per view, including skipping the filter.
-function packColumns(doc,chunks){
+function packColumns(doc,chunks,sparse=false){
   const columns=[];
   const seen=new Set();
-  for(const a of doc.accessors){
-    const i=a.bufferView,v=doc.bufferViews[i];
-    if(!v||v.byteLength<2048||seen.has(i))continue;
+  function filter(i,stride){
+    const v=doc.bufferViews[i];
+    if(!v||v.byteLength<2048||seen.has(i)||!stride||v.byteLength%stride)return;
     seen.add(i);
-    const stride=v.byteStride||({SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type]*
-      ({5120:1,5121:1,5122:2,5123:2,5125:4,5126:4}[a.componentType]));
-    if(!stride||v.byteLength%stride)continue;
     const input=chunks[2*i];
     const cost=buf=>gzipSync(buf,{level:2}).length;
     let best=cost(input)-32,mode=0;
@@ -204,6 +236,17 @@ function packColumns(doc,chunks){
       if(size<best){best=size;mode=delta?-stride:stride;chunks[2*i]=bytes;}
     }
     if(mode)columns.push([i,mode]);
+  }
+  const bytes={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4};
+  for(const a of doc.accessors){
+    const stride={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type]*bytes[a.componentType];
+    filter(a.bufferView,doc.bufferViews[a.bufferView]?.byteStride||stride);
+  }
+  // A sparse morph can lack a base view altogether. Its sorted indices
+  // and its deltas are two independently tightly packed byte streams.
+  if(sparse)for(const {sparse:s,type,componentType} of doc.accessors)if(s){
+    filter(s.indices.bufferView,bytes[s.indices.componentType]);
+    filter(s.values.bufferView,{SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[type]*bytes[componentType]);
   }
   if(columns.length)doc.asset.extras={...doc.asset.extras,transferColumns:columns};
 }
@@ -253,6 +296,8 @@ async function buildModel(id){
       if(mid.length<source.length*.8)img.extras.fieldMap=emit("field", "webp",mid);
     }
   }
+  const tier=/^plorant\/actors-(light|full)$/.exec(id)?.[1];
+  if(tier)(catalog.lusgateMoth??={})[tier]=pack(mothOnly(doc),bin,false,tier);
   const first=await firstMesh(id,doc,bin);
   const base=pack(doc,bin,false);
   if(first){
@@ -266,7 +311,7 @@ async function buildModel(id){
   }
   catalog.models[id]=base;
 
-  function pack(doc,bin,opening){
+  function pack(doc,bin,opening,mothTier){
     let length=0;
     const chunks=[],views=[],indices=new Map();
     function copy(i){
@@ -286,7 +331,7 @@ async function buildModel(id){
     for(const img of doc.images||[])if(img.bufferView!=null)img.bufferView=copy(img.bufferView);
     doc.bufferViews=views;
     doc.buffers[0].byteLength=length;
-    packColumns(doc,chunks);
+    if(!mothTier)packColumns(doc,chunks,opening&&(id==="knibbs"||id==="knibbs-field"));
     const json=Buffer.from(JSON.stringify(doc)),pad=Buffer.alloc((-json.length)&3,32);
     const head=Buffer.from(glb.subarray(0,20)),body=Buffer.from(glb.subarray(20+size,28+size));
     head.writeUInt32LE(28+json.length+pad.length+length,8);
@@ -294,6 +339,7 @@ async function buildModel(id){
     body.writeUInt32LE(length,0);
     const asset=Buffer.concat([head,json,pad,body,...chunks]);
     const bytes=gzipSync(asset,{level:7});
+    if(mothTier)return {url:emit("lu-moth-"+mothTier,"bin",bytes),bytes:bytes.length,size:asset.length};
     return {key:m[1],url:emit(id+(opening?"-first":""),"bin",bytes),bytes:bytes.length,size:asset.length};
   }
 }
@@ -312,7 +358,7 @@ for(const tier of ["light","full"]){
   const sets={
     house:["lower","upper","cottage","panel"],
     roofs:["hearth","clay","dormer","roof"],
-    tavern:["entry","canopy","balcony","sign","interior"],
+    tavern:["entry","canopy","balcony","sign"],
     stone:["arches","ridge","fort","spire"],
     trees:["arbor","cypress","elm"]
   };
