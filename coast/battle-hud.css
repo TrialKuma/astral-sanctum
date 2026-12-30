@@ -331,7 +331,9 @@
 .vessel.pack>strong{font-size:10.5px;line-height:14px}
 .vessel.pack>strong[hidden]{display:none}
 .vessel.pack>small{font-size:10px;line-height:12px;letter-spacing:0}
-.vessel.idle>div,.vessel.idle>em{visibility:hidden}
+.vessel.idle:not(.pack){width:52px;--bar:7px}
+.vessel.idle .crest-anchor .sigil{width:16px}
+.vessel.idle.pack .crest-anchor .sigil{width:14px}
 .vessel:not(.pilot,.resource)>strong{margin:0 auto 4px}
 .vessel.elite{
   width:116px;--bar:12px;--break:6px;--hp:linear-gradient(#ff9575,#ed4946 40%,#c62432);

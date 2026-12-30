@@ -50,6 +50,11 @@
 .setting-pick{display:flex;width:min(62%,190px);padding:3px;background:#061721;border-radius:6px;border:1px solid #38525b}
 .setting-pick button{flex:1;min-height:34px;border-radius:3px;font-size:14px;color:#a6bdc3}
 .setting-pick button[aria-pressed=true]{font-weight:600;color:#ffdf9e;background:#463923;box-shadow:inset 0 0 0 1px #d7b375}
+#auto-orientation{display:none}
+@media (pointer:coarse),(max-width:600px){
+  #manual-orientation{display:none}
+  #auto-orientation{display:block;color:#c6d6d7;font-size:14px}
+}
 #apply-detail[hidden]{display:none}
 #apply-detail p{font-size:13px;color:#c6d6d7;margin:5px 0 10px;line-height:1.55}
 #apply-quality{color:#182931;background:var(--gold);font-weight:700;border-radius:5px;min-height:44px;width:100%}

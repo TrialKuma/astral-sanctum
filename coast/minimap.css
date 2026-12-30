@@ -133,3 +133,12 @@
 @container sea (max-height:700px){
   #play-hud:has(#skill-peek:not([hidden])) :is(#map-coordinates,#map-distance){visibility:hidden}
 }
+/* In a short landscape viewport the fourth skill rises into the sheet
+   button's column. Keep the portraits beside it as on smaller screens. */
+@container sea (aspect-ratio > 6/5) and (370px <= height <= 460px){
+  #hero-rail:has(#field-party button+button){
+    flex-direction:row-reverse;bottom:auto;
+    top:max(44%,calc(var(--map-bottom) + var(--face) + 10px));
+    transform:translateY(-50%)
+  }
+}

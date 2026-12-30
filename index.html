@@ -9,20 +9,20 @@
   <link rel="stylesheet" href="./coast/loading.css?v=34a&rev=d5e1ba36d8f8">
   <link rel="stylesheet" href="./coast/coast.css?rev=06eab659f97e">
   <link rel="stylesheet" href="./coast/gm.css?v=35c&rev=7ebf48fdcb36">
-  <link rel="stylesheet" href="./coast/shore.css?v=27a">
+  <link rel="stylesheet" href="./coast/shore.css?v=27a&rev=ef55888fa5d7">
   <link rel="stylesheet" href="./coast/build.css?v=28a">
   <link rel="stylesheet" href="./coast/editor.css?v=26a">
   <link rel="stylesheet" href="./coast/formula.css?v=14a">
   <link rel="stylesheet" href="./coast/insignia.css?v=28a&rev=ef6bf7d800c8">
   <link rel="stylesheet" href="./coast/grande.css?v=36a&rev=d9c5382499bb">
-  <link rel="stylesheet" href="./coast/battle-hud.css?v=36a&rev=8fa4033a2c84">
+  <link rel="stylesheet" href="./coast/battle-hud.css?v=36a&rev=15cc45edd639">
 <link rel="stylesheet" href="./coast/v09.css?v=30c">
-  <link rel="stylesheet" href="./coast/settings.css?v=14a">
+  <link rel="stylesheet" href="./coast/settings.css?v=14a&rev=5c65fa1fd19c">
   <link rel="stylesheet" href="./coast/field-symbols.css?v=33a&rev=4d7ba718c0d2">
-  <link rel="stylesheet" href="./coast/field-book.css?v=lu5&rev=a5a0997c0b31">
+  <link rel="stylesheet" href="./coast/field-book.css?v=lu5&rev=40b048cba75b">
   <link rel="stylesheet" href="./coast/wayposts.css?v=wp1&rev=4dacfb1b195d">
   <link rel="stylesheet" href="./coast/atlas.css?v=lu14&rev=81abde855477">
-  <link rel="stylesheet" href="./coast/minimap.css?v=nav1&rev=ef0eee952940">
+  <link rel="stylesheet" href="./coast/minimap.css?v=nav1&rev=0d1d00eddbe8">
   <link rel="stylesheet" href="./coast/coordinates.css?v=nav1&rev=5eb382df22d3">
 </head>
 <body class="playing">
@@ -288,7 +288,8 @@
     </div>
     <div class="setting-row">
       <span>屏幕方向</span>
-      <div class="setting-pick" role="group" aria-label="屏幕方向">
+      <span id="auto-orientation">跟随设备方向</span>
+      <div id="manual-orientation" class="setting-pick" role="group" aria-label="屏幕方向">
         <button type="button" id="portrait">竖屏</button><button type="button" id="orientation">横屏</button>
       </div>
     </div>
@@ -565,7 +566,7 @@
 <script src="./coast/view.js?v=wild2-nav1&rev=6e6d134d6885"></script>
 <script src="./coast/gm.js?v=35c&rev=ae1e856fb9cc"></script>
 <script src="./coast/insignia.js?v=28a&rev=57ccfe658d3a"></script>
-<script src="./coast/shore.js?v=36a&rev=5ad91cf6e15f"></script>
+<script src="./coast/shore.js?v=36a&rev=736dbbe7dc2e"></script>
 <script src="./coast/build.js?v=28a&rev=fd4fb677d21d"></script>
 <script src="./coast/formula.js?v=23a"></script>
 <script src="./coast/editor.js?v=23a"></script>
@@ -576,7 +577,7 @@
 <script src="./coast/settings.js?v=25a&rev=1780a56c818f"></script>
 <script src="./coast/controllers/session.js?v=35c&rev=2ce54f25e3e9"></script>
 <script src="./coast/controllers/input.js?v=lu5&rev=0360dc60356e"></script>
-<script src="./coast/controllers/opening.js?v=34a&rev=a5c0ccf198c3"></script>
+<script src="./coast/controllers/opening.js?v=34a&rev=c1601ab4449e"></script>
 <script src="./coast/controllers/atlas.js?v=nav1&rev=842fecef340c"></script>
 <script src="./coast/controllers/hud.js?v=36a&rev=ce2509053850"></script>
 <script src="./coast/controllers/guide.js?v=35a&rev=5afd52516941"></script>

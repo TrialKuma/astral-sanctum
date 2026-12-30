@@ -19,9 +19,17 @@ function createCoastOpening(platform){
   }
   let remembered=false;
   try{remembered=platform.store.getItem(stageKey)==="wide";}catch{}
-  layout(remembered);
+  // On phones follow the actual viewport. Keep the manually selected
+  // desktop framing in storage for when the window is large again.
+  const fit=window.matchMedia?.("(pointer:coarse), (max-width:600px)");
+  const landscape=window.matchMedia?.("(orientation:landscape)");
+  const reframe=()=>layout(fit?.matches?landscape.matches:remembered);
+  fit?.addEventListener?.("change",reframe);
+  landscape?.addEventListener?.("change",reframe);
+  reframe();
   function orient(wide){
-    layout(wide);
+    if(fit?.matches)return;
+    remembered=wide;layout(wide);
     try{platform.store.setItem(stageKey,wide?"wide":"tall");}catch{}
   }
   function preload(href){

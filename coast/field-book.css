@@ -92,6 +92,24 @@
  #play-hud .mission-row span{white-space:normal;text-wrap:balance;line-height:1.22}
  #play-hud #journal-open{width:34px}
 }
+/* Scroll by whole missions on a phone. Leave a second line for the objective
+   instead of clipping a name, or showing the top of the following row. */
+@container sea ((width<=640px) and (aspect-ratio<=6/5)) or (height<=540px){
+ #play-hud .npc{min-height:36px;font-size:12px}
+ #task-strip{width:100%}
+ #mission-list{flex:1;--mission-height:60px;max-height:calc(2 * var(--mission-height) + 3px);scroll-snap-type:y mandatory}
+ #play-hud .mission-row{min-height:44px;padding:4px 6px;gap:1px 5px;--field-icon-size:17px;scroll-snap-align:start}
+ #play-hud .mission-row span{white-space:normal;line-height:1.2;text-wrap:pretty}
+ #play-hud #journal-open{width:40px;height:44px;touch-action:manipulation}
+ #mission-list:has(>:nth-child(3)) .mission-row{height:var(--mission-height);align-content:center}
+}
+@container sea (height<=540px){
+ #mission-list{--mission-height:58px}
+ #play-hud #journal-open{width:38px}
+}
+@container sea (height<320px){
+ #mission-list{max-height:var(--mission-height)}
+}
 #tools #bag-open{position:absolute;top:calc(var(--map-bottom) + 8px);
  right:calc(var(--edge) + clamp(40px,10.2cqw,50px) + 7px);width:clamp(40px,10.2cqw,50px);
  aspect-ratio:1;display:grid;place-items:center;border-radius:50%;border:1px solid #dcc6929e;
@@ -148,6 +166,16 @@ body.court-focus #play-hud #field-actions{visibility:visible}
  #play-hud #field-actions > button{padding:6px 13px 6px 7px;font-size:14px;gap:.5em;min-height:42px}
  #play-hud #field-actions:has(>button:not([hidden])~button:not([hidden])){top:46%}
 }
+@container sea (height<=540px) and (width>640px){
+ #play-hud #field-actions{left:54%;max-width:min(234px,calc(46% - 144px - var(--edge)))}
+ #play-hud #field-actions > button{padding-inline:7px 10px;gap:5px;min-height:44px;--field-icon-size:19px}
+ #play-hud #field-actions .field-icon{padding-right:5px}
+}
+@container sea (height<=540px) and (640px<width<=750px){
+ #play-hud #field-actions{left:50%;max-width:calc(50% - 170px - var(--edge))}
+ #play-hud #field-actions > button{padding-inline:6px;gap:4px;font-size:13px;--field-icon-size:17px}
+ #play-hud #field-actions > button::after{content:none}
+}
 @container sea (max-width:640px) and (aspect-ratio > 6/5){
  #play-hud #field-actions{left:54%;max-width:calc(46% - 100px);top:43%}
  #play-hud #field-actions > button{font-size:13px;gap:5px;padding:6px 9px 6px 6px;--field-icon-size:20px}
@@ -170,6 +198,23 @@ body.court-focus #play-hud #field-actions{visibility:visible}
 }
 @container sea (max-width:360px){
  #play-hud #field-actions > button{font-size:14px}
+}
+/* Keep the near action and facilities above the thumb arc, including when
+   the same location offers a conversation, the forge and a beacon. */
+@container sea (aspect-ratio<=6/5) and (width<=640px) and (height>540px){
+ #play-hud #field-actions:has(>button:not([hidden])~button:not([hidden])){
+  display:flex;flex-wrap:wrap;justify-content:center;gap:5px;
+  width:max-content;max-width:max(220px,100% - 122px);
+  top:min(calc(57% + 54px),calc(100% - max(6cqw,env(safe-area-inset-bottom) + 10px) - 3.1 * clamp(41px,12cqw,63px) - 94px))
+ }
+ #play-hud #field-actions:has(>button:not([hidden])~button:not([hidden]))>button{
+  min-height:44px;padding:5px 10px 5px 7px;gap:5px;font-size:14px;--field-icon-size:19px
+ }
+ #play-hud #field-actions .field-icon{padding-right:5px}
+ #play-hud #field-actions:has(>button:not([hidden])~button:not([hidden])~button:not([hidden])){
+  display:grid;grid-template-columns:minmax(0,43fr) minmax(0,57fr);width:min(280px,max(220px,100% - 122px))
+ }
+ #play-hud #field-actions:has(>button:not([hidden])~button:not([hidden])~button:not([hidden])) > #speak{grid-column:1/-1}
 }
 
 /* The street directory lives with the map. Only the closest action

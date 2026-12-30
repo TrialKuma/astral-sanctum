@@ -147,11 +147,13 @@ test("14m 的最近活体不受武器射程、资源桩或死亡对象影响",()
   m.z=14;other.z=15;assert.equal(c.nearestOpponent(game,p),m);
   m.z=14.01;assert.equal(c.nearestOpponent(game,p),undefined);
 });
-test("佩剑 2.9m 拉至 3–14m 再收近时血条和韧性条使用同一节点",()=>{
+test("佩剑拉出射程后，满血目标收起韧性，保留原血条和元素节点",()=>{
   const {run,m}=field(),pin=run();assert.ok(pin);
+  const [rail,poise]=pin.children.slice(1,3),badge=rail.children[0];
   for(const d of [2.91,3,3.4,4.9,7.5,13,14,3,2.8]){
     m.z=d;assert.equal(run(),pin);assert.ok(pin.classes.has("protected"));
-    assert.equal(pin.children[2].hidden,false);
+    assert.equal(pin.children[1],rail);assert.equal(rail.children[0],badge);assert.equal(badge.hidden,false);
+    assert.equal(pin.children[2],poise);assert.equal(poise.hidden,d>2.9);
   }
 });
 test("交战、受伤、染色、击溃和预警时血条固定跟随头顶，出屏即隐藏",()=>{
@@ -214,7 +216,7 @@ test("路标转向街角，距离仍指向目标，不把第一段长度标为�
   c.GrandeRegion.waypoint=()=>({x:6,z:3,distance:84.2});
   run();assert.equal(bearing.lastElementChild.textContent,"沧渊 85 m");
 });
-test("主角血条固定在脚下，群怪的血条不离开锚点，BREAK 从空向满恢复",()=>{
+test("主角血条固定在脚下，重叠群怪给击溃目标让位，BREAK 从空向满恢复",()=>{
   const {run,m,layer,game}=field();
   const position=pin=>pin.style.transform.match(/translate\((\d+)px,(\d+)px/).slice(1).map(Number);
   for(const z of [4.2,2.9,1.1,8,14,2.5]){
@@ -235,10 +237,10 @@ test("主角血条固定在脚下，群怪的血条不离开锚点，BREAK 从�
     assert.equal(pin.children[2].firstChild.style.transform,"scaleX("+(1-left/4)+")");
     const pair=layer.children.filter(n=>n.dataset.mob==="stag"&&!n.removed);
     assert.equal(pair.length,2);
-    for(const v of pair){
-      assert.deepEqual(position(v),[195,363]);
-      assert.ok(!v.classes.has("offset"));
-    }
+    assert.deepEqual(position(pin),[195,363]);
+    const [x,y]=position(pair.find(v=>v!==pin));
+    assert.equal(x,195);
+    assert.ok(363-y>=22&&363-y<=42);
   }
 });
 test("物件开始扣血、与敌人重合或走过角色身边时，不卸载奖励或改变排版",()=>{
@@ -359,13 +361,14 @@ test("拾取指引使用实际拾取半径，在触达前不提前收起",()=>{
   run();assert.equal(bearing.hidden,false);
 });
 
-test("普通怪待机无单独属性标，锁定、受伤、染色、预警和退战复用血条内同一挂点",()=>{
+test("普通怪待机、锁定、受伤、染色、预警和退战复用血条内同一元素挂点",()=>{
   const {game,m,run}=field();
   game.inCombat=()=>false;m.z=8;
   const pin=run();
   assert.ok(pin.classes.has("idle")&&pin.children[0].hidden&&pin.refs.b.hidden);
   const badge=pin.children[1].children.find(child=>child.className==="crest-anchor");
-  assert.ok(badge?.hidden);
+  assert.equal(badge.hidden,false);
+  assert.equal(pin.refs["div i"].style.transform,"scaleX(1)");
   assert.equal(badge.firstElementChild.dataset.element,"ice");
   for(const [key,value] of [["z",2],["hp",105],["red",12],["warn",{label:"冲锋"}],["aggressive",true]]){
     const old=m[key];
@@ -374,7 +377,9 @@ test("普通怪待机无单独属性标，锁定、受伤、染色、预警和�
     assert.equal(badge.hidden,false,key);
     m[key]=old;
     assert.ok(run().classes.has("idle"));
-    assert.equal(badge.hidden,true,key);
+    assert.equal(pin.children[1].children[0],badge);
+    assert.equal(badge.hidden,false,key);
+    assert.equal(pin.children[0].hidden,true,key);
   }
   const resource=field();
   resource.m.site.resource=true;
@@ -387,7 +392,7 @@ test("元素换色、贴边裁剪、死亡和回场不会留下旧标，首领�
     const {run,m,layer}=field();
     Object.assign(m.site,flags);m.z=8;
     const el=run(),rail=el.children[1],anchor=rail.children[0];
-    assert.equal(anchor.hidden,!Object.keys(flags).length);
+    assert.equal(anchor.hidden,false);
     m.site.element="wind";m.aggressive=true;
     assert.equal(run(),el);
     assert.equal(rail.children.length,1);
@@ -402,9 +407,65 @@ test("元素换色、贴边裁剪、死亡和回场不会留下旧标，首领�
     m.aggressive=false;
     const next=run({x:108,y:95});
     assert.notEqual(next,el);
-    assert.equal(next.children[1].children[0].hidden,!Object.keys(flags).length);
+    assert.equal(next.children[1].children[0].hidden,false);
     m.dead=true;assert.equal(run(),undefined);assert.ok(next.removed);
   }
+});
+
+test("四只满血同屏群怪各有一条带元素的血条，靠在一起和手机贴边时不相互盖住",()=>{
+  const {m,game,run,layer}=field();
+  game.reward=()=>assert.fail("待机群怪没有掉落预告");
+  const pack=game.state.mobs=Array.from({length:4},(_,member)=>({...m,z:9+member,member}));
+  for(const n of pack)n.group=pack;
+  const live=()=>layer.children.filter(el=>el.dataset.mob==="stag"&&!el.removed);
+  for(const [w,h,x,y] of [[390,700,195,332],[844,390,4,187],[417,236,414,190]]){
+    layer.clientWidth=w;layer.clientHeight=h;
+    run({x,y});
+    const pins=live();
+    assert.equal(pins.length,4);
+    const bounds=pins.map(pin=>{
+      assert.ok(pin.classes.has("pack")&&pin.classes.has("idle"));
+      const [prize,rail,stamina]=pin.children;
+      assert.ok(prize.hidden&&pin.refs.b.hidden&&stamina.hidden);
+      assert.equal(rail.children.length,1);
+      assert.equal(rail.children[0].hidden,false);
+      assert.equal(rail.children[0].firstElementChild.dataset.element,"ice");
+      const [u,v]=pin.style.transform.match(/translate\((\d+)px,(\d+)px/).slice(1).map(Number);
+      assert.ok(u-33>=0&&u+20<=w&&v-11>=0&&v+5<=h);
+      return [u,v];
+    });
+    for(const [i,[u,v]] of bounds.entries())for(const [a,b] of bounds.slice(0,i))
+      assert.ok(Math.abs(a-u)>=53||Math.abs(b-v)>=16,JSON.stringify(bounds));
+  }
+  pack[1].dead=true;pack[2].locked=true;pack[3].hp=0;
+  run({x:115,y:167});assert.equal(live().length,1);
+});
+
+test("野外和临时遭遇共享生命条，视线不通、超出视距和无有效血量时整组移除",()=>{
+  const {m,game,run}=field();
+  m.site.wild=true;m.eventMob=true;
+  m.z=38;
+  let clear=true;
+  game.inSight=()=>clear;
+  const pin=run();
+  assert.ok(pin.classes.has("idle")&&!pin.children[1].children[0].hidden);
+  clear=false;assert.equal(run(),undefined);assert.ok(pin.removed);
+  clear=true;m.z=38.01;assert.equal(run(),undefined);
+  m.z=12;m.maxHp=0;assert.equal(run(),undefined);
+  m.maxHp=210;m.site.element="none";
+  assert.equal(run().children[1].children[0].firstElementChild.dataset.element,"none");
+  game.state.dwelling={inside:true};assert.equal(run(),undefined);
+  game.state.dwelling=null;game.state.reach={isolated:true};assert.equal(run(),undefined);
+});
+
+test("跨区后按当前怪物的归属地区取头顶高度，独立地区仍可单独运行",()=>{
+  const {c,m,run}=field({screenPoint:(x,h)=>({x:185,y:375-h*50})});
+  Object.assign(m.site,{home:"plorant",labelHeight:3.2});
+  c.window.GrandeRegion={pinHeight:()=>2};
+  c.GrandeWorld={get:id=>id==="plorant"?{pinHeight:()=>1.5}:undefined};
+  assert.match(run().style.transform,/185px,297px/);
+  delete c.GrandeWorld;
+  assert.match(run().style.transform,/185px,272px/);
 });
 
 test("精英头顶保留强化双槽，永不预告掉落，贴边时让开小地图和珠槽",()=>{

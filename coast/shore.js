@@ -300,11 +300,15 @@ function makeShoreHUD(view){
       const ax=Math.round(b.anchor.x),y=Math.round(b.anchor.y);
       if(ax<0||ax>w||y<0||y>layer.clientHeight){b.style.visibility="hidden";continue;}
       b.style.visibility="";
+      // Avoid the fixed journal, but keep a label still as the player or
+      // contextual actions pass it. Use the cached top controls only.
+      const h=layer.clientHeight,phone=w<=640||h<=540;
       const half=22+Math.ceil(b.textContent.length*5.8);
-      const x=Math.max(half+4,Math.min(w-half-4,ax));
+      let x=Math.max(half+4,Math.min(w-half-4,ax)),bottom=y;
+      if(phone)[x,bottom]=plateSlot(x,y,38,7,w,h,headerZones,half+3,half+3,108);
       b.style.setProperty("--pin-shift",Math.max(-half+10,Math.min(half-10,ax-x))+"px");
-      track(b,x,y);
-      dock.push([x,y-12,half,14]);
+      track(b,x,bottom);
+      dock.push([x,bottom-(phone?16:12),half,phone?21:14]);
     }
     const info=by("resonate-use"),pick=Rift.order.find(i=>s.imprints[Rift.skills[i].id]&&!s.unlockedSkills[i]);
     info.hidden=!!(blocked||pick===undefined);
@@ -364,6 +368,7 @@ function makeShoreHUD(view){
   // Cache actual button bounds in field coordinates. A single equipped skill
   // leaves the rest of the arc available to reward labels and damage numbers.
   let lastDock="",lastCard,zones=[];
+  const headerZones=[];
   function dockBounds(w,h){
     const bar=by("skillbar"),roll=by("roll"),basic=by("basic"),party=by("field-party"),talk=by("speak");
     const quest=by("quest"),route=by("bearing"),resonate=by("resonate-use"),beads=by("beads");
@@ -379,7 +384,7 @@ function makeShoreHUD(view){
     if(!talk.hidden)controls.push(talk);
     for(const el of actions)if(el.hidden===false)controls.push(el);
     for(const el of [quest,route,resonate])if(!el.hidden)controls.push(el);
-    zones=[];
+    zones=[];headerZones.length=0;
     for(const el of controls){
       const box=el.getBoundingClientRect();
       if(!box.width)continue;
@@ -388,15 +393,14 @@ function makeShoreHUD(view){
       const action=pip>0||el===roll||el===basic;
       const x=box.left-frame.left+box.width/2,y=box.top-frame.top+box.height/2;
       zones.push([x,y-pip/2,box.width/2+3,(box.height+pip)/2+(action?0:10)]);
+      if(el===quest||el===route||el===resonate||el===beads||el.id==="show-map")headerZones.push(zones[zones.length-1]);
     }
     lastDock=controls.length===zones.length?key:"";
     return zones;
   }
-  // The wider elite crest can slip behind the map or the orb rack even
-  // when the creature's head is visible. Only adjust a clipped plate.
-  // Other world labels must never push it around as the crowd moves.
-  function eliteSlot(x,y,above,below,w,h,dock){
-    const left=84,right=71;
+  // Fit the whole plate, including the disc to the left of the HP fill.
+  // Only a collision can move it away from the projected head.
+  function plateSlot(x,y,above,below,w,h,dock,left,right,limit){
     const clampX=u=>Math.max(left,Math.min(w-right,u));
     const cx=clampX(x),cy=Math.max(above,Math.min(h-below,y));
     const overlaps=(u,v,b)=>u+right>b[0]-b[2]&&u-left<b[0]+b[2]&&v+below>b[1]-b[3]&&v-above<b[1]+b[3];
@@ -404,15 +408,15 @@ function makeShoreHUD(view){
     let best=Infinity,px=cx,py=cy;
     const candidates=[cx];
     for(const [u,v,a,b] of dock){
-      if(Math.abs(v-y)>b+above+90)continue;
-      for(const t of [u-a-right,u+a+left])if(t>=left&&t<=w-right&&Math.abs(t-cx)<90)candidates.push(t);
+      if(Math.abs(v-y)>b+above+limit)continue;
+      for(const t of [u-a-right,u+a+left])if(t>=left&&t<=w-right&&Math.abs(t-cx)<limit)candidates.push(t);
     }
     for(const u of candidates){
       for(const sign of [1,-1]){
         let v=cy,hit;
         while((hit=dock.find(b=>overlaps(u,v,b)))){
           v=sign>0?Math.ceil(hit[1]+hit[3]+above+1):Math.floor(hit[1]-hit[3]-below-1);
-          if(v<above||v>h-below||Math.abs(v-y)>90)break;
+          if(v<above||v>h-below||Math.abs(v-y)>limit)break;
         }
         const score=(u-x)**2+(v-y)**2;
         if(!hit&&score<best){best=score;px=u;py=v;}
@@ -533,7 +537,8 @@ function makeShoreHUD(view){
     const fixed=a.resource&&a.home==="guild";
     const lift=globalThis.GrandeSeaForms?.pinLift?.(a)||0;
     const h0=((head[a.skin]||head[a.kind]||2.5)+lift)*(fixed?1:a.size);
-    return window.GrandeRegion?.pinHeight?.(a)??a.labelHeight??(h0+(fixed ? .09 : .23));
+    const region=globalThis.GrandeWorld?.get(a.home)??window.GrandeRegion;
+    return region?.pinHeight?.(a)??a.labelHeight??(h0+(fixed ? .09 : .23));
   }
   let farGoal=false,portTurn;
   function guide(game,stats){
@@ -620,29 +625,35 @@ function makeShoreHUD(view){
       }
       const dx=m.x-p.x,dz=m.z-p.z,dist2=dx*dx+dz*dz;
       const priority=keepVitals(m,nearest)||m===target||!!m.group&&dist2<38*38;
-      if((!priority&&dist2>38*38)||!game.available(m))continue;
       const a=m.site;
+      if(dist2>38*38&&!(a.resource&&priority))continue;
+      if(!game.available(m))continue;
       const combat=(globalThis.GrandeWorld?GrandeWorld.get(a.home):window.GrandeRegion)?.combat;
       const vitals=combat?.vitals?.(m);
+      const pool=vitals?.maxHp??m.maxHp;
+      if(!a.resource&&!(m.hp>0&&pool>0))continue;
       const pt=project(m,vitals?.labelHeight??pinHeight(a));
       if(pt.behind||pt.x<0||pt.x>w||pt.y>h||view.visiblePin?.(m)===false)continue;
       if(pt.y<3&&(close<=.65||project(m,0).y<=top))continue;
-      list.push({m,a,pt,vitals,combat,priority});
+      const focused=line?Rift.contains(spell,line,m):m===target;
+      const idle=!a.resource&&!a.elite&&!a.isBoss&&!a.leader&&!focused&&!vitals&&
+        !m.warn&&!m.aggressive&&m.hp>=m.maxHp&&!(m.st<m.maxSt||m.red>0||m.broken>0);
+      if(idle&&game.inSight?.(m)===false)continue;
+      list.push({m,a,pt,vitals,combat,priority,focused,idle,pool});
     }
     hero.node.hidden=false;
     track(hero.node,anchor.x,anchor.y);
     dock.push([anchor.x,anchor.y-12,barWidth*.5+4,docked?22:16]);
     landmarks(game,top,dock,w);
-    const rectangles=[...dock,body],announced=new Set();
-    for(const {m,a,pt,vitals,combat,priority} of list){
+    const rectangles=[...dock,body],plates=dock.slice(),announced=new Set();
+    // Keep the order stable within each group. Quiet members make room
+    // for combat information, never the reverse.
+    list.sort((a,b)=>a.idle-b.idle);
+    for(const {m,a,pt,vitals,combat,priority,focused,idle,pool} of list){
       if(!pins.has(m))pins.set(m,make(false,a));
       const t=pins.get(m),el=t.node;
       el.dataset.mob=a.id;
-      const pack=!!m.group,focused=line?Rift.contains(spell,line,m):m===target;
-      // A quiet creature has no floating badge. Wounds, windups and
-      // breaks keep the whole rail visible across target changes.
-      const idle=!a.resource&&!a.elite&&!a.isBoss&&!a.leader&&!focused&&!vitals&&
-        !m.warn&&!m.aggressive&&m.hp>=m.maxHp&&!(m.st<m.maxSt||m.red>0||m.broken>0);
+      const pack=!!m.group;
       const showReward=!idle&&!a.elite&&(!pack||!announced.has(m.group));
       if(pack){if(showReward)announced.add(m.group);el.dataset.member=String(m.member);}
       el.classList.toggle("idle",idle);
@@ -707,13 +718,12 @@ function makeShoreHUD(view){
       if(el.dataset.phase!==phase)el.dataset.phase=phase;
       el.classList.toggle("focused",focused);
       // A detached core switches from body HP to hit counts, then back again.
-      const pool=vitals?.maxHp??m.maxHp;
       if(t.pool!==pool){t.pool=pool;t.lastHp=undefined;}
       t.count.hidden=!a.resource;
       if(a.resource)put(t.count,String(m.hp));
       health(t,m.hp/pool);
-      t.extra.hidden=!m.maxSt;
-      if(m.maxSt){
+      t.extra.hidden=idle||!m.maxSt;
+      if(!t.extra.hidden){
         const recovery=m.broken?1-(vitals?.remaining??m.broken/(m.breakDuration||CoastBalance.live.combat.breakTime)):0;
         fill(t.extra.firstChild,m.broken?recovery:m.st/m.maxSt);
         if(m.red>0&&m.st>0)t.extra.style.setProperty("--clean",(100*(1-m.red/m.st)).toFixed(2)+"%");
@@ -726,13 +736,13 @@ function makeShoreHUD(view){
         (combat?.status?.(m)||countdown);
       t.label.hidden=!info;put(t.label,info);
       el.classList.toggle("danger",!!m.warn);
-      // Reserve the reward and health rails for the whole life of a target,
-      // including during a hit. Only new numbers consume these bounds.
-      const half=Math.max(idle?10:a.isBoss?75:a.elite?67:pack?23:a.resource?34:42,
+      // Include the overhanging disc and any affinity arrow. The compact
+      // plate also reserves space for damage numbers and nearby packmates.
+      const half=Math.max(a.isBoss?75:a.elite?67:pack?22:idle?28:a.resource?34:42,
         showReward?t.prizeHalf:0,Math.min(w*.45,info.length*5.5));
-      const left=idle?0:pack?6:t.crest?12:0,below=info?20:4;
-      const rail=idle?18:a.elite?26:pack?22:a.isBoss?38:m.maxSt?34:25;
-      const above=rail+(t.split&&showReward?16:0);
+      const left=pack?7:idle?8:t.crest?12:0,below=info?20:idle?6:4;
+      const rail=idle?13:a.elite?26:pack?22:a.isBoss?38:m.maxSt?34:25;
+      const above=Math.max(rail+(t.split&&showReward?16:0),t.crest?.dataset.advantage?34:0);
       // At street level the target can fill the screen. Keep its bars
       // below the orb strip even if its head is out of frame.
       const y=close>.65?Math.max(pt.y-3,top+above+3):pt.y-3;
@@ -742,14 +752,17 @@ function makeShoreHUD(view){
       if(m.warn&&a.wild&&a.kind==="lanternmoth"){
         end-=Math.min(below+5,Math.max(0,y-top-above-3));
       }
-      if(a.elite)[x,end]=eliteSlot(x,y,above,below,w,h,dock);
+      if(a.elite)[x,end]=plateSlot(x,y,above,below,w,h,dock,84,71,90);
+      else if(idle||pack)[x,end]=plateSlot(x,y,above,below,w,h,plates,half+2*left,half,66);
       el.classList.toggle("protected",!!priority);
       // The sigil overhangs the rail. Don't leave its lower edge in the
       // viewport after the last HP pixel has scrolled out above the frame.
-      if(t.anchor)t.anchor.hidden=idle||!(pool>0)||Math.round(end)<=(m.maxSt?6:0);
+      if(t.anchor)t.anchor.hidden=Math.round(end)<=(t.extra.hidden?0:6);
       track(el,x,end);
       seen.add(m);
-      if(!idle||info)rectangles.push([x-left,end+(below-above)*.5,half+left,(above+below)*.5]);
+      const box=[x-left,end+(below-above)*.5,half+left,(above+below)*.5];
+      rectangles.push(box);
+      plates.push(box);
       if(m===target){
         // Also keep new numbers clear of the impact itself.
         const foot=project(m,0),extent=Math.max(16,px*a.size);
