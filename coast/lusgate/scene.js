@@ -2,7 +2,7 @@
 // Plain generated packets contain a single base64 assignment. Stream their
 // payload straight into the GLB on HTTP. This keeps the 58 MB hillside out
 // of the JS compiler. Composite packets and file:// use the classic loader.
-async function readLusgatePacket(assets,url,key,size){
+async function readLusgatePacket(assets,url,key,size,onBytes){
   const head='window.LusgateAssets["'+key+'"]="',length=4*Math.ceil(size/3);
   const invalid=()=>Error('文件未完整读取 · '+key);
   return assets.request(url,{timeout:60000},async({ok,next,text})=>{
@@ -24,6 +24,7 @@ async function readLusgatePacket(assets,url,key,size){
         const {read,written}=bytes.subarray(end).setFromBase64(part.slice(0,n));
         if(read!==n)throw invalid();
         count+=read;end+=written;
+        onBytes?.(end,size);
       }
       tail=part.slice(n);
       if(tail.length>8)throw invalid();
@@ -32,6 +33,24 @@ async function readLusgatePacket(assets,url,key,size){
     if(count!==length||end!==size||tail.trim()!=='";')throw invalid();
     return bytes;
   });
+}
+
+// Track what actually arrived, including the original script fallback.
+// Parallel streams and retried ranges must never count a byte twice.
+function lusgateTransfers(keys,weight,report){
+  const received=new Map(keys.map(k=>[k,0]));
+  const state={loaded:0,total:keys.reduce((n,k)=>n+weight(k),0),ready:0,count:keys.length};
+  report(state);
+  function mark(k,loaded,total){
+    if(!(total>0&&loaded>=0)||!received.has(k))return;
+    const size=weight(k),bytes=loaded>=total?size:Math.floor(size*loaded/total);
+    const delta=bytes-received.get(k);
+    if(delta<=0)return;
+    received.set(k,bytes);
+    state.loaded+=delta;
+    report(state);
+  }
+  return {mark,ready(k){mark(k,1,1);state.ready++;report(state);}};
 }
 
 // The manifest hashes the embedded images, not their material settings.
@@ -133,13 +152,23 @@ async function buildLusgateDistrict(T,region,low,progress,batch={}){
    return tasks.get(key);
  }
  const image=uri=>new T.TextureLoader().loadAsync(uri);
- const [sky,[pave,landUse],cliff]=await Promise.all([
-   once('sky',async()=>{await local('mesh/sky.jpg.js');return image(window.LusgateSky)}),
-   once('paving',async()=>{await local('mesh/paving-map.js');return Promise.all(['pave','blend'].map(k=>image(window.LusgatePaving[k])))}),
-   loadHeadlandCliff(T),
+ const surfaces=[
+   once('sky',async()=>{if(!batch.plans)await local('mesh/sky.jpg.js');return image(window.LusgateSky)}),
+   once('paving',async()=>{if(!batch.plans)await local('mesh/paving-map.js');return Promise.all(['pave','blend'].map(k=>image(window.LusgatePaving[k])))}),
+   loadHeadlandCliff(T)
+ ];
+ if(!batch.plans)surfaces.push(
    once('street-lod',()=>local('street-lod.js')),
    ...['levels','leaves','list-b','street-indices'].map(k=>once(k,()=>local('mesh/'+k+'.js')))
- ]);
+ );
+ const surfaceState={ready:0,count:surfaces.length};
+ progress?.(.03,'surfaces',surfaceState);
+ const [sky,[pave,landUse],cliff]=await Promise.all(surfaces.map(async job=>{
+   const value=await job;
+   surfaceState.ready++;
+   progress?.(.03,'surfaces',surfaceState);
+   return value;
+ }));
  delete window.LusgateSky;delete window.LusgatePaving;
   function variant(original,stream){
     if(!stream||detail.has(original))return;
@@ -405,13 +434,18 @@ async function buildLusgateDistrict(T,region,low,progress,batch={}){
  let prime=primeLusgate(T,batch.view,sky,lights);
  const facades={backs:'town',vista:'town',ridge:'terrace',backlane:'terrace'};
  const stream=assets.streaming&&typeof Uint8Array.prototype.setFromBase64==='function';
+ let meter;
+ const transfer=k=>{
+    const active=meter;
+    return (loaded,total)=>active.mark(k,loaded,total);
+ };
  const packet=async k=>{
     const src='mesh/'+(masonry&&k==='arch'?'arch-b':k)+'.glb.js';
     const parent=facades[k];
     // Six façade packets share two atlases. The horse also installs an
     // authored LOD. All seven require their original classic scripts.
     if(stream&&!parent&&k!=='town'&&k!=='terrace'&&k!=='lu-horse')
-      return readLusgatePacket(assets,url(src),k,bytes(k));
+      return readLusgatePacket(assets,url(src),k,bytes(k),transfer(k));
     if(parent)await once(parent,()=>local('mesh/'+parent+'.glb.js'));
     if(k==='town'||k==='terrace')await once(k,()=>local(src));
     else await local(src);
@@ -420,17 +454,32 @@ async function buildLusgateDistrict(T,region,low,progress,batch={}){
     if(!code)throw Error('未读取模型 · '+k);
     return raw(code);
  };
+ const parsing=new Map();
  const unpack=async k=>{
-    const arr=await packet(k);
-    if(arr.length!==bytes(k))throw Error('文件未完整读取 · '+k);
+    const packed=await globalThis.CoastDelivery?.lusgate?.(k,transfer(k));
+    const arr=packed||await packet(k);
+    if(!packed&&arr.length!==bytes(k))throw Error('文件未完整读取 · '+k);
+    meter.mark(k,1,1);
     const loader=new CoastGLTFLoader(),hashes=LusgateList[k].textures;
     if(hashes)loader.register?.(parser=>lusgateImages(parser,hashes,images));
+    // The shared house chart with the largest first mip must be in the
+    // parser cache before distant shells refer to it. Read concurrently.
+    if(packed&&facades[k])await parsing.get(facades[k]);
     const g=await loader.parseAsync(arr.buffer,'');
     g.scene.updateMatrixWorld(true);
+    const extra=g.parser.json?.asset?.extras;
+    const levels=extra?.lusgateLOD||window.LusgateLevels[k];
+    const adaptive=new Set(extra?.firstMesh?.changed.map(([m,p])=>m+':'+p));
     let levelIndex=0;
     g.scene.traverse(o=>{
       if(!o.isMesh)return;
-      if(!(masonry&&k==='arch')&&window.LusgateLevels[k])variant(o.geometry,window.LusgateLevels[k][levelIndex++]);
+      const ref=adaptive.size&&g.parser.associations.get(o);
+      // The web travel mesh already carries a compact index. Never address
+      // its vertices with an index list authored for the full scan.
+      if(ref&&adaptive.has(ref.meshes+':'+(ref.primitives??0))){
+        detail.set(o.geometry,o.geometry.clone());
+      }else if(!(masonry&&k==='arch')&&levels)variant(o.geometry,levels[levelIndex]);
+      levelIndex++;
       if(!o.geometry.attributes.uv||!o.material.map)throw Error('模型缺少 UV 贴图 · '+k+'/'+o.name);
       // Share an uploaded image only when every byte and the sampler match.
       // A cut window and a closed bay may have completely different UV islands.
@@ -460,6 +509,7 @@ async function buildLusgateDistrict(T,region,low,progress,batch={}){
        if(!pattern||pattern.texCoord!==1)throw Error('蓝草丘陵原画贴图缺失');
        batch.grass=await Promise.all([q,pattern].map(v=>g.parser.getDependency('texture',v.index)));
     }
+    if(packed)CoastDelivery.refine(g,k==='hill'?batch.grass:[]);
     // A GLTF parser retains its binary chunk and buffer-view cache. The
     // district only needs the mesh hierarchy after extracting the hill maps.
     glbs[k]={scene:g.scene};
@@ -472,15 +522,23 @@ async function buildLusgateDistrict(T,region,low,progress,batch={}){
  const first=['hill','arch','plinth','town','terrace','watch'];
  const priority=k=>first.includes(k)?first.indexOf(k):first.length;
  street.sort((a,b)=>priority(a)-priority(b));
- const total=street.reduce((s,k)=>s+bytes(k),0);
  async function load(keys,limit,report){
-   let i=0,done=0,failure,grassError;
+   const weight=k=>assets.catalog?.lusgate?.[k]?.bytes||bytes(k);
+   meter=lusgateTransfers(keys,weight,state=>{
+     const fraction=state.total?state.loaded/state.total:0;
+     progress?.(report ? .03+.78*fraction : .82,report?'street':'rooms',state);
+   });
+   let i=0,failure,grassError;
    async function take(){
      while(!failure&&i<keys.length){
        const k=keys[i++];
        try{
-         if(!glbs[k])await unpack(k);
-         if(report)progress(.03+.78*(done+=bytes(k))/total,k);
+         if(!glbs[k]){
+           const pending=unpack(k);
+           parsing.set(k,pending);
+           await pending;
+         }
+         meter.ready(k);
        }catch(error){
          if(k==='grass'&&!glbs[k]){grassError=error;continue}
          if(k==='town'||k==='terrace')tasks.delete(k);
@@ -648,6 +706,7 @@ async function buildLusgateDistrict(T,region,low,progress,batch={}){
    if(causeway)prime?.('hill',glbs.hill.scene);
  }
  await load(street,low?3:6,true);
+ progress?.(.81,'layout');
  if(!sunmap)prepareHill();
  prime=null;
  delete window.LusgateFacades;
@@ -773,7 +832,7 @@ async function buildLusgateDistrict(T,region,low,progress,batch={}){
  }
  const streets=LusgateStreetLOD.create(T,scene,groupList,low,raw);
  globalThis.LusgateDrapes?.bind(T,glbs,windTime)?.(scene);
- progress(.85,'assembled');
+ progress?.(.85,'assembled');
  function dynamic(k,x,y,z){
     if(!glbs[k])return;
     const obj=glbs[k].scene.clone(true);

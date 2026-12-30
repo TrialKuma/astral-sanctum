@@ -198,6 +198,130 @@ function lodAsset(geometry,extras={},map){
   return {scene:{traverse:visit=>visit(o)},parser:{associations:new Map([[o,{meshes:1}],[map,{textures:0}]]),
     json:{asset:{extras},textures:[{source:0}],images:[{extras:{fieldMap:"medium",originalMap:"large"}}]}}};
 }
+function districtMaterial(tex,url,{slot="map",name="Lusgate town | lime",clone=false}={}){
+  const role=slot==="aoMap"?"occlusionTexture":"baseColorTexture";
+  const material={name,[slot]:tex},associations=new Map([[material,{materials:0}]]);
+  if(!clone)associations.set(tex,{textures:0});
+  const binding={[role]:{index:0,texCoord:clone?2:0}};
+  return {scene:{traverse:fn=>fn({isMesh:true,material})},parser:{associations,json:{
+    asset:{},materials:[slot==="map"?{pbrMetallicRoughness:binding}:binding],
+    textures:[{extensions:{EXT_texture_webp:{source:0}}}],images:[{extras:{originalMap:url}}]
+  }}};
+}
+test("卢城非零 UV 的遮蔽贴图按材质恢复，街景同图不同采样和迟到室内件只下载一次",async()=>{
+  const {entry}=fixture(),requests=[];
+  const delivery=boot(entry,{fetch:async url=>{requests.push(url);return new Response(url);},
+    createImageBitmap:async blob=>({width:2304,key:await blob.text()})}).CoastDelivery;
+  const url="./packs/lu-map.land.webp",src={width:384};
+  const tex=channel=>({isTexture:true,channel,image:src,dispose(){this.count=(this.count||0)+1;}});
+  const a=tex(2),b=tex(0),late=tex(1),native=tex(0),ao={slot:"aoMap",clone:true};
+  const material=districtMaterial(a,url,ao);
+  delivery.refine(material);delivery.refine(material);delivery.refine(districtMaterial(b,url));
+  delivery.refine(districtMaterial(native,null));
+  delivery.refine(districtMaterial(native,"./packs/lu-map.low-alias.webp",{clone:true}));
+  assert.equal(native.onUpdate,undefined);
+  delivery.firstFrame();await delivery.settled;
+  assert.deepEqual(requests,[]);
+  a.onUpdate();b.onUpdate();await delivery.settled;
+  delivery.refine(districtMaterial(late,url));
+  assert.deepEqual(requests,[url]);
+  assert.deepEqual([a,b,late].map(t=>t.channel),[2,0,1]);
+  for(const t of [a,b,late]){
+    assert.equal(t.image,a.image);assert.equal(t.image.width,2304);
+    assert.equal(t.count,1);assert.ok(t.needsUpdate);
+  }
+});
+test("卢城到达时主墙图先于道具，独立两路，不被港口等待队列占用",async()=>{
+  const {entry}=fixture(),requests=[];
+  let start,release,unlock;
+  const first=new Promise(resolve=>{start=resolve;}),pending=new Promise(resolve=>{release=resolve;});
+  const hold=new Promise(resolve=>{unlock=resolve;});
+  const delivery=boot(entry,{fetch:async url=>{
+    requests.push(url);
+    if(url==="harbor"){start();await hold;}
+    else await pending;
+    return new Response(url,{status:url.endsWith("old.webp")?404:200});
+  },createImageBitmap:async()=>({width:2048})}).CoastDelivery;
+  const texture=()=>({isTexture:true,image:{width:384},dispose(){}});
+  const prior=texture();delivery.whenUsed("harbor",[prior]);prior.onUpdate();
+  delivery.firstFrame();await first;
+  delivery.prioritizeTravel(true);
+  const urls=["old","arch","town","terrace"].map(name=>"./packs/lu-map."+name+".webp");
+  const list=urls.map((url,i)=>{
+    const tex=texture();delivery.refine(districtMaterial(tex,url,{name:["rail","vault","Lusgate town","Lusgate terrace"][i]}));
+    tex.onUpdate();return tex;
+  });
+  await new Promise(setImmediate);assert.deepEqual(requests,["harbor"]);
+  delivery.prioritizeTravel(false);await new Promise(setImmediate);
+  assert.deepEqual(requests,["harbor",...urls.slice(2)]);
+  release();unlock();await delivery.settled;
+  assert.equal(requests.length,5);
+  assert.deepEqual(list.map(tex=>tex.image.width),[384,2048,2048,2048]);
+});
+test("省流或 3G 一次只送一张卢城细节，回到地图时新请求继续让路",async()=>{
+  for(const connection of [{saveData:true},{effectiveType:"3g"}]){
+    const {entry}=fixture(),requests=[];
+    let release,applied;
+    const firstApplied=new Promise(resolve=>{applied=resolve;});
+    const pending=new Promise(resolve=>{release=resolve;});
+    const delivery=boot(entry,{navigator:{connection},fetch:async url=>{
+      requests.push(url);await pending;return new Response(url);
+    },createImageBitmap:async()=>({width:2048})}).CoastDelivery;
+    const urls=["./packs/lu-map.one.webp","./packs/lu-map.two.webp"];
+    const textures=urls.map(url=>{
+      const t={isTexture:true,image:{width:384},dispose(){applied();}};
+      delivery.whenUsed(url,[t]);t.onUpdate();return t;
+    });
+    delivery.firstFrame();await delivery.painted;await new Promise(setImmediate);
+    assert.deepEqual(requests,[urls[0]]);
+    delivery.prioritizeTravel(true);release();
+    await firstApplied;await new Promise(setImmediate);
+    assert.deepEqual(textures.map(t=>t.image.width),[2048,384]);
+    assert.deepEqual(requests,[urls[0]]);
+    delivery.prioritizeTravel(false);await delivery.settled;
+    assert.deepEqual(requests,urls);
+    assert.equal(textures[1].image.width,2048);
+  }
+});
+test("地图与传送连续时，已有传输收完，抵达资源直通，失效的近景不再下载",async()=>{
+  const {entry,blob,model}=fixture(),requests=[];
+  entry.player=true;entry.first={...entry,url:"./packs/first.bin"};
+  let finish,begin;
+  const started=new Promise(resolve=>{begin=resolve;});
+  const pending=new Promise(resolve=>{finish=resolve;});
+  const delivery=boot(entry,{fetch:async (file,options)=>{
+    requests.push([file,options.priority]);
+    if(file==="before"){begin();await pending;}
+    return new Response(file.endsWith(".bin")?blob:"image");
+  },createImageBitmap:async()=>({width:1024})}).CoastDelivery;
+  const texture=()=>({isTexture:true,image:{width:64},dispose(){}});
+  const before=texture(),after=texture(),room=texture();
+  delivery.firstFrame();
+  delivery.whenUsed("before",[before]);before.onUpdate();await started;
+  delivery.prioritizeTravel(true);
+  const map=delivery.backgroundWait;
+  delivery.prioritizeTravel({id:"lusgate"});
+  assert.equal(delivery.backgroundWait,map);
+  delivery.whenUsed("after",[after]);after.onUpdate();
+  const inside=delivery.refine(lodAsset({}, {},room),[],"full");
+  inside(true);
+  const actor=lodAsset({},{playerPack:"demo",firstMesh:{id:"demo",changed:[[1,0]]}});
+  delivery.refine(actor);delivery.focus(actor.scene,300);
+  finish();
+  const urgent=await delivery.model(url,entry.key,null,true);
+  assert.ok(model.equals(urgent));
+  assert.deepEqual(requests,[["before","low"],[entry.first.url,"auto"]]);
+  inside(false);delivery.focus(actor.scene,50);
+  delivery.prioritizeTravel(false);
+  delivery.prioritizeTravel(true);
+  await new Promise(setImmediate);
+  assert.equal(requests.length,2);
+  delivery.prioritizeTravel(false);await delivery.settled;
+  assert.equal(delivery.backgroundWait,null);
+  assert.equal(before.image.width,1024);assert.equal(after.image.width,1024);
+  assert.equal(room.image.width,64);
+  assert.deepEqual(requests,[["before","low"],[entry.first.url,"auto"],["after","low"]]);
+});
 test("shared room paint loads on approach, falls back on departure and ignores late network results",async()=>{
   const {entry}=fixture(),requests=[];
   let complete,begin,closed=0;

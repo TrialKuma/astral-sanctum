@@ -9,7 +9,7 @@ function gate(){
   return {promise,resolve,reject};
 }
 
-function party(connection={},slow=false,location){
+function party(connection={},slow=false,location,both=false){
   const stage=gate(),nodes=new Map(),requests=[],pending=[],news=[],effects=[];
   function element(){
     return {isConnected:true,open:false,dataset:{},append(){},
@@ -24,7 +24,7 @@ function party(connection={},slow=false,location){
   run(c,"coast/controllers/party");
   const game={hero:"knibbs",state:{},news:m=>news.push(m),
     catalogue:{campaign:{roster:[{id:"knibbs"},{id:"ric"},{id:"haart"}]}},
-    switchHeroCheck:id=>({ok:id!==game.hero&&id!=="haart"})};
+    switchHeroCheck:id=>({ok:id!==game.hero&&(both||id!=="haart")})};
   const session={current:()=>game,switchHero:id=>{game.hero=id;effects.push("save:"+id);return {ok:true};}};
   const model={actor:{name:"Ric"}};
   const view={runner:{},loadRunner(id){const p=gate();requests.push({id,...p});return p.promise;},
@@ -32,8 +32,35 @@ function party(connection={},slow=false,location){
     switchRunner(m){assert.equal(m,model);effects.push("view");view.runner=m;}};
   const controls=c.createCoastPartyControls({view,session,canSwitch:()=>true,heroChanged:()=>effects.push("panel")});
   controls.render();
-  return {stage,requests,pending,model,news,effects,session,game,controls,ric:get("field-party").children[0]};
+  return {stage,requests,pending,model,news,effects,session,game,controls,delivery:c.CoastDelivery,
+    ric:get("field-party").children[0],haart:get("field-party").children[1]};
 }
+
+test("折跃让候补角色逐个预备，前一个已在加载时仍可直接点选另一个",async()=>{
+  for(const manual of [false,true]){
+    const q=party({},false,undefined,true),first=gate(),landing=gate();
+    q.delivery.backgroundWait=first.promise;
+    q.stage.resolve();await tick();
+    assert.equal(q.requests.length,0);
+    q.delivery.backgroundWait=null;first.resolve();await tick();
+    assert.deepEqual(q.requests.map(r=>r.id),["ric"]);
+    q.delivery.backgroundWait=landing.promise;
+    q.requests[0].resolve(q.model);await tick();
+    assert.equal(q.requests.length,1);
+    // The next automatic request waits. A deliberately tapped slot can
+    // promote its own loader without changing or advancing the queued one.
+    const tap=manual&&q.haart.onclick();
+    if(manual)assert.equal(q.requests.length,2);
+    if(manual){
+      q.requests[1].resolve(q.model);await tick();
+      q.pending[0].resolve();await tap;
+      assert.deepEqual(q.effects,["save:haart","view","panel"]);
+    }
+    q.delivery.backgroundWait=null;landing.resolve();
+    await tick();
+    assert.deepEqual(q.requests.map(r=>r.id),["ric","haart"]);
+  }
+});
 
 test("首帧及低网期间不抢传输，已汇合的同伴下载失败仍可点击重试",async()=>{
   for(const [hint,slow] of [[{},true],[{saveData:true}],[{effectiveType:"3g"}],[{downlink:2.1}],[{rtt:400}]]){
@@ -155,6 +182,24 @@ test("真雷克待命时仅链接静止衣摆、影子和原武器，逐帧驻�
   active=true;scene.fog=new T.Fog(0,1,2);prep.refresh();while(frame.length)frame.shift()();
   assert.equal(links.length,passes*2);
   cloth.dispose();weave.dispose();
+});
+
+test("已入闲帧队列的换人预热在地图期间暂停，抵达后才按当前光照上传",async()=>{
+  const c=vm.createContext({CoastDelivery:{backgroundWait:null}});run(c,"coast/actors");
+  const frame=[],scene={},links=[],maps=[],tex={image:{width:128,height:128}};
+  const platform={frame:fn=>frame.push(fn),idle:fn=>fn()};
+  const renderer={compileAsync(){links.push(scene.environment);},initTexture:map=>maps.push(map)};
+  const model={actor:{traverse:fn=>fn({isMesh:true,material:{map:tex}})}};
+  const prep=c.createCoastRunnerPrep({platform,scene,renderer,bind(){},isActive:()=>false});
+  prep.prepareRunner(model);
+  c.CoastDelivery.backgroundWait=gate().promise;
+  frame.shift()();assert.deepEqual(links,[]);assert.equal(frame.length,0);
+  scene.environment={city:true};prep.refresh();
+  frame.shift()();assert.deepEqual(links,[]);assert.deepEqual(maps,[]);
+  c.CoastDelivery.backgroundWait=null;prep.refresh();
+  frame.shift()();await tick();
+  while(frame.length)frame.shift()();
+  assert.deepEqual(links,[scene.environment]);assert.deepEqual(maps,[tex]);
 });
 
 test("两个待命位共享空闲帧预算，弱设备不自动驻留超额贴图或预读高清",async()=>{

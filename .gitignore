@@ -32,6 +32,8 @@ tools/
 !/tools/build-web.mjs
 !/tools/web-assets.mjs
 !/tools/web-mesh.mjs
+!/tools/lusgate-web.mjs
+!/tools/lusgate-plans.mjs
 !/tools/web-shell.js
 /node_modules/
 /web-dist/

@@ -52,6 +52,68 @@ test("行者两侧晶簇高低错落，头盔露出，拳脚与首领晶壳保�
   assert.equal(r.pinHeight({...site,home:"guild"}),undefined);
 });
 
+test("紫雾街四名岩晶行者与尼布斯同量级，靠近时收肘，战斗比例和精英不变",async()=>{
+  const {Expedition}=require("./helpers/campaign.cjs")({hero:"knibbs"});
+  const members=Expedition.create().state.mobs.filter(m=>m.site.id==="pl-224");
+  assert.equal(members.length,4);
+  const {T,r}=region("plorant");
+  r.templates=await r.readScans("actors","light",s=>Uint8Array.from(Buffer.from(s,"base64")));
+  const site=members[0].site,actor=r.spawn(T,site),mesh=body(actor);
+  const m={site,x:0,z:0,phase:0,broken:0,flash:0,dir:0,anim:0};
+  const other={x:3,z:0};m.group=[m,other];
+  const v=new T.Vector3(),hero=2.467;
+  function pose(){
+    r.updateMob(actor,m,0,0);actor.updateMatrixWorld(true);mesh.skeleton.update();
+    let visor=0,tip=0,width=0;
+    for(let i=0;i<mesh.geometry.attributes.position.count;i++){
+      mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
+      if(Math.abs(v.x)<.165&&v.z>.12)visor=Math.max(visor,v.y);
+      tip=Math.max(tip,v.y);
+      if(v.y<1.1)width=Math.max(width,Math.abs(v.x)*2);
+    }
+    return {visor,tip,width};
+  }
+  const standing=pose();
+  assert(standing.visor>.9*hero&&standing.visor<hero);
+  assert(standing.tip>hero&&standing.tip<r.pinHeight(site)-.1);
+  assert(standing.width<2.15);
+  other.x=1.58;
+  assert(pose().width<standing.width-.12);
+  assert.equal(site.size,.92*.74);
+  assert.equal(actor.scale.x,.428*site.size);
+  assert.equal(r.pinHeight({...site,elite:true}),site.size*2.63);
+  assert.equal(r.pinHeight({...site,leader:true}),site.size*2.63);
+  assert.equal(r.pinHeight({...site,formation:null}),site.size*2.63);
+});
+
+test("紫雾街行者追击拐弯时错肩，保留出手、移动速度和原地归队",()=>{
+  const {Expedition}=require("./helpers/campaign.cjs")({hero:"haart"});
+  for(const angle of [0,Math.PI/2,Math.PI]){
+    const g=Expedition.create(),s=g.state,p=s.player;
+    const crew=s.mobs.filter(m=>m.site.id==="pl-224");
+    s.mobs.splice(0,s.mobs.length,...crew);s.running=true;
+    let swings=0;
+    for(let j=0;j<360;j++){
+      const yaw=angle+.095*Math.sin(j*.1),radius=7.5-5.1*Math.sin(Math.PI*j/120);
+      p.x=j<140?crew[0].site.x+Math.cos(yaw)*radius:-1528;
+      p.z=j<140?crew[0].site.z+Math.sin(yaw)*radius:339;
+      p.inv=3;
+      const old=crew.map(m=>[m.x,m.z]);
+      g.step(.05);
+      for(const m of crew){
+        if(m.dead)continue;
+        if(m.action?.pending)swings++;
+        const [x,z]=old[m.member];
+        assert(Math.hypot(m.x-x,m.z-z)<=.05*m.site.moveSpeed+.001);
+        for(const o of crew)if(!o.dead&&o.member>m.member&&o.aggressive&&m.aggressive)
+          assert(Math.hypot(m.x-o.x,m.z-o.z)>1.73);
+      }
+    }
+    assert(swings>0);
+    assert(crew.every(m=>m.dead||(!m.returning&&Math.hypot(m.x-m.site.x,m.z-m.site.z)<.01)));
+  }
+});
+
 test("北方外叉仅展宽齿腹，水母仅展宽外须，栈市水母灯保持原貌",async()=>{
   const {T,r}=region("north-ebisdo");
   await r.prepare(T,"light");

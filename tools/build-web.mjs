@@ -8,6 +8,8 @@ import {gzipSync} from "node:zlib";
 import sharp from "sharp";
 import {transformSync} from "esbuild";
 import {firstMesh,splitHide} from "./web-mesh.mjs";
+import {packLusgate} from "./lusgate-web.mjs";
+import {lusgatePlans} from "./lusgate-plans.mjs";
 import {checkAssets,models,pages,pageAssets,revision,webAssets} from "./web-assets.mjs";
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
@@ -62,6 +64,12 @@ function emit(id,ext,bytes){
   writeFileSync(join(out,file),bytes);
   return "./"+file;
 }
+
+
+const districtKeys=[...files].filter(f=>/^coast\/lusgate\/mesh\/.*\.glb\.js$/.test(f))
+  .map(f=>f.split("/").pop().slice(0,-7).replace(/^arch-b$/,"arch"));
+catalog.lusgate=await packLusgate(read,emit,districtKeys);
+catalog.lusgatePlans=lusgatePlans(read,emit,catalog.lusgate);
 
 // Match the sprite resolution to the controls, including high-DPI phones.
 catalog.hud={};
@@ -222,7 +230,10 @@ async function buildModel(id){
     const v=doc.bufferViews[img.bufferView];
     if(!v||v.byteLength<17000||!["image/webp","image/jpeg","image/png"].includes(img.mimeType))continue;
     const start=v.byteOffset||0,source=bin.subarray(start,start+v.byteLength);
-    const edge=houses?1024:terrain?192:id.startsWith("tide-")?128:256;
+    // Skin and hair share tightly packed UV islands. A generic first mip
+    // bleeds grey into the forehead and cheeks, also when zooming back out.
+    const face=img.name==="Knibbs · face & groom"&&(id==="knibbs"||id==="knibbs-field");
+    const edge=face?(id==="knibbs"?1280:768):houses?1024:terrain?192:id.startsWith("tide-")?128:256;
     const preview=await sharp(source).resize({width:edge,height:edge,fit:"inside",withoutEnlargement:true})
       .webp({quality:84}).toBuffer();
     if(preview.length>source.length*.8)continue;
@@ -230,7 +241,10 @@ async function buildModel(id){
     maps.set(img.bufferView,preview);
     img.mimeType="image/webp";
     img.extras={...img.extras,originalMap:url};
-    if(player||id==="plorant/homes-interior"||id==="guild-rooms"||id==="guild-hall"||id==="harbor-homes"||id==="harbor-works"){
+    if(face){
+      // A fieldMap keeps the original reserved for close-ups.
+      img.extras.fieldMap=emit("field","webp",preview);
+    }else if(player||id==="plorant/homes-interior"||id==="guild-rooms"||id==="guild-hall"||id==="harbor-homes"||id==="harbor-works"){
       // A whole room shares one atlas. Keep enough resolution to read
       // the shelves on a phone without uploading a full 4096² texture.
       const edge=houses?2048:id.startsWith("tide-")||id.includes("grips")?384:id.endsWith("-field")?640:896;

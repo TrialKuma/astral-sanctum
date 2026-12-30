@@ -33,9 +33,9 @@ function createCoastInput(controls){
     changeDistance(Math.max(-.32,Math.min(.32,e.deltaY*(e.deltaMode ? .05 : .002))));
   },{passive:false});
   let orbit=null;
-  // A mouse can grab the whole playfield with its secondary button. In
-  // portrait, split free space between the two thumbs independently of
-  // the compass size. Buttons keep their own pointer handlers.
+  // Portrait reserves just the upper-right corner for looking. A thumb
+  // landing near the player or the skills should still start walking.
+  // The compass and the dedicated telescope keep their own controls.
   // Each pointer owns its gesture until release, even if it crosses the HUD.
   const rightDrag=e=>e.pointerType==="mouse"&&e.button===2;
   function inLookArea(e,bounds){
@@ -43,7 +43,7 @@ function createCoastInput(controls){
     const {width:w,height:h}=bounds;
     if(document.body.classList.contains("court-scope"))return y<h*.77||x>w*.48;
     if(w>h)return x>=w*.55&&y<h*.51;
-    return x>=w*.48;
+    return x>=w*.60&&y<h*.40;
   }
   function startOrbit(e,box,owner=e.currentTarget){
     const secondary=rightDrag(e);
@@ -157,7 +157,7 @@ function createCoastInput(controls){
       if(!e.repeat&&[" ","enter","f","escape"].includes(k)){e.preventDefault();story.advance();}
       return;
     }
-    if(k==="f"&&!session.atlas&&!session.gmOpen&&(!game.gm||s.arch?.active||by("waypost-use")?.hidden===false)&&!lab.isOpen&&!buildView.open){
+    if(k==="f"&&!session.atlas&&!session.gmOpen&&s.running&&!s.aim&&!s.travel&&s.recoverUntil==null&&s.fallenAt==null&&!lab.isOpen&&!buildView.open){
       if(!e.repeat){
         e.preventDefault();
         const active=by("field-actions").querySelector("button:not([hidden])");

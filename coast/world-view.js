@@ -198,15 +198,17 @@ function streamWorld({T,scene,sun,hemi,renderer,library,sight,causeway,redraw,pr
     const run=async()=>{
       if(stage.start!==run)return;
       stage.start=null;
+      stage.started??=platform.time();
       try{
         if(!stage.r.templates){
           stage.r.prepareRenderer?.({scene,renderer,camera:fieldCamera,causeway,actor:library.runner?.actor});
           await stage.r.prepare(T,detail);
         }
         install(stage);
-        stage.failure=null;
+        stage.failure=null;stage.failures=0;
       }catch(err){
         stage.failure=err;
+        stage.failures++;
         stage.retry=platform.time()+3500;
         console.warn("地图加载未完成，将重试",stage.r.id,err);
       }finally{stage.loading=false;}
@@ -216,7 +218,12 @@ function streamWorld({T,scene,sun,hemi,renderer,library,sight,causeway,redraw,pr
   }
   for(const r of world.regions.values()){
     const bridge=Coast.bridges.find(b=>b.to===r.id);
-    const stage={r,bridge,loading:false,retry:0,group:null,approach:{id:r.id,blend:0}};
+    const stage={r,bridge,loading:false,retry:0,failures:0,group:null,approach:{id:r.id,blend:0}};
+    stage.retryNow=()=>{
+      if(stage.group||stage.loading||!stage.failure)return;
+      stage.retry=0;
+      request(stage,true);
+    };
     stages.set(r.id,stage);
     if(r===library.arrival)install(stage);
   }
@@ -253,12 +260,22 @@ function streamWorld({T,scene,sun,hemi,renderer,library,sight,causeway,redraw,pr
     const {host,road}=locate(p);
     const stage=stages.get(host?.id||road?.b.to);
     if(!stage)return "";
-    if(stage.group)return stage.mounted.waiting?.(p)||"";
     const {r,bridge}=stage;
+    if(stage.group){
+      const message=stage.mounted.waiting?.(p);
+      if(message&&r.loadState?.phase==="rooms")return {message,state:r.loadState};
+      return message||"";
+    }
     // A cold download must keep the last complete frame rather than show
     // the end of the trail hanging over the sea. Never stop at a locked gate.
     if(!host&&(road.t<=.5||margin(p,r,distance(p,r))>Math.min(54,bridge.length*.32)))return "";
     request(stage,true);
+    if(r.loadState){
+      const paused=stage.failure&&!stage.loading;
+      return {message:(stage.failure?"正在重新载入":"正在载入")+r.name,
+        state:r.loadState,started:stage.started,failures:stage.failures,
+        retryAt:paused?stage.retry:0,retry:paused?stage.retryNow:null};
+    }
     return stage.failure?"正在重新载入"+r.name+"…":"正在载入"+r.name+"…"+(r.progress?Math.floor(100*r.progress)+"%":"");
   }
   // The northern coast is irregular and reaches the south edge of its

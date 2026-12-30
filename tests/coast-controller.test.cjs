@@ -191,8 +191,26 @@ function inputFixture(){
   load("input",context);
   const controls={session,view,story:{},panels:{editor:{}}};
   const input=context.createCoastInput(controls);
-  return {window,state,casts,session,input,controls,card,canvas:by("terrain"),bar:by("skillbar"),map:by("show-map"),field:by("play-hud")};
+  return {window,state,casts,session,input,controls,card,canvas:by("terrain"),bar:by("skillbar"),map:by("show-map"),field:by("play-hud"),actions:by("field-actions")};
 }
+
+test("GM 试跑的 F 与普通游玩使用相同的现场按钮，地图、调试台、恢复与模态窗口不接收",()=>{
+  const {window,state,session,actions,controls}=inputFixture();
+  session.current().gm={flags:{}};
+  let clicks=0;
+  actions.querySelector=selector=>{
+    assert.equal(selector,"button:not([hidden])");
+    return {click:()=>clicks++};
+  };
+  const key=()=>window.fire("keydown",{key:"f"});
+  key();assert.equal(clicks,1);
+  for(const [owner,prop,value] of [[session,"atlas",true],[session,"gmOpen",true],[controls.panels,"modalOpen",true],
+    [state,"aim",{}],[state,"travel",{}],[state,"fallenAt",0],[state,"recoverUntil",1],[state,"running",false]]){
+    const old=owner[prop];owner[prop]=value;key();owner[prop]=old;
+    assert.equal(clicks,1,prop);
+  }
+  key();assert.equal(clicks,2);
+});
 
 test("转动镜头同步重投摇杆和瞄准，其他指针抬起不结束施法",()=>{
   const {canvas,map,bar,card,state,casts,input,window}=inputFixture();
@@ -264,40 +282,58 @@ test("右键和罗盘上拖压低视角、下拖拉高，斜拖两轴同时变�
   assert.equal(drags.length,4);assert.ok(session.atlas);
 });
 
-test("竖屏从右侧空地起手可转镜头，两指交叉后各自保留控制权",()=>{
+test("竖屏从右上角起手可转镜头，两指交叉后各自保留控制权",()=>{
   const {canvas,state,controls,field,session}=inputFixture(),drags=[];
   controls.view.orbit=(yaw,p,lift)=>drags.push([yaw,lift]);
   canvas.getBoundingClientRect=()=>({left:10,top:17,width:710,height:1270});
   const move={pointerType:"touch",pointerId:1,clientX:120,clientY:966};
-  const look={pointerType:"touch",pointerId:2,clientX:398,clientY:496};
+  const look={pointerType:"touch",pointerId:2,clientX:531,clientY:365};
   canvas.fire("pointerdown",move);
   canvas.fire("pointermove",{...move,clientX:148});
   assert.ok(state.manual.x>0);
   canvas.fire("pointerdown",look);
-  canvas.fire("pointermove",{...look,clientX:220,clientY:446});
+  canvas.fire("pointermove",{...look,clientX:220,clientY:295});
   assert.ok(drags[0][0]>0&&drags[0][1]<0&&state.manual.x>0);
-  canvas.fire("pointerup",{...look,clientX:220,clientY:446});
+  canvas.fire("pointerup",{...look,clientX:220,clientY:295});
   assert.ok(canvas.hasPointerCapture(1));
   canvas.fire("pointerup",move);
   assert.equal(state.manual.x,0);
   canvas.fire("pointerdown",{...look,clientY:1088});
-  canvas.fire("pointerup",{...look,clientY:880});
-  assert.equal(drags.length,2);
+  canvas.fire("pointermove",{...look,clientY:307});
+  assert.ok(state.manual.z<0,"右下起手跨进转向区仍保持移动");
+  canvas.fire("pointerup",{...look,clientY:307});
+  assert.equal(drags.length,1);
   assert.equal(state.manual.z,0);
-  const label={...look,clientY:702,target:{closest:()=>true}};
+  const label={...look,target:{closest:()=>true}};
   field.fire("pointerdown",label);
   field.fire("pointermove",{...label,clientX:474});
-  assert.equal(drags.length,3);
+  assert.equal(drags.length,2);
   field.fire("lostpointercapture",label);
   canvas.fire("pointermove",{...look,clientX:525,clientY:713});
   assert.ok(canvas.hasPointerCapture(2));
-  assert.equal(drags.length,4,"移动标签交还触控后继续转镜头");
+  assert.equal(drags.length,3,"移动标签交还触控后继续转镜头");
   canvas.fire("pointercancel",label);
   assert.ok(!canvas.hasPointerCapture(2));
   session.atlas=true;
   canvas.fire("pointerdown",look);
   canvas.fire("pointerup",{...look,clientX:608});
-  assert.equal(drags.length,4);
+  assert.equal(drags.length,3);
+});
+
+test("竖屏中间、左上及右下空地与人物名牌都可起摇杆，边界按画布计算",()=>{
+  for(const [x,y] of [[0,0],[239,108],[200,400],[240,320],[385,400],[303,648]]){
+    for(const label of [false,true]){
+      const {canvas,field,state,controls}=inputFixture(),surface=label?field:canvas;
+      canvas.getBoundingClientRect=()=>({left:15,top:40,width:400,height:800});
+      controls.view.orbit=()=>assert.fail("移动不应转镜头");
+      const start={pointerType:"touch",clientX:x+15,clientY:y+40,target:{closest:()=>label}};
+      surface.fire("pointerdown",start);
+      surface.fire("pointermove",{...start,clientY:start.clientY+38});
+      assert.ok(state.manual.z>0);
+      canvas.fire("pointercancel",start);
+      assert.equal(state.manual.z,0);
+    }
+  }
 });
 
 test("横屏下半部的摇杆区域保持不变",()=>{

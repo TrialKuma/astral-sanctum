@@ -54,7 +54,7 @@ function createCoastPartyControls({session,view,canSwitch,heroChanged}){
   });
 
   const partyBar=by("field-party"),readyModels=new Map([[current().hero,view.runner]]);
-  let lastParty="",switching=null;
+  let lastParty="",switching=null,reserve=Promise.resolve();
   const prepareHero=async id=>{
     if(readyModels.has(id))return readyModels.get(id);
     const model=await view.loadRunner(id);
@@ -76,21 +76,26 @@ function createCoastPartyControls({session,view,canSwitch,heroChanged}){
       const img=new Image();img.src=portrait;img.alt="";
       button.append(img);
       button.onclick=()=>selectHero(id,false,button);
-      const warm=()=>prepareHero(id).then(model=>{
+      const delivery=globalThis.CoastDelivery;
+      const warm=()=>prepareHero(id).then(async model=>{
+        while(delivery?.backgroundWait)await delivery.backgroundWait;
         if(button.isConnected&&model!==view.runner)return view.prepareRunner?.(model);
       }).catch(()=>{}); // A tap retries a failed preload.
+      // Automatic downloads take turns. Explicit selection can always start
+      // the requested runner immediately or reuse its in-flight promise.
       // A slow first frame can be shader work on a local copy. Honour actual
       // connection hints there, and the delivery policy on the deployed page.
-      const delivery=globalThis.CoastDelivery;
-      Promise.resolve(delivery?.painted).then(()=>{
+      reserve=reserve.then(async()=>{
+        await delivery?.painted;
+        while(delivery?.backgroundWait)await delivery.backgroundWait;
         if(!button.isConnected)return;
         const browser=globalThis.CoastPlatform?.browser,link=browser?.assets?.connection?.();
         const local=browser?.location?.protocol==="file:"||
           ["localhost","127.0.0.1","[::1]"].includes(browser?.location?.hostname);
         if(link?.saveData||["slow-2g","2g","3g"].includes(link?.effectiveType))return;
         if(!local&&(delivery?.catalog&&delivery.slow||link?.downlink>0&&link.downlink<4||link?.rtt>350))return;
-        warm();
-      });
+        await warm();
+      }).catch(()=>{});
       button.addEventListener("pointerdown",warm,{once:true});
       return button;
     }));

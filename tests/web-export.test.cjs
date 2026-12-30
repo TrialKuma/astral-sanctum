@@ -75,6 +75,31 @@ test("独立页和动态脚本保留原查询、子目录与片段，仅给已�
 // Opt in to checking a built site without invoking the default build. Check
 // source drift separately: other developers may keep working during packing.
 const out=process.env.GRANDE_WEB_EXPORT;
+if(out)test("尼布斯两档首屏和回切跑图都保留脸部 UV 边缘，近看可用原图",async()=>{
+  const sharp=require("sharp");
+  const {models}=JSON.parse(read(out,"index.html").match(/<script>window\.CoastCatalog=(.*?)<\/script>/s)[1]);
+  for(const [id,min] of [["knibbs",1280],["knibbs-field",768]]){
+    let firstEyes;
+    for(const part of [models[id].first,models[id]]){
+      const glb=gunzipSync(fs.readFileSync(path.join(out,part.url))),length=glb.readUInt32LE(12);
+      const doc=JSON.parse(glb.toString("utf8",20,20+length));
+      if(id==="knibbs-field"){
+        const eyes=["Eye_L","Eye_R"].map(name=>doc.accessors[doc.meshes.find(m=>m.name===name).primitives[0].indices].count);
+        if(firstEyes)assert.deepEqual(firstEyes,eyes,"轻量首屏不能再简化眼球");
+        firstEyes=eyes;
+      }
+      const face=doc.images.find(img=>img.name==="Knibbs · face & groom");
+      const view=doc.bufferViews[face.bufferView],start=28+length+view.byteOffset;
+      const preview=await sharp(glb.subarray(start,start+view.byteLength)).metadata();
+      const field=await sharp(path.join(out,face.extras.fieldMap)).metadata();
+      const original=await sharp(path.join(out,face.extras.originalMap)).metadata();
+      assert.ok(preview.width>=min&&preview.height>=min,part.url);
+      assert.ok(field.width>=preview.width&&field.height>=preview.height,part.url);
+      assert.ok(original.width>field.width&&original.height>field.height,part.url);
+    }
+  }
+});
+
 if(out)test("发布包内容版本、目录、首屏和缓存入口一致",async()=>{
   const {pages,models,webAssets,checkAssets,revision}=await manifest;
   const files=webAssets(root);

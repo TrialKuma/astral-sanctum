@@ -384,7 +384,9 @@ function createCoastRunnerPrep({T,renderer,scene,camera,platform,cloth,bind,isAc
   function flush(){
     scheduled=false;
     if(linking||waiting||priority)return;
-    if(platform.hidden?.()){suspended=true;return;}
+    // A previously scheduled reserve upload can outlive the field frame.
+    // The first play draw after arrival calls refresh() to resume it.
+    if(platform.hidden?.()||globalThis.CoastDelivery?.backgroundWait){suspended=true;return;}
     // One rig or one map per idle frame, shared by both standby slots.
     for(const entry of entries.values()){
       if(!isActive(entry.model)&&!entry.done.has(style())&&!(entry.retry>now())){

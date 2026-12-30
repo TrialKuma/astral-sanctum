@@ -85,6 +85,40 @@ test("共用贴图的粉晶与布面、潮水与水晶使用各自的着色",()=
   assert.equal(reachCutFrames(T,"north-ebisdo","Tide.Run",g,"gem"),false);
 });
 
+test("学院四座环阵的下层青晶各有晶形，保留上层悬晶、主晶与石座",()=>{
+  const data={};
+  vm.compileFunction(source("coast/assets/reaches/plorant.js"),["window"])(data);
+  for(let seat=0;seat<4;seat++)for(const set of ["Cradle","Locks"]){
+    const key=set+"."+seat;
+    const g=geometry(data.ReachBundle.models[key].find(p=>p[0]==="gem"));
+    const {position:original,uv}=g.attributes,oldFaces=g.index.count;
+    g.setAttribute("normal",new T.BufferAttribute(new Int8Array(original.count*3),3,true));
+    assert(reachCutFrames(T,"plorant",key,g,"gem"));
+    const {position:p,normal,crystalPoint:point}=g.attributes;
+    assert.equal(g.index.count,oldFaces+2*36*3);
+    assert.deepEqual(uv.array,g.attributes.uv.array.subarray(0,uv.array.length));
+    const id=i=>point.getW(i),isLower=i=>id(i)>2.1&&id(i)<2.5,heights=new Map();
+    for(let i=0;i<original.count;i++){
+      if(!isLower(i)){
+        for(const read of ["getX","getY","getZ"])assert.equal(p[read](i),original[read](i));
+      }else{
+        if(!heights.has(id(i)))heights.set(id(i),[]);
+        heights.get(id(i)).push(p.getY(i));
+      }
+    }
+    assert.equal(heights.size,6);
+    const spans=Array.from(heights.values(),ys=>Math.max(...ys)-Math.min(...ys));
+    assert(Math.max(...spans)-Math.min(...spans)>(set==="Cradle"?.5:.2));
+    const xyz=i=>new T.Vector3().fromBufferAttribute(p,i);
+    for(let j=0;j<g.index.count;j+=3){
+      const [a,b,c]=g.index.array.subarray(j,j+3);
+      if(!isLower(a))continue;
+      const face=xyz(b).sub(xyz(a)).cross(xyz(c).sub(xyz(a))).normalize();
+      assert(face.dot(new T.Vector3().fromBufferAttribute(normal,a))>.98);
+    }
+  }
+});
+
 test("阶梯讲堂和封晶实验室最上面的一层是石板，支撑墙面不穿过可行走面",()=>{
   const data={};
   vm.compileFunction(source("coast/assets/reaches/plorant.js"),["window"])(data);

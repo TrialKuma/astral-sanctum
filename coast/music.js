@@ -8,12 +8,14 @@ const CoastMusic=(()=>{
   const scores={
     port:{pair:3386880,pairVersion:3,scene:2116800,sceneVersion:3,sceneGain:.93875,boss:"chime"},
     guild:{pair:3175200,pairVersion:3,scene:2646000,sceneVersion:3},
+    lusgate:{pair:3528000,pairVersion:1,scene:2646000,sceneVersion:1},
     plorant:{pair:3528000,pairVersion:2,scene:2860541,sceneVersion:1},
     "north-ebisdo":{pair:3175200,pairVersion:3,battleGain:.999655,scene:1905120,sceneVersion:3,boss:"ne-leviathan"}
   };
   const names=["field","battle","scene"];
   const key="astral-coast-music";
   const smooth=x=>x*x*(3-2*x);
+  const archRooms=new Set(["room","hall","entry","deck","stairs","bridge","gallery","top"]);
 
   function situation(game,zone,boss){
     const p=game.state.player;
@@ -23,6 +25,15 @@ const CoastMusic=(()=>{
       const x=p.x-Grande.guildX;
       inside=GrandeCity.inTavern(x,p.z);
       near=Math.abs(x-36)<5&&Math.abs(p.z-83)<5;
+    }else if(zone==="lusgate"){
+      // Roads and galleries can share XZ. Use the walker's actual contact,
+      // and the door index alone for prefetch, without planning a route.
+      const q=game.state.arch?.world?.p;
+      if(q){
+        inside=q.on||archRooms.has(q.kind);
+        near=inside||(Math.abs(q.x)<5&&Math.abs(q.z)<12)||
+          !!globalThis.SunWalk?.terrain?.houses?.closest(q,5);
+      }
     }else if(zone==="plorant"){
       const r=globalThis.GrandeWorld?.get(zone)||Grande.region,height=r.terrace(p.x-r.x,p.z-r.z);
       inside=height>=.62;

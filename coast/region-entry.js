@@ -23,7 +23,7 @@
     if(!studio&&!gallery)document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
     if(!studio&&!gallery)document.write('<script src="./coast/vfx/haart.js?v=32&rev=4efd74d14bc6"><\/script>');
     document.write('<script src="./coast/plorant.js?v=20a&rev=8e3b1b3ad3ba"><\/script>');
-    document.write('<script src="./coast/plorant-actors.js?v=32&rev=0b6f6e2cccae"><\/script>');
+    document.write('<script src="./coast/plorant-actors.js?v=32&rev=b78e60d8bb1c"><\/script>');
     if(!review&&!gallery)document.write('<script src="./coast/plorant-view.js?v=29a&rev=838e44d83fdc"><\/script>');
   }
   if(key==="north-ebisdo"&&params.get("hero")==="haart"){
@@ -31,7 +31,7 @@
       document.write('<script src="./coast/assets/haart-vfx/surfaces.js"><\/script>');
       document.write('<script src="./coast/vfx/haart.js?v=32&rev=4efd74d14bc6"><\/script>');
     }
-    document.write('<script src="./coast/plorant-actors.js?v=32&rev=0b6f6e2cccae"><\/script>');
+    document.write('<script src="./coast/plorant-actors.js?v=32&rev=b78e60d8bb1c"><\/script>');
   }
   if(!review&&key==="north-ebisdo"){
     document.write('<script src="./coast/north-ebisdo.js?v=20a&rev=820ac613dc78"><\/script>');

@@ -511,7 +511,7 @@ const TideFauna=((platform)=>{
         if(a.surface!==surface){
           // Classic near and far share the original full-resolution normals.
           if(!a.surface&&surface!==rig.geo)a.coastForm(rig.geo);
-          mesh.geometry=a.coastForm(surface);
+          mesh.geometry=a.coastForm(surface,small);
           a.surface=surface;
         }
       }else mesh.geometry=surface;

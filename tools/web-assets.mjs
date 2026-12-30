@@ -64,7 +64,7 @@ export function webAssets(root,templates){
     runInNewContext(read("coast/wild-fauna.js"),fauna);
     for(const key of fauna.WildFauna.keys)assets("wild",[key+"-far",key+"-near"]);
   }
-  assets("",["atlas-regions","shore_tex","sea-hide","guild-hide","haart-vfx/surfaces","meridian/atelier"]);
+  assets("",["atlas-regions","shore_tex","sea-hide","brute-gear","guild-hide","haart-vfx/surfaces","meridian/atelier"]);
   group("coast/vfx",["flow","pyro","scar"],".png");
   group("coast/crosswake",["actors/sia","actors/sia.glb","court/mooring.glb"]);
   group("coast/crosswake/relics",["blade","cut","tide"],".webp");
@@ -76,7 +76,7 @@ export function webAssets(root,templates){
   assets("dialogue",["haart","haart-story","herald","herald-story","hunter","hunter-story","informant","informant-story",
     "knibbs","knibbs-beats","knibbs-story","ric","ric-beats","ric-story","ne-broker","ne-envoy"],".webp");
   assets("dialogue/fonts",["OFL-LXGW","OFL-NotoSansSC"],".txt");
-  for(const region of ["guild","north-ebisdo","plorant","port"])assets("music",["battle","field","scene"].map(id=>region+"-"+id),".mp3.js");
+  for(const region of ["guild","lusgate","north-ebisdo","plorant","port"])assets("music",["battle","field","scene"].map(id=>region+"-"+id),".mp3.js");
 
   for(const tier of ["light","full"]){
     assets("city/"+tier,["aisle","arbor","arches","balcony","banner","booth","canopy","clay","clockface","cottage",

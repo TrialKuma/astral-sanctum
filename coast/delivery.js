@@ -6,6 +6,18 @@ function createCoastDelivery(platform){
   const {assets}=platform,{catalog}=assets;
   let show,slow=false;
   const painted=new Promise(resolve=>show=resolve);
+  // Only hold work that has not started. A map can lead straight into a
+  // beacon jump and a cold district, without an intervening play frame.
+  let backgroundWait=null,resumeBackground;
+  function prioritizeTravel(active){
+    if(!!active===!!backgroundWait)return;
+    if(active)backgroundWait=new Promise(resolve=>{resumeBackground=resolve;});
+    else{
+      backgroundWait=null;
+      resumeBackground();
+      resumeBackground=null;
+    }
+  }
   const transfers=new Map();
   let notify=null;
   // A service worker is optional; a plain file launch never registers one.
@@ -45,7 +57,37 @@ function createCoastDelivery(platform){
   function unpackColumns(buffer){
     const length=new DataView(buffer).getUint32(12,true);
     const doc=JSON.parse(assets.utf8(new Uint8Array(buffer,20,length)));
-    const cols=doc.asset.extras?.transferColumns;
+    const {transferColumns:cols,transferFixed:fixed}=doc.asset.extras||{};
+    // Restore the original GLB layout before the loader sees any data.
+    // Fixed-point streams are component-major, signed deltas (ZigZag).
+    for(const [i,lanes,scale] of fixed||[]){
+      const {byteOffset,byteLength}=doc.bufferViews[i];
+      const count=byteLength/(4*lanes);
+      if(!Number.isInteger(count)||lanes<1||lanes>4||!(scale>0))throw Error("Invalid fixed-point attribute");
+      const target=new Float32Array(buffer,28+length+byteOffset,byteLength/4);
+      const src=new Uint8Array(target.buffer,target.byteOffset,byteLength).slice();
+      for(let d=0;d<lanes;d++){
+        let at=d*count*4,value=0;
+        for(let j=d;j<target.length;j+=lanes,at++){
+          const code=src[at]|src[at+count]<<8|src[at+count*2]<<16|src[at+count*3]<<24;
+          value+=(code>>>1)^-(code&1);
+          target[j]=value/scale;
+        }
+      }
+    }
+    for(const [uv,pos,xx,xz,x0,zx,zz,z0] of doc.asset.extras?.transferPlanar||[]){
+      const floats=i=>{
+        const v=doc.bufferViews[i];
+        return new Float32Array(buffer,28+length+v.byteOffset,v.byteLength/4);
+      };
+      const dst=floats(uv),xyz=floats(pos);
+      if(dst.length*3!==xyz.length*2)throw Error("Invalid ground chart");
+      for(let i=0,j=0;i<xyz.length;i+=3){
+        const x=xyz[i],z=xyz[i+2];
+        dst[j++]=x*xx+z*xz+x0;
+        dst[j++]=x*zx+z*zz+z0;
+      }
+    }
     if(!cols)return;
     const scratch=new Uint8Array(Math.max(...cols.map(([i])=>doc.bufferViews[i].byteLength)));
     for(const [i,mode] of cols){
@@ -71,7 +113,7 @@ function createCoastDelivery(platform){
     unpackColumns(buffer);
     return new Uint8Array(buffer);
   }
-  async function download(entry,progress,background=false){
+  async function download(entry,progress,background=false,onBytes){
     const buf=new Uint8Array(entry.bytes);
     let cursor=0,lastPercent=-1;
     function report(retry){
@@ -95,6 +137,7 @@ function createCoastDelivery(platform){
         const value=await res.next();
         if(!value)break;
         buf.set(value,cursor);cursor+=value.length;
+        onBytes?.(cursor,buf.length);
         const percent=Math.min(99,Math.floor(cursor*100/buf.length));
         if(percent!==lastPercent){progress?.(entry.key,percent);lastPercent=percent;report(false);}
       }
@@ -102,9 +145,11 @@ function createCoastDelivery(platform){
       throw Error("Interrupted transfer");
     }
     for(let attempt=0;attempt<3;attempt++){
+      while(background&&backgroundWait)await backgroundWait;
       report(attempt>0);
       try{
         const blob=await assets.request(entry.url,{priority:background?"low":"auto",
+          ...(onBytes?{timeout:45000}:{}),
           cache:attempt?"no-store":"force-cache",headers:cursor?{Range:"bytes="+cursor+"-"}:{}},consume);
         if(!blob)break;
         return blob;
@@ -121,6 +166,51 @@ function createCoastDelivery(platform){
       await platform.wait(300*(attempt+1));
     }
     throw Error("Incomplete model transfer");
+  }
+  // A street parcel contains independently compressed GLBs. Start the
+  // first parcels while the plan is being decoded, then let the normal
+  // scene jobs consume their ranges. Do not hold on to inflated buffers.
+  const parcels=new Map();
+  function districtParcel(entry){
+    const {url,total}=entry;
+    if(parcels.has(url))return parcels.get(url);
+    const pending=new Set(Object.values(catalog.lusgate).filter(v=>v.url===url));
+    const parcel={pending,listeners:new Set(),loaded:0};
+    parcels.set(url,parcel);
+    parcel.blob=download({url,bytes:total},null,false,n=>{
+      parcel.loaded=n;
+      for(const notify of parcel.listeners)notify(n);
+    }).catch(error=>{
+      if(parcels.get(url)===parcel)parcels.delete(url);
+      throw error;
+    });
+    return parcel;
+  }
+  function warmLusgate(){
+    if(!catalog?.lusgate||!assets.gunzip||!assets.streaming)return;
+    const urls=new Set();
+    for(const entry of Object.values(catalog.lusgate)){
+      if(entry.room||urls.has(entry.url))continue;
+      urls.add(entry.url);
+      districtParcel(entry).blob.catch(()=>{ /* normal reads retry */ });
+      if(urls.size===3)break;
+    }
+  }
+  async function lusgate(key,progress){
+    const entry=catalog?.lusgate?.[key];
+    if(!entry||!assets.gunzip||!assets.streaming)return;
+    const {start,bytes,url}=entry,parcel=districtParcel(entry);
+    const mark=n=>progress?.(Math.min(bytes,Math.max(0,n-start)),bytes);
+    parcel.listeners.add(mark);
+    try{
+      mark(parcel.loaded);
+      const blob=await parcel.blob;
+      return await inflate(blob.slice(start,start+bytes),entry);
+    }finally{
+      parcel.listeners.delete(mark);
+      parcel.pending.delete(entry);
+      if(!parcel.pending.size&&parcels.get(url)===parcel)parcels.delete(url);
+    }
   }
   async function model(src,key,progress,opening=false,background=false){
     if(!catalog||!assets.gunzip)return;
@@ -143,7 +233,7 @@ function createCoastDelivery(platform){
     // Background refinement always requests the original, never this LOD.
     if(opening&&entry.first&&(show||slow||entry.standby||adaptive)){
       try{
-        const data=await inflate(await download(entry.first,progress),entry.first);
+        const data=await inflate(await download(entry.first,progress,background),entry.first);
         progress?.(key,100);return data;
       }catch(error){
         if(error.transferFailed)throw error;
@@ -182,6 +272,8 @@ function createCoastDelivery(platform){
   const idle=()=>new Promise(done=>platform.idle(done));
   const frame=()=>new Promise(done=>platform.frame(done));
   async function replaceMap(url,textures,wanted){
+    while(backgroundWait)await backgroundWait;
+    if(wanted&&!wanted())return;
     const blob=await assets.request(url,{priority:"low",cache:"force-cache",timeout:60000},response=>{
       if(!response.ok)throw Error("HTTP "+response.status);
       return response.blob();
@@ -201,9 +293,61 @@ function createCoastDelivery(platform){
     }
     revision++;
   }
+  // The district shares scans between its facades, interiors and LODs.
+  // Reuse pixels, preserving each texture's sampler, UV channel and colour
+  // space. Prioritise the house walls facing the arrival point over props.
+  const districtMap=url=>/(?:^|\/)lu-map\./.test(url);
+  const districtPaint=new Map(),mapWorkers=new Set(),pendingMaps=[];
+  const nativeMaps=new WeakSet();
+  function promoteMap(job){
+    if(job.pending||job.image)return;
+    job.pending=true;
+    pendingMaps.push(job);
+    const link=assets.connection?.();
+    const limited=link?.saveData||["slow-2g","2g","3g"].includes(link?.effectiveType);
+    if(mapWorkers.size>=(limited?1:2))return;
+    const worker=painted.then(async()=>{
+      try{
+        while(pendingMaps.length){
+          while(backgroundWait)await backgroundWait;
+          // Another worker may have claimed the last item on release.
+          if(!pendingMaps.length)break;
+          pendingMaps.sort((a,b)=>a.rank-b.rank);
+          const next=pendingMaps.shift();
+          try{
+            next.image=await replaceMap(next.url,next.textures);
+            next.textures.clear();
+          }catch{ /* keep the embedded mip on a lost connection */ }
+          finally{next.pending=false;}
+        }
+      }finally{mapWorkers.delete(worker);}
+    });
+    mapWorkers.add(worker);
+  }
+  function watchDistrictMap(url,textures,rank){
+    for(const t of textures){
+      const key=t.flipY?"flip:"+url:url;
+      let job=districtPaint.get(key);
+      if(!job){job={url,rank,textures:new Set()};districtPaint.set(key,job);}
+      job.rank=Math.min(job.rank,rank);
+      if(job.image){
+        if(t.image!==job.image)uploadMap([t],job.image);
+        continue;
+      }
+      if(job.textures.has(t))continue;
+      job.textures.add(t);
+      const original=t.onUpdate;
+      t.onUpdate=function(...args){
+        t.onUpdate=original;
+        original?.apply(this,args);
+        promoteMap(job);
+      };
+    }
+  }
   // A party member can be prepared without ever being displayed. Promote
   // a map only when the renderer has actually used its smaller texture.
-  function whenUsed(url,textures){
+  function whenUsed(url,textures,rank=3){
+    if(districtMap(url))return watchDistrictMap(url,textures,rank);
     let requested=false;
     for(const t of textures){
       const original=t.onUpdate;
@@ -236,8 +380,11 @@ function createCoastDelivery(platform){
     geo.dispatchEvent({type:"detail",field});
   }
   async function readDetail(id,targets,parts,pack){
-    const entry=catalog.models[id];
-    const data=await model("./coast/assets/"+id+".glb.js",entry.key,null,false,true);
+    while(backgroundWait)await backgroundWait;
+    if(pack&&!pack.near)return;
+    const district=id.startsWith("lusgate/")&&catalog.lusgate?.[id.slice(8)]?.detail;
+    const data=district?await inflate(await download(district,null,true),district):
+      await model("./coast/assets/"+id+".glb.js",catalog.models[id].key,null,false,true);
     await idle();
     if(pack&&!pack.near)return;
     const exact=await new CoastGLTFLoader().parseAsync(data.buffer,"");
@@ -414,6 +561,7 @@ function createCoastDelivery(platform){
         });
       };
       if(pack){pack.parts=parts;pack.targets=targets;}
+      else if(first.id.startsWith("lusgate/"))onFirstDraw(targets,promote);
       else if(catalog.models[first.id]?.scenery){
         const group={id:first.id,parts,targets};
         for(const [key,field] of targets)sceneryParts.set(field,{key,field,group});
@@ -421,13 +569,32 @@ function createCoastDelivery(platform){
       else if(!show&&catalog.models[first.id]?.standby)onFirstDraw(targets,promote);
       else promote();
     }
-    const jobs=new Map(),mips=new Map();
-    function collect(t){
+    const jobs=new Map(),mips=new Map(),ranks=new Map();
+    const slots={map:"baseColorTexture",roughnessMap:"metallicRoughnessTexture",
+      metalnessMap:"metallicRoughnessTexture",aoMap:"occlusionTexture",normalMap:"normalTexture",emissiveMap:"emissiveTexture"};
+    function collect(t,mat,slot){
       if(!t?.isTexture)return;
-      const spec=parser.json.textures?.[parser.associations.get(t)?.textures];
+      const json=parser.json,ref=parser.associations.get(t)?.textures;
+      let spec=json.textures?.[ref];
+      // GLTFLoader clones a map on a non-zero texCoord. That clone and a
+      // texture shared from another parser can lack a texture association.
+      if(!spec&&mat&&slots[slot]&&!nativeMaps.has(t)){
+        const material=json.materials?.[parser.associations.get(mat)?.materials];
+        const role=slots[slot],binding=material?.pbrMetallicRoughness?.[role]??material?.[role];
+        spec=json.textures?.[binding?.index];
+      }
       const i=spec?.extensions?.EXT_texture_webp?.source??spec?.source;
-      const {originalMap:url,fieldMap}=parser.json.images?.[i]?.extras||{};
-      if(!url)return;
+      const {originalMap:url,fieldMap}=json.images?.[i]?.extras||{};
+      if(!url){
+        // The close-up may already include the full map. Do not let an
+        // alias with a smaller preview request a redundant replacement.
+        if(ref!=null&&i!=null)nativeMaps.add(t);
+        return;
+      }
+      if(districtMap(url)){
+        const rank=slot==="map"?(/^Lusgate (town|terrace)\b/i.test(mat.name)?0:1):slot==="aoMap"?1:2;
+        ranks.set(url,Math.min(rank,ranks.get(url)??rank));
+      }else if(ref==null)return;
       if(fieldMap)mips.set(url,fieldMap);
       if(!jobs.has(url))jobs.set(url,new Set());
       jobs.get(url).add(t);
@@ -435,7 +602,7 @@ function createCoastDelivery(platform){
     for(const texture of extraTextures)collect(texture);
     scene.traverse(o=>{
       if(!o.isMesh)return;
-      for(const mat of [].concat(o.material))for(const t of Object.values(mat))collect(t);
+      for(const mat of [].concat(o.material))for(const slot in mat)collect(mat[slot],mat,slot);
     });
     // A room is shared by an entire neighbourhood. Warm its original
     // atlas on approach, then release GPU memory after leaving the area.
@@ -447,12 +614,13 @@ function createCoastDelivery(platform){
         room.paint.push({url:source,textures,travel:textures.values().next().value.image,ready:true,used:true});
       }
       else if(pack&&mips.has(url))watchPaint(pack,url,mips.get(url),textures);
-      else whenUsed(url,textures);
+      else whenUsed(url,textures,ranks.get(url));
     }
     if(room)return near=>chooseDetail(room,near);
   }
-  return {firstFrame,painted,model,refine,city,whenUsed,focus,landmark,fitLandmark,catalog,get slow(){return slow;},
+  return {firstFrame,painted,model,refine,city,whenUsed,focus,landmark,fitLandmark,catalog,warmLusgate,lusgate,get slow(){return slow;},
+    prioritizeTravel,get backgroundWait(){return backgroundWait;},
     set onTransfer(fn){notify=fn;},
-    get revision(){return revision;},get settled(){return Promise.all([detail,queue,portrait,paintDetail]);}};
+    get revision(){return revision;},get settled(){return Promise.all([detail,queue,portrait,paintDetail,...mapWorkers]);}};
 }
 globalThis.CoastDelivery=createCoastDelivery(CoastPlatform.browser);

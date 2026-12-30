@@ -1222,8 +1222,15 @@
   // Keep the projected rail above the visible cap even on the smaller escorts.
   const sporeScale=site=>site.skin==="toad"&&!site.leader&&!site.elite?
     min(1.58,max(1,1.24/site.size)):1;
+  // Pack members inherit a reduced combat radius. Keep the crests above
+  // a standing visitor and the gauntlets inside the 2.15 m formation.
+  // Leave the leader, elite scan and breakable giant on their own rig scale.
+  const walkerHeight=site=>site.skin==="guard"&&site.home==="plorant"&&
+    !site.leader&&!site.elite&&!site.isBoss&&site.size<.91&&
+    (site.formation==="swarm"||site.formation==="retinue")?
+    1.118+.135*(site.size-.68):site.size;
   r.pinHeight=site=>site.skin==="toad"?1.74*site.size*sporeScale(site):
-    site.skin==="guard"&&site.home==="plorant"?2.63*site.size:undefined;
+    site.skin==="guard"&&site.home==="plorant"?2.63*walkerHeight(site):undefined;
   r.spawn=function(T,site){
     const kind=site.skin,template=r.templates.get(kind==="guard"?"golem":kind);
     const shade=site.elite?"#ffe0b7":kind==="guard"?"#a8bfff":site.leader?"#ffcefa":"#ffffff";
@@ -1233,6 +1240,13 @@
     const scale=kind==="golem"?1:kind==="guard"?.428*site.size:site.size;
     const assembly=kind==="golem"?shell(T,figure,carrier,r.templates):null;
     const size=figure.root.scale.clone();
+    const height=walkerHeight(site);
+    if(height>site.size){
+      const width=.846+.23*(site.size-.68);
+      size.x*=width/site.size;
+      size.y*=height/site.size;
+      size.z*=(width+.075)/site.size;
+    }
     // The small escort caps blend into the lilac paving at field scale.
     const spore=kind==="toad"&&!site.leader&&!site.elite;
     if(spore)size.multiplyScalar(sporeScale(site));
@@ -1262,7 +1276,7 @@
         if(typeof GrandeMinerals!=="undefined")GrandeMinerals.inlay(T,m,r.crystalLight,"crystal","plorant-mineral");
       }
     }
-    actors.set(carrier,{...figure,mats,assembly,size,scale,kind});
+    actors.set(carrier,{...figure,mats,assembly,size,scale,kind,packWalker:height>site.size});
     return carrier;
   };
   r.updateMob=function(o,m,t,y){
@@ -1332,11 +1346,16 @@
       b.Chest.rotation.set(.112*down+.073*snap+.21*burst-.13*progress,
         .065*sin(beat*1.99)+.254*punch-.11*walk+.16*progress,0);
       b.Head.rotation.x=.136*down+.081*snap-.046*sin(beat*1.55);
+      // During a turn the pack can briefly close to less than its nominal
+      // spacing. Tuck the forearms in, without moving feet or attack origins.
+      let tuck=0;
+      if(pose.packWalker&&m.group)for(const other of m.group)if(other!==m&&!other.dead)
+        tuck=max(tuck,.26*(1-smooth(1.56,2.08,hypot(other.x-m.x,other.z-m.z))));
       for(const [side,k] of [["R",-1],["L",1]]){
         const swing=k<0?1:guard?.62:crack?1:.38;
         const force=swing*progress*lift;
         b["Arm"+side].rotation.set(-.087+.24*k*walk-1.21*force+.24*burst-.41*down,
-          -.091*k-.28*k*force,-.155*k+.072*k*idle+.42*k*force);
+          -.091*k-.28*k*force,-.155*k+.072*k*idle+.42*k*force-k*tuck*(1-progress));
         b["Elbow"+side].rotation.x=-.11-.54*force+.24*burst+.21*down;
         b["Fist"+side].rotation.z=k*(.121*sin(beat*1.32)+.19*force);
         b["Thigh"+side].rotation.x=-.29*k*walk-.38*down;

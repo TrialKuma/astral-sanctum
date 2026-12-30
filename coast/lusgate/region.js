@@ -23,21 +23,77 @@
   // A retry can arrive while sibling scripts are still in flight. In
   // particular, executing mesh/list twice would empty the live packet table.
   const scripts=new Map(),batch={};
-  const include=file=>{
-    if(!scripts.has(file))scripts.set(file,script(file).catch(error=>{scripts.delete(file);throw error;}));
+  const include=(file,run=script)=>{
+    if(!scripts.has(file))scripts.set(file,run(file).catch(error=>{scripts.delete(file);throw error;}));
     return scripts.get(file);
   };
+  async function readSurfaces(assets,pack,report){
+    const bytes=new Uint8Array(pack.bytes);
+    await assets.request(pack.url,{timeout:60000},async({ok,next})=>{
+      if(!ok||!next)throw Error("无法读取卢斯盖特地表");
+      let loaded=0;
+      for(let part;part=await next();){
+        bytes.set(part,loaded);
+        loaded+=part.byteLength;
+        report(.03*loaded/pack.bytes,"surfaceFiles",{loaded,total:pack.bytes});
+      }
+      if(loaded!==bytes.length)throw Error("卢斯盖特地表未完整读取");
+    });
+    const raw=await assets.gunzip(assets.blob([bytes],"application/gzip"));
+    const data=JSON.parse(assets.utf8(raw));
+    const fields=["LusgateSky","LusgatePaving","LusgateLevels","LusgateLeaves","LusgateStreetLevels"];
+    if(fields.some(k=>!data[k]))throw Error("卢斯盖特地表不完整");
+    for(const k of fields)window[k]=data[k];
+  }
   let preparing;
   async function prepare(T,detail){
     if(!preparing)preparing=(async()=>{
       region.progress=0;
+      const clock=()=>CoastPlatform.browser.time();
+      const status=region.loadState={started:clock()};
+      function report(value,phase,detail){
+        // A deferred indoor read has its own clock, not the age of the city.
+        if(phase==="rooms"&&status.phase!=="rooms")status.started=clock();
+        status.phase=phase;status.detail=detail;status.changed=clock();
+        if(!region.templates)region.progress=value;
+      }
+      const {assets}=CoastPlatform.browser,pack=assets.catalog?.lusgatePlans;
+      // Once the plans are ready, the street builder can request only
+      // missing parts on retry. A second warm-up would re-fetch used packs.
+      if(pack&&!batch.plans)globalThis.CoastDelivery?.warmLusgate?.();
       // The paddock is visible at the arrival point. Let its real skinned
       // material join the first link pass. The fauna loader owns retries.
       globalThis.WildFauna?.warm?.("windram",true);
       region.pastureRequested=true;
       region.preparePasture?.();
-      await Promise.all(["scene","clouds","aqueduct","layout","town","streets","civic","trim","chime","drapes","returns","fixtures","neighbors","interiors","mesh/list"].map(include));
-      region.mount=await buildLusgateDistrict(T,region,detail==="light",v=>region.progress=v,batch);
+      if(pack&&assets.gunzip&&assets.streaming){
+        // Use one byte scale for terrain and the outdoor parcels. Include
+        // neither indoor-only data nor optional close-up refinements.
+        status.terrainBytes=pack.bytes;
+        status.streetBytes=Object.values(assets.catalog.lusgate||{}).reduce((n,part)=>n+(part.room?0:part.bytes),0);
+        if(scripts.has(pack.url))report(.03,"plans",{ready:0,count:1});
+        else report(0,"surfaceFiles",{loaded:0,total:pack.bytes});
+        // Start the independent transfers together. Retain a completed
+        // sibling across failures without evaluating the plan twice.
+        const results=await Promise.allSettled([
+          include(pack.script,url=>assets.script(url,{timeout:60000})),
+          include(pack.url,()=>readSurfaces(assets,pack,report))
+        ]);
+        const failed=results.find(result=>result.status==="rejected");
+        if(failed)throw failed.reason;
+        batch.plans=true;
+      }else{
+        const files=["scene","clouds","aqueduct","layout","town","streets","civic","trim","chime","drapes","returns","fixtures","neighbors","interiors","mesh/list"];
+        const plans={ready:0,count:files.length};
+        report(0,"plans",plans);
+        await Promise.all(files.map(async file=>{
+          await include(file);
+          plans.ready++;status.changed=clock();
+        }));
+      }
+      report(.03,"surfaces");
+      region.mount=await buildLusgateDistrict(T,region,detail==="light",report,batch);
+      report(.9,"actors");
     })().catch(error=>{preparing=null;throw error;});
     return preparing;
   }
@@ -164,6 +220,14 @@
   region.prepare=async(T,detail,game)=>{
     batch.player=game?.state?.player;
     await withActors(T,detail);
+    // Give the crossing notice a paint before the first district draw
+    // compiles the remaining visible materials on the main thread.
+    const platform=CoastPlatform.browser;
+    if(batch.view?.renderer&&!region.templates&&!platform.hidden()){
+      region.loadState.phase="drawing";
+      region.loadState.changed=platform.time();
+      await new Promise(resolve=>platform.frame(resolve));
+    }
     batch.view=null;batch.player=null;
     region.templates=true;
     region.progress=1;

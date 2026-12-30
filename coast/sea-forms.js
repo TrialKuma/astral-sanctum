@@ -8,7 +8,7 @@ globalThis.GrandeSeaForms=(()=>{
   const forms={
     stag:["wood","bell","cliff"],crab:["salt","reed","wood","cliff"],
     snail:["reed","tide","cliff"],ray:["kiln","wood","star","port"],
-    brute:["star"],keeper:["wood"]
+    brute:["star","wood","kiln","port"],keeper:["wood"]
   };
   function profile(site,key){
     if(site.resource||site.skin||site.regionSite||site.wild||!forms[key])return;
@@ -272,13 +272,15 @@ globalThis.GrandeSeaForms=(()=>{
   }
   return {shellRise,pinLift,bind(T,mesh,key,site){
     const bank=profile(site,key);
-    if(!bank)return;
-    // Only the floating star is regional. Both LODs keep the authored hide.
-    if(key==="brute"){
+    if(key==="brute"&&!site.resource&&!site.skin&&!site.regionSite&&!site.wild){
+      const halo=T&&bank==="star"?attachStarHalo(T,mesh):null;
+      if(T&&globalThis.GrandeBruteGear)return GrandeBruteGear.bind(T,mesh,bank||"bell",halo);
+      if(!halo)return;
       const original=source=>source;
-      if(T)original.tickHalo=attachStarHalo(T,mesh);
+      original.tickHalo=halo;
       return original;
     }
+    if(!bank)return;
     finish(mesh.material);
     return source=>variant(T,source,key,bank);
   }};

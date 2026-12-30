@@ -787,6 +787,76 @@ const GrandeMinerals=(()=>{
 })();
 
 
+// The six lower stones in each academy cradle share an exported cut. Keep
+// their original seams, grain UVs and local optical coordinates. The rings
+// grow at different angles; a few have a second, smaller intergrown crystal.
+function academyQuartz(T,g,stones,seat){
+  const twins=stones.filter((s,i)=>(i+seat)%3===0);
+  const start=g.attributes.position.count,old=g.index.array,paired=new Map();
+  for(const {indices} of twins)for(const i of indices)paired.set(i,start+paired.size);
+  for(const [k,a] of Object.entries(g.attributes)){
+    const n=a.itemSize,b=new a.array.constructor((start+paired.size)*n);
+    b.set(a.array);
+    for(const [from,to] of paired)b.set(a.array.subarray(from*n,from*n+n),to*n);
+    g.setAttribute(k,new T.BufferAttribute(b,n,a.normalized));
+  }
+  const added=[];
+  for(let i=0;i<old.length;i+=3)if(paired.has(old[i]))
+    added.push(paired.get(old[i]),paired.get(old[i+1]),paired.get(old[i+2]));
+  g.setIndex(new T.BufferAttribute(new Uint16Array([...old,...added]),1));
+  const {position:p,normal,crystalPoint:point}=g.attributes;
+  const {sin,cos,atan2}=Math;
+  const center=new T.Vector3();
+  for(const s of stones)center.add(s.base);
+  center.divideScalar(stones.length);
+  for(const [i,{indices,base,height,radius}] of stones.entries()){
+    const small=height<2,phase=i*2.4+seat*1.67+(small?.85:0);
+    const az=atan2(base.z-center.z,base.x-center.x),c=cos(az),s=sin(az);
+    const width=.91+.09*cos(phase),twist=.44*sin(phase*3);
+    const lift=small?.018:.28+.155*cos(phase*1.7);
+    const span=small?.983+.132*sin(phase):.976+.103*sin(phase);
+    const side=cos(phase*2)>0?1:-1;
+    function shape(j,twin){
+      const u=(p.getX(j)-base.x)/radius,v=(p.getZ(j)-base.z)/radius;
+      const h=(p.getY(j)-base.y)/height,theta=atan2(v,u);
+      const band=h<.1?0:h<.4?1:h<.71?2:h<.9?3:4;
+      const slope=sin(theta+phase),chip=cos(theta*2+phase*1.45);
+      // Slant the growth planes and leave both tips off the centre line.
+      let y=band===0?0:band===1?.237+.081*slope+.047*chip:
+        band===2?.625+.073*chip-.064*slope:band===3?.78+.054*chip-.06*slope:1;
+      const scale=width*(1+.075*slope-.084*chip)*(band===3?.79+.12*slope:1);
+      const dx=scale*(u*cos(twist)-v*sin(twist)),dz=scale*(v*cos(twist)+u*sin(twist));
+      let along=dx*c+dz*s,across=-dx*s+dz*c;
+      along+=.21*y*cos(phase*3);
+      across+=sin(phase+.46)*(.33*y+(band===4?.32:0))-(band===0?.16*side:0);
+      if(twin){
+        along=.38*along+.35;
+        across=.39*across+side*(.32+y*.99);
+        y=.155+y*(.51+.09*sin(phase*2));
+      }
+      p.setXYZ(j,base.x+radius*(c*along-s*across),base.y+lift+height*y*span,
+        base.z+radius*(s*along+c*across));
+      point.setW(j,2.27+.15*cos(phase+(twin?1.8:0)));
+    }
+    for(const j of indices){
+      shape(j,false);
+      if(paired.has(j))shape(paired.get(j),true);
+    }
+  }
+  // Rebuild only the changed flat faces. The purple core and the upper
+  // suspended assembly are in the same buffer and keep their baked normals.
+  if(normal){
+    const temp=new T.BufferGeometry();
+    temp.setAttribute("position",p);temp.setIndex(g.index);temp.computeVertexNormals();
+    const n=temp.attributes.normal;
+    for(let j=0;j<p.count;j++)if(point.getW(j)>2.1&&point.getW(j)<2.5)
+      normal.setXYZ(j,n.getX(j),n.getY(j),n.getZ(j));
+  }
+  g.computeBoundingSphere();
+  if(g.boundingBox)g.computeBoundingBox();
+  return twins.length;
+}
+
 // The Blender exporter duplicates vertices at flat normals and UV seams. Weld
 // positions only in this lookup, retaining the shaded vertices and index order.
 // Each cut has two tips, three rings of six points and 36 triangles. In particular
@@ -822,6 +892,7 @@ function reachCutFrames(T,id,key,g,paint){
   const axes=new T.BufferAttribute(new Float32Array(4*pos.count),4);
   const x=new T.Vector3(),y=new T.Vector3(),z=new T.Vector3(),v=new T.Vector3(),base=new T.Vector3();
   const basis=new T.Matrix4(),turn=new T.Quaternion(),count=[0,0,0,0,0,0];
+  const cradle=id==="plorant"&&/^(Cradle|Locks)\.[0-3]$/.test(key),stones=[];
   for(const {nodes,indices,tris} of pieces.values()){
     let type;
     if(nodes.length===20&&tris===36){
@@ -841,6 +912,8 @@ function reachCutFrames(T,id,key,g,paint){
       const lift=x.dot(y);
       x.addScaledVector(y,-lift);
       const radius=x.length()/(lift<height*.5?.98:lift>height*.71?.93:1);
+      if(cradle&&type===2&&base.y< -35&&(height<1.36||height>3.9&&height<4.1))
+        stones.push({indices,base:base.clone(),height,radius});
       x.normalize().applyAxisAngle(y,Math.PI/6-.14);
       z.crossVectors(x,y);
       turn.setFromRotationMatrix(basis.makeBasis(x,y,z)).invert();
@@ -866,6 +939,7 @@ function reachCutFrames(T,id,key,g,paint){
   }
   if(!count.some(Boolean))return false;
   g.setAttribute("crystalFrame",axes);g.setAttribute("crystalPoint",coords);
+  if(stones.length===6)count[2]+=academyQuartz(T,g,stones,Number(key.at(-1)));
   g.userData.crystalCuts=count.slice(1);
   return true;
 }
@@ -962,6 +1036,9 @@ function reachCrystalMaterial(T,light,source,key,amethyst,uniforms){
           // Metric face projection. Preserve the golem's mineral grain, without
           // extending the floor atlas's horizontal stripes up the crystal.
           vec2 st=vec2(u*2.72+.5,.05+h*.88)+vec2(dir.x,-dir.y)*.105;
+          bool rough=ore>2.1&&ore<2.5;
+          float seed=(ore-2.27)*3.1;
+          if(rough)st=vec2(.5)+.76*(st-.5)+vec2(.22*seed-.17*(h-.5),.16*seed);
           vec3 src=grainColour(dye,texture2D(mineral,st).rgb)*vec3(.92,.82,.94);
           float peak=max(.0001,max(src.r,max(src.g,src.b)));
           float sat=(peak-min(src.r,min(src.g,src.b)))/peak;
@@ -1002,6 +1079,17 @@ function reachCrystalMaterial(T,light,source,key,amethyst,uniforms){
           trim=max(trim,max(band(h-.27,.0009),band(h-.74,.0009)));
           trim=max(trim,.18*band(h-.68,.0008));
           trim*=ore<4.5?.14+.55*abs(2.*interior-.55):0.;
+          if(rough){
+            // Slivers of the existing mineral sheet behind the front faces.
+            // Avoid projecting the old horizontal girdle over the new facets.
+            float seam=h+.71*u+.35*exitPoint.z+.092*seed+.035*veils.b;
+            float fleck=band(seam-.41,.006)+.36*band(seam-.44,.002);
+            float cloud=smoothstep(.08,.38,veils.b)*smoothstep(.55,.98,1.-abs(seam-.56));
+            echo+=vec3(.075,.27,.36)*(cloud+.39*fleck)*(.22+.66*internal+.24*skyThrough);
+            echo+=.23*vec3(.75,.93,1.)*skyThrough;
+            diffuseColor.rgb*=vec3(.81,1.+seed*.3,1.08-seed*.14);
+            trim=0.;
+          }
         }
       `).replace("#include <roughnessmap_fragment>",`
         #include <roughnessmap_fragment>

@@ -87,8 +87,8 @@ function gloveCorners(input,positions,reduced){
   }
   return uv;
 }
-export async function firstMesh(id,source,bin){
-  if(!prefix.test(id))return;
+export async function firstMesh(id,source,bin,travel){
+  if(!travel&&!prefix.test(id))return;
   await simplify.ready;
   const doc=structuredClone(source);
   const chunks=[bin];
@@ -136,6 +136,8 @@ export async function firstMesh(id,source,bin){
   for(const [mesh,m] of source.meshes.entries())for(const [part,p] of m.primitives.entries()){
     // Ric's jacket has an authored split for the closed-hand draw range.
     if(p.indices==null||(p.mode??4)!==4||source.accessors[p.indices].count<240)continue;
+    // The low-detail cornea is already reduced. A second pass buries the iris.
+    if(id==="knibbs-field"&&(m.name==="Eye_L"||m.name==="Eye_R"))continue;
     const jacket=jackets.get(mesh);
     const attrs=channels(p);
     if([p.indices,...attrs.map(a=>a[1])].some(i=>shared.has(i)||source.accessors[i].sparse))continue;
@@ -154,7 +156,7 @@ export async function firstMesh(id,source,bin){
     if(includeNormals)attribute(normal,includeUV?2:0,3);
     const world=id==="isles"||id.startsWith("harbor");
     const hand=!!p.targets?.length||id.includes("grips");
-    const aim=world?Math.max(80,indices.length*.10):hand?1200:Math.min(7000,Math.max(140,indices.length*.07));
+    const aim=travel?Math.max(90,indices.length*travel.ratio/3):world?Math.max(80,indices.length*.10):hand?1200:Math.min(7000,Math.max(140,indices.length*.07));
     const goal=3*Math.floor(aim);
     if(goal>=indices.length)continue;
     const glove=(id==="knibbs"||id==="knibbs-field")&&hand&&includeUV;
@@ -164,7 +166,8 @@ export async function firstMesh(id,source,bin){
     const split=jacket?.extras.sleeveIndices;
     if(jacket&&(m.primitives.length!==1||split%3||split>=indices.length))throw Error("Invalid sleeve split "+id);
     const surface=jacket?indices.subarray(0,split):indices;
-    let [reduced]=stride?simplify.simplifyWithAttributes(surface,positions,3,features,stride,weights,null,goal,
+    let [reduced]=travel?travel.reduce(simplify,{surface,positions,features,stride,weights,goal,part}):
+      stride?simplify.simplifyWithAttributes(surface,positions,3,features,stride,weights,null,goal,
       glove?.023:world?.012:.008,glove?["Permissive"]:[]):
       simplify.simplify(surface,positions,3,goal,.008);
     if(jacket){
@@ -175,6 +178,7 @@ export async function firstMesh(id,source,bin){
       jacket.extras.sleeveIndices=reduced.length;
       reduced=all;
     }
+    if(travel&&(!reduced.length||reduced.length>.91*indices.length))continue;
     const corners=glove&&gloveCorners(indices,positions,reduced);
     const [remap,total]=glove?[null,reduced.length]:simplify.compactMesh(reduced);
     if(total===0||total>count||reduced.length===0)continue;
@@ -190,7 +194,7 @@ export async function firstMesh(id,source,bin){
         if(dst>=total)continue;
         for(let d=0;d<width;d++){
           const x=raw[j*width+d];
-          compact[dst*width+d]=a.componentType===5126?Math.round(x*precision)/precision:x;
+          compact[dst*width+d]=!travel&&a.componentType===5126?Math.round(x*precision)/precision:x;
         }
       }
       write(i,compact);

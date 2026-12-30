@@ -174,16 +174,52 @@ function createCoastMonsters({
     m.hp=Math.min(m.maxHp,m.hp+whole);
     m.healCarry=m.hp===m.maxHp?0:m.healCarry-whole;
   }
+  // A returning guard folds its arms to pass between two sentries that
+  // have already settled on their original, three-metre-spaced marks.
+  const walkerGap=1.75,returnGap=1.6;
+  function keepsFormation(m){
+    const a=m.site;
+    return m.group&&a.home==="plorant"&&a.skin==="guard"&&!a.leader&&!a.elite&&!a.isBoss&&
+      a.size<.91&&(a.formation==="swarm"||a.formation==="retinue")&&!m.rooted&&state.time>=m.pulledUntil;
+  }
+  // Slide a blocked walk around the other gauntlets rather than pushing the
+  // neighbour. The same stride limit, wall tests and attack radii still apply.
+  function walkStep(m,vx,vz,gap=walkerGap){
+    if(!keepsFormation(m))return move(m,vx,vz);
+    const stride=Math.hypot(vx,vz);
+    let scale=1;
+    // Pick a shoulder, then constrain the step against the other members.
+    for(let pass=0;pass<2;pass++)for(const other of m.group){
+      if(m===other||other.dead)continue;
+      const d=dist(m,other);
+      if(d<1e-5||d>=gap+stride)continue;
+      const x=(other.x-m.x)/d,z=(other.z-m.z)/d;
+      const toward=vx*x+vz*z,limit=Math.max(0,d-gap);
+      if(toward<=limit)continue;
+      if(pass){scale=Math.min(scale,limit/toward);continue;}
+      const lateral=vz*x-vx*z;
+      const side=(lateral<0?-1:1)*Math.sqrt(Math.max(0,stride*stride-limit*limit));
+      const slide=gap===returnGap?side:.8*side+.2*lateral;
+      vx=x*limit-z*slide;vz=z*limit+x*slide;
+    }
+    return move(m,vx*scale,vz*scale);
+  }
   function returnHome(m,dt){
     // Replay the bends of the outward path to get around walls without
     // teleporting home. Only moving, engaged enemies allocate a trail.
+    // A returning neighbour may now stand on a breadcrumb. Bypass only
+    // occupied points with an unobstructed line to the next one.
+    if(m.trail?.length&&keepsFormation(m)){
+      while(m.trail.length&&m.group.some(o=>o!==m&&!o.dead&&dist(o,m.trail.at(-1))<returnGap)&&
+        Coast.clear(m,m.trail.at(-2)||m.site))m.trail.pop();
+    }
     const dest=m.trail?.at(-1)||m.site;
     const d=dist(m,dest);
     const speed=m.slow>0?Math.min(m.site.moveSpeed,m.slowSpeed):m.site.moveSpeed;
     if(d>.001&&speed>0){
       const step=Math.min(speed*dt,d);
       m.dir=Math.atan2(dest.x-m.x,dest.z-m.z);
-      m.anim+=move(m,step*(dest.x-m.x)/d,step*(dest.z-m.z)/d);
+      m.anim+=walkStep(m,step*(dest.x-m.x)/d,step*(dest.z-m.z)/d,returnGap);
     }
     if(dist(m,dest)<=.001){
       if(m.trail?.length)m.trail.pop();
@@ -316,7 +352,7 @@ function createCoastMonsters({
         if(len>.001){
           const ratio=Math.min(1,speed*dt/len);
           m.dir=Math.atan2(bend.x-m.x,bend.z-m.z);
-          m.anim+=move(m,(bend.x-m.x)*ratio,(bend.z-m.z)*ratio);
+            m.anim+=walkStep(m,(bend.x-m.x)*ratio,(bend.z-m.z)*ratio);
         }
       }
       return;
@@ -353,7 +389,7 @@ function createCoastMonsters({
     const len=Math.hypot(vx,vz);
     if(len>.0001){
       const scale=Math.min(1,stride/len);
-      m.anim+=move(m,vx*scale,vz*scale);
+      m.anim+=walkStep(m,vx*scale,vz*scale);
     }
   }
 

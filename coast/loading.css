@@ -126,6 +126,27 @@
   background:linear-gradient(90deg,#b49b653d 33%,#9df8ea,#b49b653d 67%) 100% 0 / 300% 100%;
   animation:voyage-cross 1.5s ease-in-out infinite;
 }
+#passage-wait.district{
+  justify-items:center;gap:.65em;padding:0 20px;line-height:1.45;
+  font-variant-numeric:tabular-nums;
+  background:radial-gradient(ellipse 420px 165px at center,#061423f2,transparent),
+    linear-gradient(#0616214d,#03101ba3 52%,#06162159);
+}
+#passage-wait.district::after,#passage-wait [hidden]{display:none}
+#passage-wait.district span{font-size:.88em;color:#fff9ed;letter-spacing:.035em}
+#passage-wait.district small{color:#c9eceb;letter-spacing:.04em}
+#passage-wait progress{
+  appearance:none;border:0;border-radius:3px;overflow:hidden;
+  width:min(72cqw,320px);height:4px;background:#071828b8;
+}
+#passage-wait progress::-webkit-progress-bar{background:#071828b8}
+#passage-wait progress::-webkit-progress-value{background:linear-gradient(90deg,#49beba,#8bf1e8 80%,#ffebba)}
+#passage-wait progress::-moz-progress-bar{background:#8bf1e8}
+#passage-wait button{
+  min-height:44px;margin-top:.38em;padding:.5em 1.45em;cursor:pointer;
+  color:#192f3a;background:#ffdf9d;border:1px solid #fff1c9;border-radius:4px;
+  font:inherit;pointer-events:auto;
+}
 @keyframes voyage-current{from{transform:translateX(-90%)}to{transform:translateX(90%)}}
 @keyframes voyage-pulse{to{opacity:.56}}
 @keyframes voyage-wait{from{opacity:0}to{opacity:1}}

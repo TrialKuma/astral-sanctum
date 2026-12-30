@@ -3,10 +3,10 @@
 // Conversation timing and artwork are browser concerns. The same journal can
 // resolve queued scenes and objectives without a DOM, portrait or camera.
 globalThis.CoastStoryView=(()=>{
-  function connect(game,view,clear,pause,platform=CoastPlatform.browser,book){
+  function connect(campaign,view,clear,pause,platform=CoastPlatform.browser,book){
     const {npcs,readLine,task,next,hasPortrait}=Prologue;
-    const world=globalThis.GrandeWorld,region=world?null:game.catalogue.campaign.region;
-    const by=id=>document.getElementById(id),s=game.state,p=s.player;
+    const world=globalThis.GrandeWorld,region=world?null:campaign.catalogue.campaign.region;
+    const by=id=>document.getElementById(id);
     const layer=by("story-layer"),line=by("line"),quest=by("quest"),talk=by("speak"),stage=by("app");
     const titleNode=by("quest-title"),goalNode=by("quest-goal");
     const journal=by("journal-open");
@@ -21,14 +21,14 @@ globalThis.CoastStoryView=(()=>{
       if(mark&&mark.dataset.icon!==icon)mark.dataset.icon=icon;
       if(text.textContent!==label)text.textContent=label;
     }
-    s.tracking=false;s.trackedTask=null;
-    const supplies=game.supplies,clerk=supplies?.clerk;
+    campaign.state.tracking=false;campaign.state.trackedTask=null;
+    const clerk=campaign.supplies?.clerk;
     const roster=clerk?[...npcs,clerk]:npcs;
     const bubbles=roster.map(n=>{
       const b=document.createElement("button");b.className="npc";b.hidden=true;b.textContent=n.name;b.setAttribute("aria-label",n.name);
       by("play-hud").append(b);
       b.onclick=()=>{
-        if(!field?.running||field.aim||b.hidden)return;
+        if(!canInteract()||b.hidden)return;
         const distance=Math.hypot(n.x-field.player.x,n.z-field.player.z);
         if(distance<4.6)converse(n);
         else fieldGame.news(n.name+" · "+Math.ceil(distance)+" m");
@@ -43,28 +43,31 @@ globalThis.CoastStoryView=(()=>{
       b.textContent=ev.name;b.setAttribute("aria-label",ev.name);
       by("play-hud").append(b);
       b.onclick=()=>{
-        if(s.aim||!s.running)return;
-        const distance=Math.hypot(ev.x-p.x,ev.z-p.z);
+        if(!canInteract()||b.hidden)return;
+        const distance=Math.hypot(ev.x-field.player.x,ev.z-field.player.z);
         if(distance<4.6)triggerEvent(ev);
-        else game.news(ev.name+" · "+Math.ceil(distance)+" m");
+        else fieldGame.news(ev.name+" · "+Math.ceil(distance)+" m");
       };
       eventBubbles.set(ev.id,b);
       return b;
     }
     const station=by("station");
     station.onclick=()=>{
-      if(!s.running)return;
-      clear();game.warpToZone(game.zone()==="guild"?"port":"guild");
+      if(!canInteract()||station.hidden)return;
+      clear();fieldGame.warpToZone(fieldGame.zone()==="guild"?"port":"guild");
     };
     let active,page,near,nearEvent,facility,cache,receipt,resume,landing,promptSource;
-    // The journal belongs to the campaign. The arch and its lift belong
-    // to the game currently on screen, including a separate GM trial.
-    let fieldGame=game,field=s,speakerGame;
-    const lift=by("reach-lift"),reach=s.reach,transit=by("arch-transit"),actions=by("field-actions");
+    // Only the campaign runs the journal. All direct interactions belong
+    // to the game on screen, including a fresh or restarted trial.
+    let fieldGame=campaign,field=campaign.state,speakerGame;
+    const lift=by("reach-lift"),transit=by("arch-transit"),actions=by("field-actions");
+    function canInteract(){
+      return !!field?.running&&!active&&!field.building&&!field.aim&&!field.travel&&field.fallenAt==null&&field.recoverUntil==null;
+    }
     function ride(to){
       clear();
-      if(!reach.transfer(to.k))return;
-      game.news(to.name);
+      if(!field.reach?.transfer(to.k))return;
+      fieldGame.news(to.name);
     }
     const guide=by("city-guide");
     let releaseLanding;
@@ -80,7 +83,7 @@ globalThis.CoastStoryView=(()=>{
       const {heading,choices}=archDirections(w,fieldGame);
       clear();showLandings(heading,choices,true);
     }
-    if(guide)guide.onclick=()=>{if(field?.running&&!guide.hidden)chooseRoute();};
+    if(guide)guide.onclick=()=>{if(canInteract()&&!guide.hidden)chooseRoute();};
     function useLanding(){
       if(field.arch?.active){
         const {heading,choices}=archLanding(field.arch.world,true,fieldGame,book);
@@ -90,7 +93,8 @@ globalThis.CoastStoryView=(()=>{
         showLandings(heading,choices);
         return;
       }
-      if(field!==s)return;
+      const reach=field.reach;
+      if(!reach)return;
       if(reach.lab){reach.toggle();return;}
       const choices=reach.choices();
       if(choices.length===1){ride(choices[0]);return;}
@@ -115,12 +119,12 @@ globalThis.CoastStoryView=(()=>{
           button.append(floor,name,note);
         }else button.append(floor,to.label);
         button.onclick=()=>{
-          if(!lift.open)return;
+          if(!lift.open||owner!==field)return;
           if(to.page==="guide"){chooseRoute();return;}
           // Native close events are queued. Release only the menu's pause
           // before an action opens the loot receipt and owns its own pause.
           lift.close();finishLanding();
-          if(owner===field&&owner?.running)to.run();
+          if(canInteract())to.run();
         };
         return button;
       });
@@ -185,30 +189,35 @@ globalThis.CoastStoryView=(()=>{
     function advance(){
       if(!active)return;
       if(++page<active.lines.length){show();return;}
-      if(speakerGame===game)game.completeDialogue(active);
+      speakerGame.completeDialogue(active);
+      finishDialogue();
+      by("terrain").focus({preventScroll:true});
+    }
+    function finishDialogue(){
       portrait.replaceChildren();portraits.clear();
       active=null;layer.hidden=true;stage.classList.remove("speaking");
       if(resume){resume();resume=null;}else speakerGame.setRunning(true);
-      quietUntil=s.time+1.2;
-      by("terrain").focus({preventScroll:true});
+      quietUntil=campaign.state.time+1.2;
+      speakerGame=null;
     }
     line.onclick=advance;layer.onclick=e=>{if(e.target===layer)advance();};
     function converse(n){
       if(n.verb==="饮水"){LusgateLife.drink(fieldGame,n);return;}
-      if(n===clerk){start(supplies.converse());return;}
+      if(n===clerk){start(fieldGame.supplies?.converse());return;}
       start({...n,lines:field.defeated[n.after]&&n.reply?n.reply:n.lines});
     }
     function triggerEvent(ev){
-      const res=game.interactWorldEvent?.(ev.id);
+      if(ev.home!==fieldGame.zone()||Math.hypot(ev.x-field.player.x,ev.z-field.player.z)>=4.6)return;
+      const res=fieldGame.interactWorldEvent?.(ev.id);
       if(res?.lines?.length&&res.kind!=="purifier")start({id:"ev-"+ev.id,lines:res.lines});
     }
     talk.onclick=()=>{
-      if(!field||field.aim||!field.running||field.travel||talk.hidden)return;
+      if(!canInteract()||talk.hidden)return;
       if(landing){useLanding();return;}
-      if(field!==s){if(near?.home==="lusgate")converse(near);return;}
-      if(facility&&s.running&&facility===s.court?.room){
+      const supplies=fieldGame.supplies;
+      if(facility&&facility===field.court?.room){
         clear();
-        if(view.useFacility(s))supplies?.operate(facility);
+        if(view.useFacility(field))supplies?.operate(facility);
         return;
       }
       if(receipt){start(supplies.receipt());return;}
@@ -226,25 +235,27 @@ globalThis.CoastStoryView=(()=>{
       else if(near)converse(near);
     };
     let advice=null;
-    function update(enabled,occupied=false,current=enabled?game:null){
+    function update(journalEnabled,occupied=false,current=journalEnabled?campaign:null){
+      if(active&&speakerGame!==current)finishDialogue();
       fieldGame=current;field=current?.state;
+      const game=current??campaign,s=game.state,p=s.player,reach=s.reach,supplies=game.supplies;
       advice=null;
-      const visible=enabled&&!active,street=visible&&!reach?.active&&!s.dwelling?.inside&&(!s.arch?.active||s.arch.outside);
-      quest.hidden=!visible;near=null;nearEvent=null;
+      const visible=canInteract(),street=visible&&!reach?.active&&!s.dwelling?.inside&&(!s.arch?.active||s.arch.outside);
+      const showJournal=journalEnabled&&current===campaign&&!active;
+      quest.hidden=!showJournal;near=null;nearEvent=null;
       const z=game.zone(),[x,y]=Coast.warps[z];
-      const canCrossStation=z==="port"?(!!s.defeated.chime&&game.canTravel("guild")):(!!s.defeated[game.gate]||game.canTravel("port"));
-      station.hidden=!(visible&&!s.aim&&(z==="port"||z==="guild")&&canCrossStation&&Math.hypot(p.x-x,p.z-y)<Coast.spring.radius);
-      if(!station.hidden)action(station,"warp",z==="port"?(world&&!s.story.act2Started?"前往尼布斯拉姆":"前往联合工会"):"前往南埃比斯度");
-      const district=!active&&field?.arch?.outside&&!field.travel;
-      const walker=field?.player||p;
+      const canCrossStation=z==="port"?((!!game.gm||!!s.defeated.chime)&&game.canTravel("guild")):(!!s.defeated[game.gate]||game.canTravel("port"));
+      station.hidden=!(visible&&(z==="port"||z==="guild")&&canCrossStation&&Math.hypot(p.x-x,p.z-y)<Coast.spring.radius);
+      if(!station.hidden)action(station,"warp",z==="port"?(world&&!game.gm&&!s.story.act2Started?"前往尼布斯拉姆":"前往联合工会"):"前往南埃比斯度");
+      const district=visible&&s.arch?.outside;
       let nearest=4.6;
       roster.forEach((n,i)=>{
-        const b=bubbles[i],d=Math.hypot(n.x-walker.x,n.z-walker.z);
+        const b=bubbles[i],d=Math.hypot(n.x-p.x,n.z-p.z);
         const local=n.home==="lusgate";
         b.hidden=!((local?district:street)&&d<15&&(n!==clerk||supplies.visible(s,n)));
         if(b.hidden)return;
         // A wall behind the camera cannot prevent a face-to-face conversation.
-        if(local&&d<nearest&&Coast.clear(walker,n)){nearest=d;near=n;}
+        if(local&&d<nearest&&Coast.clear(p,n)){nearest=d;near=n;}
         if(view.visiblePin?.(n)===false){b.hidden=true;return;}
         if(!local&&d<nearest&&(n!==clerk||supplies.canTalk())){nearest=d;near=n;}
         const pt=view.screenPoint(n.x,view.ground(n.x,n.z)+2.85,n.z);
@@ -266,9 +277,10 @@ globalThis.CoastStoryView=(()=>{
         b.classList.toggle("known",!!st.done);
         if(d<nearest&&!game.inCombat?.()){nearest=d;nearEvent=ev;near=null;}
       }
-      const walk=!active&&field?.arch?.active&&!field.travel?field.arch.world:null;
+      // The district title and moving lift remain visible while aiming.
+      const walk=current&&!active&&s.arch?.active&&!s.travel?s.arch.world:null;
       const arch=walk?archLanding(walk,false,fieldGame):null;
-      if(guide)guide.hidden=!arch?.outside||!!field.aim||!!walk.mode;
+      if(guide)guide.hidden=!visible||!arch?.outside||!!walk.mode;
       actions?.classList.toggle("in-lusgate",!!arch);
       if(transit){
         transit.hidden=!arch?.status;
@@ -279,14 +291,14 @@ globalThis.CoastStoryView=(()=>{
           if(height.textContent!==metres)height.textContent=metres;
         }
       }
-      const pad=visible&&!s.travel&&reach?.pad();
+      const pad=visible&&reach?.pad();
       landing=arch?(arch.priority||!near&&!nearEvent?arch.prompt:""):pad?(pad.group==="校门"?(pad.k<0?"登上"+Coast.reaches.campus.name:"返回三陆大集市"):"选择楼层 · "+pad.group):
-        visible&&!s.travel&&reach?.lab?(reach.loaded?"取下砝码":"放上砝码"):"";
-      facility=street&&s.running&&!s.aim&&!s.travel&&view.facilityLabel?s.court?.room:null;
+        visible&&reach?.lab?(reach.loaded?"取下砝码":"放上砝码"):"";
+      facility=street&&view.facilityLabel?s.court?.room:null;
       cache=street&&!facility?supplies?.nearby():null;
       receipt=street&&!facility&&!cache&&supplies?.canRead();
       if(visible&&supplies&&!document.body.classList.contains("court-focus"))supplies.afterFocus();
-      talk.hidden=(!near&&!nearEvent&&!facility&&!cache&&!receipt&&!landing)||!!field?.aim;
+      talk.hidden=!visible||(!near&&!nearEvent&&!facility&&!cache&&!receipt&&!landing);
       if(landing){
         action(talk,arch?.icon||(pad?"stairs":"inspect"),landing);
       }else if(facility){
@@ -311,7 +323,7 @@ globalThis.CoastStoryView=(()=>{
         source?.classList.toggle("in-action",true);
         promptSource=source;
       }
-      if(!visible){book?.showRegion(game,null);quietUntil=s.time+1.2;return;}
+      if(!showJournal){book?.showRegion(campaign,null);quietUntil=campaign.state.time+1.2;return;}
       if(arch||reach?.active||s.dwelling?.inside){
         const room=s.dwelling?.current;
         const title=arch?"卢斯盖特":room?room.district:reach.plot.name,goal=arch?arch.title:room?room.layout.name:reach.location();

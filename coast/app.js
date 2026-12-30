@@ -88,6 +88,7 @@
     party.sync();
     if(!hidden&&!panels.blocked){
       const waiting=!session.atlas&&view.waiting(p);
+      globalThis.CoastDelivery?.prioritizeTravel?.(session.atlas||s.travel||waiting);
       if(waiting){
         opening.waiting(waiting);
         platform.frame(frame);return;
